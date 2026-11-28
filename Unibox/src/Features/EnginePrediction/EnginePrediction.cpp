@@ -7,7 +7,7 @@
 // account for interp and origin compression when simulating local player
 void CEnginePrediction::AdjustPlayers(CBaseEntity* pLocal)
 {
-	m_mRestore.clear();
+	m_vRestore.clear();
 
 	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerAll))
 	{
@@ -15,20 +15,26 @@ void CEnginePrediction::AdjustPlayers(CBaseEntity* pLocal)
 		if (pPlayer == pLocal || pPlayer->IsDormant() || !pPlayer->IsAlive() || pPlayer->IsAGhost())
 			continue;
 
-		m_mRestore[pPlayer] = { pPlayer->GetAbsOrigin(), pPlayer->m_vecMins(), pPlayer->m_vecMaxs() };
+		const Vec3 vAbsOrigin = pPlayer->GetAbsOrigin();
+		const Vec3 vOrigin = pPlayer->m_vecOrigin();
+		const bool bOriginChanged = vAbsOrigin != vOrigin;
 
-		pPlayer->SetAbsOrigin(pPlayer->m_vecOrigin());
+		m_vRestore.push_back({ pPlayer, vAbsOrigin, pPlayer->m_vecMins(), pPlayer->m_vecMaxs(), bOriginChanged });
+
+		if (bOriginChanged)
+			pPlayer->SetAbsOrigin(vOrigin);
 		pPlayer->m_vecMins() += PLAYER_ORIGIN_COMPRESSION;
 		pPlayer->m_vecMaxs() -= PLAYER_ORIGIN_COMPRESSION;
 	}
 }
 void CEnginePrediction::RestorePlayers()
 {
-	for (auto& [pPlayer, tRestore] : m_mRestore)
+	for (const auto& tEntry : m_vRestore)
 	{
-		pPlayer->SetAbsOrigin(tRestore.m_vOrigin);
-		pPlayer->m_vecMins() = tRestore.m_vMins;
-		pPlayer->m_vecMaxs() = tRestore.m_vMaxs;
+		if (tEntry.m_bOriginChanged)
+			tEntry.m_pPlayer->SetAbsOrigin(tEntry.m_vOrigin);
+		tEntry.m_pPlayer->m_vecMins() = tEntry.m_vMins;
+		tEntry.m_pPlayer->m_vecMaxs() = tEntry.m_vMaxs;
 	}
 }
 

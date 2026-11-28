@@ -493,6 +493,103 @@ void CMenu::MenuESP()
 
 				EndPopup();
 			}
+			if (FPopupButton("ESP colors", {}, 0.f, FButtonEnum::SameLine, ICON_MD_PALETTE))
+			{
+				auto& tColors = tGroup.m_tESP.Colors;
+				FMenuNote("Right-click a color to reset it.");
+				auto fHasElement = [&](int iFlag) { return std::ranges::find(vValues, iFlag) != vValues.end(); };
+				auto fHasAny = [&](std::initializer_list<int> vFlags) { return std::ranges::any_of(vFlags, fHasElement); };
+				auto fColor = [&](const char* sLabel, Color_t& tColor, int iFlag)
+				{
+					if (!fHasElement(iFlag))
+						return;
+
+					PushTransparent(Transparent || !(tGroup.m_tESP.Draw & iFlag));
+					bool bHovered = false;
+					const Color_t tPrevious = tColor;
+					if (FColorPicker(sLabel, &tColor, FColorPickerEnum::Full, { GetScrollMaxY() > 0.f ? -8.f : 0.f, 0.f }, {}, {}, &bHovered)
+						&& !tPrevious.a && !tColor.a)
+						tColor.a = 255;
+					if (bHovered && IsMouseReleased(ImGuiMouseButton_Right))
+						tColor = { 255, 255, 255, 0 };
+					PopTransparent();
+				};
+
+				const float flChildWidth = std::max(flPopupWidth - GetStyle().WindowPadding.x * 2.f, H::Draw.Scale(160));
+				const float flAvailBelow = GetIO().DisplaySize.y - GetWindowPos().y - H::Draw.Scale(64);
+				const float flMaxHeight = std::clamp(flAvailBelow, H::Draw.Scale(140), H::Draw.Scale(320));
+				SetNextWindowSizeConstraints({ flChildWidth, 0.f }, { flChildWidth, flMaxHeight });
+				PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.f, 0.f });
+				if (BeginChild("##ESPColors", { flChildWidth, 0.f }, ImGuiChildFlags_AutoResizeY))
+				{
+					Subheader("General");
+					fColor("Name", tColors.Name, ESPEnum::Name);
+					fColor("Name background", tColors.NameBackground, ESPEnum::NameBackground);
+					fColor("Box", tColors.Box, ESPEnum::Box);
+					fColor("Distance", tColors.Distance, ESPEnum::Distance);
+					fColor("Bones", tColors.Bones, ESPEnum::Bones);
+
+					if (fHasAny({ ESPEnum::HealthBar, ESPEnum::HealthText, ESPEnum::UberBar, ESPEnum::UberText, ESPEnum::AmmoBars, ESPEnum::AmmoText }))
+					{
+						Subheader("Bars");
+						if (fHasElement(ESPEnum::HealthBar))
+						{
+							PushTransparent(Transparent || !(tGroup.m_tESP.Draw & ESPEnum::HealthBar));
+							FToggle("Gradient health bar", &tColors.HealthBarGradient);
+							PopTransparent();
+						}
+						fColor(tColors.HealthBarGradient ? "Health bar low###HealthFill" : "Health bar fill###HealthFill", tColors.HealthBar, ESPEnum::HealthBar);
+						if (tColors.HealthBarGradient)
+							fColor("Health bar high", tColors.HealthBarEnd, ESPEnum::HealthBar);
+						fColor("Health bar background", tColors.HealthBarBackground, ESPEnum::HealthBar);
+						fColor("Health bar damage trail", tColors.HealthBarDamage, ESPEnum::HealthBar);
+						if (tGroup.m_iTargets & TargetsEnum::Players)
+							fColor("Overheal", tColors.HealthBarOverheal, ESPEnum::HealthBar);
+						fColor("Health text", tColors.HealthText, ESPEnum::HealthText);
+						fColor("Uber bar", tColors.UberBar, ESPEnum::UberBar);
+						fColor("Uber bar background", tColors.UberBarBackground, ESPEnum::UberBar);
+						fColor("Uber text", tColors.UberText, ESPEnum::UberText);
+						fColor("Shell ammo bar", tColors.AmmoBar, ESPEnum::AmmoBars);
+						fColor("Rocket ammo bar", tColors.RocketBar, ESPEnum::AmmoBars);
+						fColor("Ammo bar background", tColors.AmmoBarBackground, ESPEnum::AmmoBars);
+						fColor("Ammo text", tColors.AmmoText, ESPEnum::AmmoText);
+					}
+
+					if (fHasAny({ ESPEnum::ClassIcon, ESPEnum::ClassText, ESPEnum::WeaponIcon, ESPEnum::WeaponText }))
+					{
+						Subheader("Icons");
+						fColor("Class icon", tColors.ClassIcon, ESPEnum::ClassIcon);
+						fColor("Class text", tColors.ClassText, ESPEnum::ClassText);
+						fColor("Weapon icon", tColors.WeaponIcon, ESPEnum::WeaponIcon);
+						fColor("Weapon text", tColors.WeaponText, ESPEnum::WeaponText);
+					}
+
+					if (fHasAny({ ESPEnum::Priority, ESPEnum::Labels, ESPEnum::Buffs, ESPEnum::Debuffs, ESPEnum::Flags, ESPEnum::LagCompensation, ESPEnum::Ping, ESPEnum::KDR, ESPEnum::ThatsHowMafiaWorks, ESPEnum::Owner, ESPEnum::Level, ESPEnum::IntelReturnTime }))
+					{
+						Subheader("Text");
+						fColor("Priority", tColors.Priority, ESPEnum::Priority);
+						fColor("Labels", tColors.Labels, ESPEnum::Labels);
+						fColor("Buffs", tColors.Buffs, ESPEnum::Buffs);
+						fColor("Debuffs", tColors.Debuffs, ESPEnum::Debuffs);
+						fColor("Flags", tColors.Flags, ESPEnum::Flags);
+						fColor("Lag compensation", tColors.LagComp, ESPEnum::LagCompensation);
+						fColor("Ping", tColors.Ping, ESPEnum::Ping);
+						fColor("KDR", tColors.KDR, ESPEnum::KDR);
+						fColor("That's how mafia works", tColors.Mafia, ESPEnum::ThatsHowMafiaWorks);
+						fColor("Owner", tColors.Owner, ESPEnum::Owner);
+						fColor("Level", tColors.Level, ESPEnum::Level);
+						fColor("Intel return time", tColors.IntelReturn, ESPEnum::IntelReturnTime);
+					}
+				}
+				EndChild();
+				PopStyleVar();
+
+				DebugDummy({ 0.f, H::Draw.Scale(4) });
+				if (FButton("Reset ESP colors"))
+					tColors = {};
+
+				EndPopup();
+			}
 			PushTransparent(Transparent || !(tGroup.m_tESP.Draw & ESPEnum::Box));
 			{
 				FDropdown("Box style", &tGroup.m_tESP.BoxStyle, { "Solid", "Corner accent", "Corners only", "Outline", "Rounded" });
@@ -501,7 +598,7 @@ void CMenu::MenuESP()
 			PushTransparent(Transparent || !(tGroup.m_tESP.Draw & ESPEnum::NameBackground));
 			{
 				int iOpacity = tGroup.m_tESP.BackgroundOpacity;
-				FSlider("Background opacity", &iOpacity, 0, 255, 5, "%i", FSliderEnum::Clamp);
+				FSlider("Automatic background opacity", &iOpacity, 0, 255, 5, "%i", FSliderEnum::Clamp);
 				tGroup.m_tESP.BackgroundOpacity = byte(iOpacity);
 			}
 			PopTransparent();

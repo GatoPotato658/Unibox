@@ -2,22 +2,28 @@
 
 #include "../ImGui/Menu/Menu.h"
 #include "../Configs/Configs.h"
+#include "../Misc/Radio/Radio.h"
 #include <functional>
 
 #define IsType(t) pBase->m_iType == typeid(t).hash_code()
+
+static std::unordered_map<BaseVar*, int> s_mVars = {};
 
 template <class T>
 static inline void SetMain(BaseVar*& pBase, int iBind)
 {
 	auto pVar = pBase->As<T>();
 
-	if (pVar->Map.contains(iBind))
-		pVar->Value = pVar->Map[iBind];
+	if (const auto it = pVar->Map.find(iBind); it != pVar->Map.end())
+	{
+		pVar->Value = it->second;
+		s_mVars.emplace(pBase, iBind);
+	}
 }
 #define Set(t, b) if (IsType(t)) SetMain<t>(pBase, b);
 
-static std::unordered_mapset<BaseVar*> s_mVars = {};
 static bool s_bUI = false, s_bMenu = false;
+static bool s_bActionInput = false, s_bMainMenu = false;
 
 static inline void LoopVars(int iBind, std::vector<BaseVar*>& vVars = G::Vars())
 {
@@ -27,7 +33,6 @@ static inline void LoopVars(int iBind, std::vector<BaseVar*>& vVars = G::Vars())
 		if (s_mVars.contains(pBase) || pBase->m_iFlags & (NOSAVE | NOBIND) && !bDefault)
 			continue;
 
-		s_mVars[pBase];
 		Set(bool, iBind)
 		else Set(int, iBind)
 		else Set(float, iBind)
@@ -43,7 +48,7 @@ static inline void LoopVars(int iBind, std::vector<BaseVar*>& vVars = G::Vars())
 }
 
 static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeapon,
-	std::vector<Bind_t>& vBinds, bool bManage = true)
+	std::vector<Bind_t>& vBinds, bool bManage = true, bool bParentActive = true)
 {
 	if (vBinds.empty())
 		return;
@@ -51,10 +56,21 @@ static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 	for (int i = 0; i < vBinds.size(); i++)
 	{
 		auto& tBind = vBinds[i];
-		if (iParent != tBind.m_iParent || !tBind.m_bEnabled)
+		if (iParent != tBind.m_iParent)
 			continue;
+		if (!bParentActive || !tBind.m_bEnabled)
+		{
+			if (bManage)
+			{
+				if (tBind.m_iType != BindEnum::Key)
+					tBind.m_bActive = false;
+				GetBinds(i, pLocal, pWeapon, vBinds, bManage, false);
+			}
+			continue;
+		}
 		if (bManage)
 		{
+			const bool bWasActive = tBind.m_bActive;
 			switch (tBind.m_iType)
 			{
 			case BindEnum::Key:
@@ -66,7 +82,12 @@ static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 				case BindEnum::KeyEnum::Toggle: bKey = U::KeyHandler.Pressed(tBind.m_iKey, false, &tBind.m_tKeyStorage); break;
 				case BindEnum::KeyEnum::DoubleClick: bKey = U::KeyHandler.Double(tBind.m_iKey, false, &tBind.m_tKeyStorage); break;
 				}
-				bKey &= !s_bUI || s_bMenu && (!F::Menu.m_bWindowHovered || tBind.m_iKey != VK_LBUTTON && tBind.m_iKey != VK_RBUTTON); // allow in menu
+				const bool bAllowed = !s_bUI || s_bMenu && (!F::Menu.m_bWindowHovered || tBind.m_iKey != VK_LBUTTON && tBind.m_iKey != VK_RBUTTON); // allow in menu
+				const bool bTriggered = tBind.m_iInfo == BindEnum::KeyEnum::Hold
+					? (tBind.m_bNot ? tBind.m_tKeyStorage.m_bIsReleased : tBind.m_tKeyStorage.m_bIsPressed)
+					: bKey;
+				tBind.m_bTriggered = tBind.m_iKey && bTriggered && s_bActionInput && (bAllowed || s_bMainMenu && tBind.m_iKey != VK_LBUTTON && tBind.m_iKey != VK_RBUTTON);
+				bKey &= bAllowed;
 
 				switch (tBind.m_iInfo)
 				{
@@ -169,6 +190,8 @@ static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 				break;
 			}
 			}
+			if (tBind.m_iType != BindEnum::Key)
+				tBind.m_bTriggered = s_bActionInput && tBind.m_bActive && !bWasActive;
 		}
 
 		if (tBind.m_bActive)
@@ -189,6 +212,8 @@ void CBinds::SetVars(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, bool bManage)
 #else
 	s_bMenu = F::Menu.m_bIsOpen && !F::Menu.m_bInKeybind;
 #endif
+	s_bActionInput = (s_bMenu || !F::Menu.m_bIsOpen) && !I::EngineClient->Con_IsVisible() && SDK::IsGameWindowInFocus();
+	s_bMainMenu = !F::Menu.m_bIsOpen && !I::EngineClient->IsInGame();
 	GetBinds(DEFAULT_BIND, pLocal, pWeapon, m_vBinds, bManage);
 	LoopVars(DEFAULT_BIND);
 
@@ -207,6 +232,7 @@ void CBinds::Run()
 
 	for (auto& tBind : m_vBinds)
 	{	// don't delay inputs for binds
+		tBind.m_bTriggered = false;
 		if (tBind.m_iType != BindEnum::Key)
 			continue;
 
@@ -226,6 +252,7 @@ void CBinds::Run()
 	}
 
 	SetVars(pLocal, pWeapon);
+	F::Radio.RunBinds();
 
 	for (auto& tBind : m_vBinds)
 	{	// clear inputs for binds
@@ -250,6 +277,39 @@ bool CBinds::GetBind(int iID, Bind_t* pBind)
 	}
 
 	return false;
+}
+
+bool CBinds::WasTriggered(const ConfigVar<bool>& tVar) const
+{
+	const int iApplied = GetAppliedBind(&tVar);
+	for (const auto& [iBind, bAction] : tVar.Map)
+	{
+		if (!bAction || iBind < 0 || iBind >= int(m_vBinds.size()) || !m_vBinds[iBind].m_bTriggered)
+			continue;
+
+		if (iApplied != DEFAULT_BIND && iApplied != iBind && !tVar.Value)
+		{
+			bool bOverriddenByChild = false;
+			for (int iParent = iApplied; iParent >= 0 && iParent < int(m_vBinds.size()); iParent = m_vBinds[iParent].m_iParent)
+			{
+				if (iParent == iBind)
+				{
+					bOverriddenByChild = true;
+					break;
+				}
+			}
+			if (bOverriddenByChild)
+				continue;
+		}
+		return true;
+	}
+	return false;
+}
+
+int CBinds::GetAppliedBind(const BaseVar* pVar) const
+{
+	const auto it = s_mVars.find(const_cast<BaseVar*>(pVar));
+	return it != s_mVars.end() ? it->second : DEFAULT_BIND;
 }
 
 void CBinds::AddBind(int iBind, Bind_t& tBind)

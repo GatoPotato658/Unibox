@@ -17,17 +17,10 @@ const char* const* RadioStationNames();
 
 class CRadio
 {
-private:
-	enum BindSlot_t
-	{
-		BindToggle,
-		BindNext,
-		BindPrevious,
-		BindLouder,
-		BindQuieter,
-		BindCount
-	};
+	friend class CBinds;
 
+private:
+	void RunBinds();
 	void SetPhase(int iPhase);
 	void StartConnect(size_t uStation);
 	void Connect(int iGeneration, size_t uStation);
@@ -41,7 +34,6 @@ private:
 	void RetireFade(bool bImmediately);
 	void PollTitle();
 	void SetTitle(const char* sTitle);
-	bool Pressed(int iSlot, int iKey);
 
 	float WantedVolume() const;
 	bool Ducking() const;
@@ -81,8 +73,6 @@ private:
 	char m_sTitle[AudioTitleCapacity] = {};
 
 	size_t m_uAnnounced = RadioStationEnum::Count;
-	bool m_aBindHeld[BindCount] = {};
-	KeyStorage m_aBindStorage[BindCount] = {};
 	std::thread m_tThread;
 	std::thread m_tConnectThread;
 
@@ -97,7 +87,6 @@ public:
 	void Draw();
 #endif
 
-	void StepStation(int iDelta);
 	void TogglePaused();
 	bool Paused() const;
 	int Phase() const;

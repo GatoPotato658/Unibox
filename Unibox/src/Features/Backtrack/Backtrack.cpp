@@ -459,24 +459,10 @@ matrix3x4* CBacktrack::GetBones(CBaseEntity* pEntity, float flOldCurrentTime, fl
 	return pTrack->Front().m_aBones;
 }
 
-void CBacktrack::MakeRecords()
+void CBacktrack::MakeRecords(bool bBacktrackVisuals, bool bTeamBacktrackVisuals)
 {
 	if (!m_bAnyConsumer)
 		return;
-
-	bool bBacktrackVisuals = false;
-	bool bTeamBacktrackVisuals = false;
-	for (const auto& tGroup : F::Groups.m_vGroups)
-	{
-		if (!(tGroup.m_iTargets & TargetsEnum::Players) || !(tGroup.m_iBacktrack & BacktrackEnum::Enabled))
-			continue;
-		if (!tGroup.m_tBacktrackChams(false) && !tGroup.m_tBacktrackGlow())
-			continue;
-		bBacktrackVisuals = true;
-		if ((tGroup.m_iConditions & (ConditionsEnum::Team | ConditionsEnum::BLU | ConditionsEnum::RED))
-			|| !(tGroup.m_iConditions & ConditionsEnum::Enemy))
-			bTeamBacktrackVisuals = true;
-	}
 
 	auto pLocal = H::Entities.GetLocal();
 	const int iLocalIdx = I::EngineClient->GetLocalPlayer();
@@ -487,7 +473,7 @@ void CBacktrack::MakeRecords()
 		|| (Vars::Aimbot::Melee::WhipTeam.Value && (G::PrimaryWeaponType == EWeaponType::MELEE || G::SecondaryWeaponType == EWeaponType::MELEE))
 		|| (Vars::Aimbot::Hitscan::Modifiers.Value & Vars::Aimbot::Hitscan::ModifiersEnum::ExtinguishTeam);
 
-	const int iBoneMask = bBacktrackVisuals ? (BONE_USED_BY_HITBOX | BONE_USED_BY_VERTEX_MASK) : BONE_USED_BY_HITBOX;
+	const int iBoneMask = (bBacktrackVisuals || Vars::Misc::Game::SetupBonesOptimization.Value) ? (BONE_USED_BY_HITBOX | BONE_USED_BY_VERTEX_MASK) : BONE_USED_BY_HITBOX;
 	const int iDesiredCap = std::max(TIME_TO_TICKS(m_flKeepWindow) + 4, 4);
 
 	static auto sv_lagcompensation_teleport_dist = H::ConVars.FindVar("sv_lagcompensation_teleport_dist");
@@ -523,8 +509,14 @@ void CBacktrack::MakeRecords()
 
 		const Vec3 vOldAbsOrigin = pPlayer->GetAbsOrigin();
 		const Vec3 vOldAbsAngles = pPlayer->GetAbsAngles();
-		pPlayer->SetAbsOrigin(pPlayer->m_vecOrigin());
-		pPlayer->SetAbsAngles(pPlayer->m_angRotation());
+		const Vec3 vOrigin = pPlayer->m_vecOrigin();
+		const Vec3 vAngles = pPlayer->m_angRotation();
+		const bool bOriginDiff = vOldAbsOrigin != vOrigin;
+		const bool bAnglesDiff = vOldAbsAngles != vAngles;
+		if (bOriginDiff)
+			pPlayer->SetAbsOrigin(vOrigin);
+		if (bAnglesDiff)
+			pPlayer->SetAbsAngles(vAngles);
 		pPlayer->InvalidateBoneCache();
 
 		m_bSettingUpBones = true;
@@ -540,9 +532,27 @@ void CBacktrack::MakeRecords()
 			tCurRecord.m_pRenderBones.reset();
 		m_bSettingUpBones = false;
 
-		pPlayer->SetAbsOrigin(vOldAbsOrigin);
-		pPlayer->SetAbsAngles(vOldAbsAngles);
-		pPlayer->InvalidateBoneCache();
+		if (bOriginDiff)
+			pPlayer->SetAbsOrigin(vOldAbsOrigin);
+		if (bAnglesDiff)
+			pPlayer->SetAbsAngles(vOldAbsAngles);
+
+		if (bSetup && !bOriginDiff && !bAnglesDiff)
+		{
+		}
+		else if (bSetup && Vars::Misc::Game::SetupBonesOptimization.Value && !bAnglesDiff)
+		{
+			const Vec3 vShift = vOldAbsOrigin - vOrigin;
+			auto& aCachedBones = pPlayer->m_CachedBoneData();
+			for (int i = 0; i < aCachedBones.Count(); i++)
+			{
+				aCachedBones[i][0][3] += vShift.x;
+				aCachedBones[i][1][3] += vShift.y;
+				aCachedBones[i][2][3] += vShift.z;
+			}
+		}
+		else
+			pPlayer->InvalidateBoneCache();
 
 		if (!bSetup)
 		{
@@ -648,37 +658,37 @@ void CBacktrack::Store()
 	m_flMaxUnlag = sv_maxunlag->GetFloat();
 
 	bool bBacktrackVisuals = false;
+	bool bTeamBacktrackVisuals = false;
 	for (const auto& tGroup : F::Groups.m_vGroups)
 	{
-		if ((tGroup.m_iTargets & TargetsEnum::Players) && (tGroup.m_iBacktrack & BacktrackEnum::Enabled)
-			&& (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow()))
-		{
-			bBacktrackVisuals = true;
-			break;
-		}
+		if (!(tGroup.m_iTargets & TargetsEnum::Players) || !(tGroup.m_iBacktrack & BacktrackEnum::Enabled))
+			continue;
+		if (!tGroup.m_tBacktrackChams(false) && !tGroup.m_tBacktrackGlow())
+			continue;
+		bBacktrackVisuals = true;
+		if ((tGroup.m_iConditions & (ConditionsEnum::Team | ConditionsEnum::BLU | ConditionsEnum::RED))
+			|| !(tGroup.m_iConditions & ConditionsEnum::Enemy))
+			bTeamBacktrackVisuals = true;
 	}
 
 	auto pLocal = H::Entities.GetLocal();
-	const bool bNeedHistory = bBacktrackVisuals
-		|| Vars::Backtrack::Window.Value > 0
-		|| Vars::Backtrack::Latency.Value > 0
-		|| Vars::Backtrack::Interp.Value > 0
-		|| Vars::Aimbot::Healing::AutoHeal.Value
-		|| (pLocal && pLocal->m_iClass() == TF_CLASS_MEDIC)
-		|| G::PrimaryWeaponType == EWeaponType::HITSCAN
+	const bool bWeaponCanBacktrack = G::PrimaryWeaponType == EWeaponType::HITSCAN
 		|| G::PrimaryWeaponType == EWeaponType::MELEE
-		|| G::SecondaryWeaponType == EWeaponType::HITSCAN
-		|| G::SecondaryWeaponType == EWeaponType::MELEE
-		|| (Vars::Visuals::Hitbox::BoundsEnabled.Value & Vars::Visuals::Hitbox::BoundsEnabledEnum::OnHit);
+		|| (pLocal && pLocal->m_iClass() == TF_CLASS_MEDIC)
+		|| Vars::Aimbot::Healing::AutoHeal.Value
+		|| (Vars::Aimbot::General::AimType.Value != 0 && (G::SecondaryWeaponType == EWeaponType::HITSCAN || G::SecondaryWeaponType == EWeaponType::MELEE));
+	const bool bNeedHistory = bBacktrackVisuals
+		|| (Vars::Visuals::Hitbox::BonesEnabled.Value & Vars::Visuals::Hitbox::BonesEnabledEnum::OnHit)
+		|| ((Vars::Backtrack::Window.Value > 0 || Vars::Backtrack::Latency.Value > 0 || Vars::Backtrack::Interp.Value > 0 || Vars::Aimbot::General::AimType.Value != 0) && bWeaponCanBacktrack);
 
-	m_bAnyConsumer = bNeedHistory || Vars::Aimbot::General::AimType.Value != 0 || Vars::Debug::DrawHitboxes.Value;
+	m_bAnyConsumer = bNeedHistory || Vars::Debug::DrawHitboxes.Value;
 
 	if (bNeedHistory)
 		m_flKeepWindow = std::min(m_flMaxUnlag, std::max(GetReal(MAX_FLOWS, false) + ROUND_TO_TICKS(GetFakeInterp()) + std::max(GetWindow(), 0.2f), G::Lerp) + 4.f * TICK_INTERVAL);
 	else
 		m_flKeepWindow = std::min(m_flMaxUnlag, std::max(G::Lerp + 4.f * TICK_INTERVAL, 0.1f));
 
-	MakeRecords();
+	MakeRecords(bBacktrackVisuals, bTeamBacktrackVisuals);
 	CleanRecords();
 }
 

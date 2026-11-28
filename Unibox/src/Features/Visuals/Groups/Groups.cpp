@@ -430,16 +430,37 @@ void CGroups::Store(CTFPlayer* pLocal)
 	if (!GroupsActive())
 		return;
 
+	bool bAnyEntityVisuals = false;
+	bool bAnyModelVisuals = false;
+	const size_t iCount = std::min(m_vGroups.size(), size_t(MAX_GROUPS));
+	for (size_t i = 0; i < iCount; i++)
+	{
+		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
+			continue;
+
+		const auto& tGroup = m_vGroups[i];
+		if (tGroup.m_tESP.Draw || tGroup.m_bOffscreenArrows
+			|| (tGroup.m_iTrajectory & TrajectoryEnum::Enabled)
+			|| (tGroup.m_iSightlines & SightlinesEnum::Enabled))
+			bAnyEntityVisuals = true;
+		if (tGroup.m_tChams(false) || tGroup.m_tGlow()
+			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow())))
+			bAnyModelVisuals = true;
+	}
+	if (!bAnyEntityVisuals && !bAnyModelVisuals)
+		return;
+
 	Group_t* pGroup = nullptr;
-	for (int n = 1; n <= I::ClientEntityList->GetHighestEntityIndex(); n++)
+	const int iHighest = I::ClientEntityList->GetHighestEntityIndex();
+	for (int n = 1; n <= iHighest; n++)
 	{
 		auto pEntity = I::ClientEntityList->GetClientEntity(n)->As<CBaseEntity>();
 		if (!pEntity)
 			continue;
 
-		if (GetGroup(pEntity, pLocal, pGroup, false))
+		if (bAnyEntityVisuals && GetGroup(pEntity, pLocal, pGroup, false))
 			m_mEntities[pEntity] = pGroup;
-		if (GetGroup(pEntity, pLocal, pGroup, true))
+		if (bAnyModelVisuals && GetGroup(pEntity, pLocal, pGroup, true))
 			m_mModels[pEntity] = pGroup;
 	}
 }
@@ -556,7 +577,24 @@ Color_t CGroups::GetColor(CBaseEntity* pEntity, Group_t* pGroup)
 
 bool CGroups::GroupsActive()
 {
-	return Vars::ESP::ActiveGroups.Value && !m_vGroups.empty();
+	if (!Vars::ESP::ActiveGroups.Value || m_vGroups.empty())
+		return false;
+
+	const size_t iCount = std::min(m_vGroups.size(), size_t(MAX_GROUPS));
+	for (size_t i = 0; i < iCount; i++)
+	{
+		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
+			continue;
+
+		const auto& tGroup = m_vGroups[i];
+		if (tGroup.m_tESP.Draw || tGroup.m_tChams(false) || tGroup.m_tGlow()
+			|| tGroup.m_bOffscreenArrows || tGroup.m_bPickupTimer
+			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow()))
+			|| (tGroup.m_iTrajectory & TrajectoryEnum::Enabled)
+			|| (tGroup.m_iSightlines & SightlinesEnum::Enabled))
+			return true;
+	}
+	return false;
 }
 
 void CGroups::Move(int i1, int i2)

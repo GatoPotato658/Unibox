@@ -2073,6 +2073,13 @@ void CNavEngine::RecoverOffMesh(CTFPlayer* pLocal, CNavArea* pArea, const Vector
 void CNavEngine::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
 	m_bUnstucking = false;
+	if (!Vars::Misc::Movement::NavEngine::Enabled.Value && !Vars::Misc::Movement::FollowBot::UseNav.Value)
+	{
+		m_bWasEnabled = false;
+		if (IsPathing())
+			CancelPath();
+		return;
+	}
 	NavPolicy::Update();
 	if (const uint32_t uEpoch = NavPolicy::GetEpoch(); uEpoch != m_uPolicyEpoch)
 	{

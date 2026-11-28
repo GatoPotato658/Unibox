@@ -24,6 +24,7 @@ struct Bind_t
 	int m_iVisibility = BindVisibilityEnum::Always;
 	bool m_bNot = false;
 	bool m_bActive = false;
+	bool m_bTriggered = false;
 	KeyStorage m_tKeyStorage = {};
 
 	int m_iParent = DEFAULT_BIND;
@@ -33,6 +34,10 @@ struct Bind_t
 
 class CBinds
 {
+	friend class CRadio;
+	bool WasTriggered(const ConfigVar<bool>& tVar) const;
+	int GetAppliedBind(const BaseVar* pVar) const;
+
 public:
 	void Run();
 	void SetVars(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, bool bManage = true);

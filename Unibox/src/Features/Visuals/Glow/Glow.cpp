@@ -408,6 +408,11 @@ void CGlow::Store(CTFPlayer* pLocal)
 	int iLocalTeam = pLocal->m_iTeamNum();
 	for (auto& [pEntity, pGroup] : F::Groups.GetGroup())
 	{
+		const bool bGlow = pGroup->m_tGlow();
+		const bool bBacktrackGlow = (pGroup->m_iBacktrack & BacktrackEnum::Enabled) && pGroup->m_tBacktrackGlow();
+		if (!bGlow && !bBacktrackGlow)
+			continue;
+
 		if (pEntity->IsDormant() || !pEntity->ShouldDraw())
 			continue;
 
@@ -418,28 +423,44 @@ void CGlow::Store(CTFPlayer* pLocal)
 
 		float flDistance = vLocalOrigin.DistTo(vEntOrigin);
 
-		Color_t tColor = F::Groups.GetColor(pEntity, pGroup);
-		Color_t tBacktrackColor = tColor;
-		if (pGroup->m_tGlow() && !pEntity->IsWearableVM()
-			&& GetDistanceThing(flDistance, pGroup->m_tGlow, tColor) && SDK::IsOnScreen(pEntity, pEntity->IsBaseCombatWeapon() || pEntity->IsWearable()))
-			m_mEntities[pGroup->m_tGlow].emplace_back(pEntity, tColor);
+		bool bHasColor = false;
+		Color_t tColor = {};
+		auto fGetColor = [&]() -> Color_t
+		{
+			if (!bHasColor)
+			{
+				tColor = F::Groups.GetColor(pEntity, pGroup);
+				bHasColor = true;
+			}
+			return tColor;
+		};
 
-		if (pEntity->IsPlayer() && pEntity != pLocal && pGroup->m_iBacktrack & BacktrackEnum::Enabled && pGroup->m_tBacktrackGlow()
-			&& GetDistanceThing(flDistance, pGroup->m_tBacktrackGlow, tBacktrackColor)
+		if (bGlow && !pEntity->IsWearableVM())
+		{
+			Color_t tGlowColor = fGetColor();
+			if (GetDistanceThing(flDistance, pGroup->m_tGlow, tGlowColor) && SDK::IsOnScreen(pEntity, bWearableOrViewmodel))
+				m_mEntities[pGroup->m_tGlow].emplace_back(pEntity, tGlowColor);
+		}
+
+		if (bBacktrackGlow && pEntity->IsPlayer() && pEntity != pLocal
 			&& (F::Backtrack.GetFakeLatency() || F::Backtrack.GetFakeInterp() > G::Lerp || F::Backtrack.GetWindow()))
 		{
-			auto pWeapon = H::Entities.GetWeapon();
-			if (pWeapon && (pGroup->m_iBacktrack & BacktrackEnum::Always || G::PrimaryWeaponType != EWeaponType::PROJECTILE))
+			Color_t tBacktrackColor = fGetColor();
+			if (GetDistanceThing(flDistance, pGroup->m_tBacktrackGlow, tBacktrackColor))
 			{
-				bool bShowFriendly = false, bShowEnemy = true;
-				if (G::PrimaryWeaponType == EWeaponType::MELEE && SDK::AttribHookValue(0, "speed_buff_ally", pWeapon) > 0)
-					bShowFriendly = true;
-				else if (pWeapon->GetWeaponID() == TF_WEAPON_MEDIGUN)
-					bShowFriendly = true, bShowEnemy = false;
+				auto pWeapon = H::Entities.GetWeapon();
+				if (pWeapon && (pGroup->m_iBacktrack & BacktrackEnum::Always || G::PrimaryWeaponType != EWeaponType::PROJECTILE))
+				{
+					bool bShowFriendly = false, bShowEnemy = true;
+					if (G::PrimaryWeaponType == EWeaponType::MELEE && SDK::AttribHookValue(0, "speed_buff_ally", pWeapon) > 0)
+						bShowFriendly = true;
+					else if (pWeapon->GetWeaponID() == TF_WEAPON_MEDIGUN)
+						bShowFriendly = true, bShowEnemy = false;
 
-				bool bIsTeammate = pEntity->m_iTeamNum() == iLocalTeam;
-				if (bShowEnemy && !bIsTeammate || bShowFriendly && bIsTeammate)
-					m_mEntities[pGroup->m_tBacktrackGlow].emplace_back(pEntity, tBacktrackColor, pGroup->m_iBacktrack);
+					bool bIsTeammate = pEntity->m_iTeamNum() == iLocalTeam;
+					if (bShowEnemy && !bIsTeammate || bShowFriendly && bIsTeammate)
+						m_mEntities[pGroup->m_tBacktrackGlow].emplace_back(pEntity, tBacktrackColor, pGroup->m_iBacktrack);
+				}
 			}
 		}
 	}

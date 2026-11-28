@@ -318,7 +318,15 @@ PriorityLabel_t* CPlayerlistUtils::GetSignificantTag(uint32_t uAccountID, int iM
 	if (!uAccountID)
 		return nullptr;
 
-	std::vector<PriorityLabel_t*> vTags;
+	PriorityLabel_t* pBest = nullptr;
+	auto fConsider = [&](PriorityLabel_t* pTag)
+	{
+		if (!pTag)
+			return;
+		if (!pBest || (pTag->m_iPriority != pBest->m_iPriority ? pTag->m_iPriority > pBest->m_iPriority : pTag->m_sName < pBest->m_sName))
+			pBest = pTag;
+	};
+
 	if (!iMode || iMode == 1)
 	{
 		if (HasTag(uAccountID, TagToIndex(IGNORED_TAG)))
@@ -330,29 +338,29 @@ PriorityLabel_t* CPlayerlistUtils::GetSignificantTag(uint32_t uAccountID, int iM
 			{
 				PriorityLabel_t* _pTag = GetTag(iID);
 				if (_pTag && !_pTag->m_bLabel)
-					vTags.push_back(_pTag);
+					fConsider(_pTag);
 			}
 		}
 		if (H::Entities.IsFriend(uAccountID))
 		{
 			auto _pTag = &m_vTags[TagToIndex(FRIEND_TAG)];
 			if (!_pTag->m_bLabel)
-				vTags.push_back(_pTag);
+				fConsider(_pTag);
 		}
 		if (H::Entities.InParty(uAccountID))
 		{
 			auto _pTag = &m_vTags[TagToIndex(PARTY_TAG)];
 			if (!_pTag->m_bLabel)
-				vTags.push_back(_pTag);
+				fConsider(_pTag);
 		}
 		if (H::Entities.IsF2P(uAccountID))
 		{
 			auto _pTag = &m_vTags[TagToIndex(F2P_TAG)];
 			if (!_pTag->m_bLabel)
-				vTags.push_back(_pTag);
+				fConsider(_pTag);
 		}
 	}
-	if ((!iMode || iMode == 2) && !vTags.size())
+	if ((!iMode || iMode == 2) && !pBest)
 	{
 		if (auto it = m_mPlayerTags.find(uAccountID); it != m_mPlayerTags.end())
 		{
@@ -360,40 +368,29 @@ PriorityLabel_t* CPlayerlistUtils::GetSignificantTag(uint32_t uAccountID, int iM
 			{
 				PriorityLabel_t* _pTag = GetTag(iID);
 				if (_pTag && _pTag->m_bLabel)
-					vTags.push_back(_pTag);
+					fConsider(_pTag);
 			}
 		}
 		if (H::Entities.IsFriend(uAccountID))
 		{
 			auto _pTag = &m_vTags[TagToIndex(FRIEND_TAG)];
 			if (_pTag->m_bLabel)
-				vTags.push_back(_pTag);
+				fConsider(_pTag);
 		}
 		if (H::Entities.InParty(uAccountID))
 		{
 			auto _pTag = &m_vTags[TagToIndex(PARTY_TAG)];
 			if (_pTag->m_bLabel)
-				vTags.push_back(_pTag);
+				fConsider(_pTag);
 		}
 		if (H::Entities.IsF2P(uAccountID))
 		{
 			auto _pTag = &m_vTags[TagToIndex(F2P_TAG)];
 			if (_pTag->m_bLabel)
-				vTags.push_back(_pTag);
+				fConsider(_pTag);
 		}
 	}
-	if (vTags.empty())
-		return nullptr;
-
-	std::sort(vTags.begin(), vTags.end(), [&](const PriorityLabel_t* a, const PriorityLabel_t* b) -> bool
-	{
-		// sort by priority if unequal
-		if (a->m_iPriority != b->m_iPriority)
-			return a->m_iPriority > b->m_iPriority;
-
-		return a->m_sName < b->m_sName;
-	});
-	return vTags.front();
+	return pBest;
 }
 PriorityLabel_t* CPlayerlistUtils::GetSignificantTag(int iIndex, int iMode)
 {

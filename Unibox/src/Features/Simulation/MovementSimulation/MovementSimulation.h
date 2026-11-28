@@ -22,6 +22,7 @@ struct MoveData
 	float m_flMaxSpeed = 0.f;
 	bool m_bDucked = false;
 	bool m_bWall = false;
+	bool m_bWallChecked = false;
 };
 
 struct MoveController_t

@@ -1716,12 +1716,23 @@ void CVisuals::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* p
 
 void CVisuals::LocalAnimations(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
+	if (!pLocal->IsAlive())
+	{
+		m_vAngles.clear();
+		return;
+	}
+
 	m_vAngles.push_back(pCmd->viewangles);
 	if (pWeapon)
 		pWeapon->UpdateAllViewmodelAddons();
 
 	auto pAnimState = pLocal->m_PlayerAnimState();
-	if (!G::SendPacket || !pAnimState)
+	if (!pAnimState)
+	{
+		m_vAngles.clear();
+		return;
+	}
+	if (!G::SendPacket)
 		return;
 
 	float flOldFrametime = I::GlobalVars->frametime;

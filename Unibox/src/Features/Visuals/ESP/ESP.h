@@ -27,6 +27,7 @@ struct Text_t
 	Color_t m_tOutline = {};
 	byte m_ucBackgroundAlpha = 0;
 	EESPBar m_eAttachBar = EESPBar::None;
+	Color_t m_tBackground = { 255, 255, 255, 0 };
 
 	mutable const void* m_pCachedFont = nullptr;
 	mutable float m_flCachedFontSize = 0.f;
@@ -39,9 +40,12 @@ struct Bar_t
 	int m_iMode = ALIGN_TOP;
 	float m_flPercent = 1.f;
 	Color_t m_tColor = {};
+	Color_t m_tColorEnd = { 255, 255, 255, 0 };
 	Color_t m_tOverfill = {};
 	Color_t m_tBackground = Color_t(0, 0, 0, 0);
+	Color_t m_tDamage = Color_t(235, 70, 70, 160);
 	bool m_bSmooth = false;
+	bool m_bGradient = false;
 	EESPBar m_eType = EESPBar::None;
 };
 
@@ -66,7 +70,8 @@ struct EntityCache_t
 {
 	float m_flAlpha = 1.f;
 	std::vector<Text_t> m_vText = {};
-	Color_t m_tColor = {};
+	Color_t m_tBoxColor = {};
+	Color_t m_tBoneColor = {};
 	bool m_bBox = false;
 	int m_iBoxStyle = 0;
 };
@@ -142,6 +147,7 @@ private:
 	std::unordered_map<CBaseEntity*, ESPMotion_t> m_mMotion = {};
 	int m_iLastStoreTick = -1;
 	double m_dLastStoreTime = 0.0;
+	bool m_bLastCacheEmpty = true;
 
 public:
 	void Store(CTFPlayer* pLocal);

@@ -119,7 +119,7 @@ namespace ImGui
 	}
 
 	template <class T>
-	inline int DrawBindInfo(ConfigVar<T>& tVar, T& tVal, const std::string& sBind, bool bNewPopup, bool& bLastHovered)
+	inline int DrawBindInfo(ConfigVar<T>& tVar, T& tVal, const std::string& sBind, bool bNewPopup, bool& bLastHovered, bool bActionBind = false)
 	{
 		PushFont(F::Render.FontBold);
 		TextUnformatted(std::format("Bind '{}'", sBind).c_str());
@@ -132,6 +132,20 @@ namespace ImGui
 		{
 			iBind = DEFAULT_BIND;
 			tBind = { sBind };
+			bLastHovered = false;
+			if (bActionBind)
+			{
+				for (const auto& _iBind : tVar.Map | std::views::keys)
+				{
+					if (_iBind != DEFAULT_BIND && _iBind >= 0 && _iBind < int(F::Binds.m_vBinds.size()) && (iBind == DEFAULT_BIND || _iBind < iBind))
+						iBind = _iBind;
+				}
+				if (iBind != DEFAULT_BIND)
+				{
+					tBind = F::Binds.m_vBinds[iBind];
+					tVal = tVar[iBind];
+				}
+			}
 		}
 
 		std::vector<const char*> vEntries = {};
@@ -174,6 +188,11 @@ namespace ImGui
 				tBind = { sBind };
 				tBind.m_vVars.push_back(&tVar);
 				F::Binds.AddBind(iBind, tBind);
+				if constexpr (std::is_same_v<T, bool>)
+				{
+					if (bActionBind)
+						tVal = true;
+				}
 			}
 			else
 			{
@@ -244,7 +263,8 @@ namespace ImGui
 			FKeybind("Key", tBind.m_iKey, FKeybindEnum::None, { Vars::Menu::PrimaryKey[DEFAULT_BIND], Vars::Menu::SecondaryKey[DEFAULT_BIND] }, { 0, 30 }, 0, &bHovered);
 			bLastHovered |= bHovered;
 		}
-		Divider(H::Draw.Scale(6), H::Draw.Scale(4));
+		if (!bActionBind)
+			Divider(H::Draw.Scale(6), H::Draw.Scale(4));
 
 		if (!Disabled && iBind != DEFAULT_BIND && iBind < F::Binds.m_vBinds.size())
 		{
@@ -252,9 +272,22 @@ namespace ImGui
 
 			// don't completely override to retain misc info
 			auto& _tBind = F::Binds.m_vBinds[iBind];
+			const int iOldKey = _tBind.m_iKey;
 			_tBind.m_iType = tBind.m_iType;
 			_tBind.m_iInfo = tBind.m_iInfo;
 			_tBind.m_iKey = tBind.m_iKey;
+			if (_tBind.m_iKey != iOldKey)
+			{
+				if (_tBind.m_iKey)
+				{
+					U::KeyHandler.StoreKey(_tBind.m_iKey, &_tBind.m_tKeyStorage);
+					_tBind.m_tKeyStorage.m_bIsPressed = false;
+					_tBind.m_tKeyStorage.m_bIsDouble = false;
+					_tBind.m_tKeyStorage.m_bIsReleased = false;
+				}
+				else
+					_tBind.m_tKeyStorage = {};
+			}
 			_tBind.m_bEnabled = tBind.m_bEnabled;
 			_tBind.m_iVisibility = tBind.m_iVisibility;
 			_tBind.m_bNot = tBind.m_bNot;
@@ -267,7 +300,7 @@ namespace ImGui
 	inline bool function(ConfigVar<type>& tVar, parameters, bool* pHovered = nullptr, int iBindOverride = -1, int iLabelOverride = -1) \
 	{ \
 		const char* sLabel = iLabelOverride != -1 ? tVar.m_vNames[iLabelOverride] : tVar.m_vNames.front(); \
-		int iVarFlags = tVar.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR); \
+		int iVarFlags = tVar.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR | ACTIONBIND); \
 		iFlags |= iVarFlags; \
 		auto tVal = FGet(tVar, true); \
 		bool bHovered = false; \
@@ -312,9 +345,9 @@ namespace ImGui
 	template <class S>
 	inline bool FToggleSliderVar(ConfigVar<bool>& tToggleVar, ConfigVar<S>& tSliderVar, int iToggleFlags, int iSliderFlags, const char* sFormatOverride, bool* pHovered)
 	{
-		int iToggleVarFlags = tToggleVar.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR);
+		int iToggleVarFlags = tToggleVar.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR | ACTIONBIND);
 		iToggleFlags |= iToggleVarFlags;
-		int iSliderVarFlags = tSliderVar.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR);
+		int iSliderVarFlags = tSliderVar.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR | ACTIONBIND);
 		iSliderFlags |= iSliderVarFlags;
 
 		const auto fRange = [&](auto& tMin, auto& tMax, auto& tStep)
@@ -420,11 +453,65 @@ namespace ImGui
 	inline bool dropdown_with_group_headers(ConfigVar<int>& t_var, int flags, int size_offset, std::initializer_list<std::tuple<int, const char*, int>> group_headers)
 	{
 		const char* label = t_var.m_vNames.front();
-		int variable_flags = t_var.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR);
+		int variable_flags = t_var.m_iFlags & ~(VISUAL | NOSAVE | NOBIND | DEBUGVAR | ACTIONBIND);
 		flags |= variable_flags;
 		int value = FGet(t_var, true);
 		bool changed = FDropdown(std::format("{}## {}", label, t_var.Name()).c_str(), &value, t_var.m_vValues, {}, flags, size_offset, t_var.m_sExtra ? t_var.m_sExtra : "None", nullptr, nullptr, group_headers);
 		FSet(t_var, value);
 		return changed;
+	}
+
+	inline bool FBindAction(ConfigVar<bool>& tVar, int iFlags = FButtonEnum::None)
+	{
+		std::scoped_lock lock(F::Binds.m_mMutex);
+		if (CurrentBind != DEFAULT_BIND)
+			return FToggle(tVar);
+
+		const char* sLabel = tVar.m_vNames.front();
+		std::vector<int> vBinds = {};
+		for (const auto& [_iBind, bEnabled] : tVar.Map)
+		{
+			if (bEnabled && _iBind != DEFAULT_BIND && _iBind >= 0 && _iBind < int(F::Binds.m_vBinds.size()))
+				vBinds.push_back(_iBind);
+		}
+		std::sort(vBinds.begin(), vBinds.end());
+
+		std::string sButton = sLabel;
+		if (!vBinds.empty())
+		{
+			const auto& tBind = F::Binds.m_vBinds[vBinds.front()];
+			const std::string sSummary = tBind.m_iType == BindEnum::Key
+				? U::KeyHandler.String(tBind.m_iKey)
+				: (!tBind.m_sName.empty() ? tBind.m_sName : "bind");
+			if (vBinds.size() > 1)
+				sButton = std::format("{} [{}, +{}]", sLabel, sSummary, vBinds.size() - 1);
+			else
+				sButton = std::format("{} [{}]", sLabel, sSummary);
+		}
+		sButton += std::format("###{}", tVar.Name());
+
+		const bool bNewPopup = FButton(sButton.c_str(), iFlags);
+		if (bNewPopup)
+			OpenPopup(tVar.Name());
+		SetNextWindowSize({ H::Draw.Scale(320), 0 }, ImGuiCond_Always);
+		PushStyleVar(ImGuiStyleVar_WindowPadding, { H::Draw.Scale(12), H::Draw.Scale(10) });
+		const bool bPopup = FBeginPopup(tVar.Name());
+		PopStyleVar();
+		if (bPopup)
+		{
+			PushTransparent(false);
+			static bool bLastHovered = false;
+			static bool bAction = true;
+			if (bNewPopup)
+			{
+				bLastHovered = false;
+				bAction = true;
+			}
+			DrawBindInfo(tVar, bAction, sLabel, bNewPopup, bLastHovered, true);
+			PopTransparent(2);
+			EndPopup();
+		}
+
+		return bNewPopup;
 	}
 }

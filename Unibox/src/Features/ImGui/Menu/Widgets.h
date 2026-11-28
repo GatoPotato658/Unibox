@@ -2423,12 +2423,12 @@ namespace ImGui
 		bool bReturn = false;
 		if (iFlags & (FColorPickerEnum::Left | FColorPickerEnum::Right | FColorPickerEnum::Full))
 		{
-			const float flWidth = RowWidth(iFlags & FColorPickerEnum::Full ? 0 : iFlags);
+			const float flWidth = RowWidth(iFlags & FColorPickerEnum::Full ? 0 : iFlags) + (vOffset.x != 0.f ? H::Draw.Scale(vOffset.x) : 0.f);
 			const ImVec2 vOriginalPos = GetCursorPos(), vRowMin = GetDrawPos() + vOriginalPos;
 			const auto vLines = RowLabel(sLabel, flWidth - vSwatch.x - H::Draw.Scale(12));
 			const ImVec2 vRowSize = { flWidth, H::Draw.Scale(32 + 16 * (int(vLines.size()) - 1)) };
 
-			const bool bRowHovered = !Disabled && IsWindowHovered() && IsMouseWithin(vRowMin.x, vRowMin.y, vRowSize.x, vRowSize.y);
+			const bool bRowHovered = !Disabled && IsWindowHovered() && IsMouseHoveringRect(vRowMin, vRowMin + vRowSize);
 			DrawRowLabel(GetWindowDrawList(), vRowMin, vRowSize.y, vLines, LabelColor(Anim(GetID(sLabel), 0, bRowHovered ? 1.f : 0.f)));
 
 			SetCursorPos(vOriginalPos + ImVec2(flWidth - vSwatch.x, floorf((vRowSize.y - vSwatch.y) / 2)));

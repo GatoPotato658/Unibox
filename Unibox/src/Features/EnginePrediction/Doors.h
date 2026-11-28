@@ -36,8 +36,10 @@ private:
 
 	struct DoorPlayer_t
 	{
-		std::array<Vec3, 2> m_aOrigin = {};
-		std::array<int, 2> m_aTick = { -1, -1 };
+		Vec3 m_vOrigin = {};
+		Vec3 m_vVelocity = {};
+		float m_flSpeed = -1.f;
+		int m_iTick = -1;
 		int m_iSeen = -1;
 		float m_flSimTime = 0.f;
 		Vec3 m_vMins = {};

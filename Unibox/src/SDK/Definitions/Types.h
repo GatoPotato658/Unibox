@@ -1046,7 +1046,7 @@ struct Color_t
 		{
 			float flHFrom, flSFrom, flVFrom; GetHSV(flHFrom, flSFrom, flVFrom);
 			float flHTo, flSTo, flVTo; to.GetHSV(flHTo, flSTo, flVTo);
-			float flAOut = (eLerp == LerpEnum::HSV ? Math::Lerp(a, to.a, t) : a) * 255.f;
+			float flAOut = eLerp == LerpEnum::HSV ? Math::Lerp(a, to.a, t) : a;
 			Color_t tOut; tOut.SetHSV(fnmodf(Math::LerpAngle(flHFrom - 180, flHTo - 180, t) + 180, 360), Math::Lerp(flSFrom, flSTo, t), Math::Lerp(flVFrom, flVTo, t), flAOut);
 			return tOut;
 		}
@@ -1259,6 +1259,48 @@ struct ESPPositions_t
 	}
 };
 
+struct ESPColors_t
+{
+	Color_t Name = { 255, 255, 255, 0 };
+	Color_t NameBackground = { 255, 255, 255, 0 };
+	Color_t Box = { 255, 255, 255, 0 };
+	Color_t Distance = { 255, 255, 255, 0 };
+	Color_t Bones = { 255, 255, 255, 0 };
+	Color_t HealthBar = { 255, 255, 255, 0 };
+	Color_t HealthBarEnd = { 255, 255, 255, 0 };
+	Color_t HealthBarBackground = { 255, 255, 255, 0 };
+	Color_t HealthBarDamage = { 255, 255, 255, 0 };
+	Color_t HealthBarOverheal = { 255, 255, 255, 0 };
+	Color_t HealthText = { 255, 255, 255, 0 };
+	Color_t UberBar = { 255, 255, 255, 0 };
+	Color_t UberBarBackground = { 255, 255, 255, 0 };
+	Color_t UberText = { 255, 255, 255, 0 };
+	Color_t ClassIcon = { 255, 255, 255, 0 };
+	Color_t ClassText = { 255, 255, 255, 0 };
+	Color_t WeaponIcon = { 255, 255, 255, 0 };
+	Color_t WeaponText = { 255, 255, 255, 0 };
+	Color_t Priority = { 255, 255, 255, 0 };
+	Color_t Labels = { 255, 255, 255, 0 };
+	Color_t Buffs = { 255, 255, 255, 0 };
+	Color_t Debuffs = { 255, 255, 255, 0 };
+	Color_t Flags = { 255, 255, 255, 0 };
+	Color_t LagComp = { 255, 255, 255, 0 };
+	Color_t Ping = { 255, 255, 255, 0 };
+	Color_t KDR = { 255, 255, 255, 0 };
+	Color_t Mafia = { 255, 255, 255, 0 };
+	Color_t Owner = { 255, 255, 255, 0 };
+	Color_t Level = { 255, 255, 255, 0 };
+	Color_t AmmoBar = { 255, 255, 255, 0 };
+	Color_t RocketBar = { 255, 255, 255, 0 };
+	Color_t AmmoBarBackground = { 255, 255, 255, 0 };
+	Color_t AmmoText = { 255, 255, 255, 0 };
+	Color_t IntelReturn = { 255, 255, 255, 0 };
+	bool HealthBarGradient = false;
+
+	inline bool operator==(const ESPColors_t& t) const = default;
+	inline bool operator!=(const ESPColors_t& t) const = default;
+};
+
 struct ESP_t
 {
 	int		Draw = 0b0;
@@ -1270,15 +1312,16 @@ struct ESP_t
 	bool	SmoothAlpha = true;
 
 	ESPPositions_t Positions = {};
+	ESPColors_t Colors = {};
 
 	inline bool operator==(const ESP_t& t) const
 	{
-		return Draw == t.Draw && BoxStyle == t.BoxStyle && BackgroundOpacity == t.BackgroundOpacity && Start == t.Start && End == t.End && SmoothAlpha == t.SmoothAlpha && Positions == t.Positions;
+		return Draw == t.Draw && BoxStyle == t.BoxStyle && BackgroundOpacity == t.BackgroundOpacity && Start == t.Start && End == t.End && SmoothAlpha == t.SmoothAlpha && Positions == t.Positions && Colors == t.Colors;
 	}
 
 	inline bool operator!=(const ESP_t& t) const
 	{
-		return Draw != t.Draw || BoxStyle != t.BoxStyle || BackgroundOpacity != t.BackgroundOpacity || Start != t.Start || End != t.End || SmoothAlpha != t.SmoothAlpha || Positions != t.Positions;
+		return Draw != t.Draw || BoxStyle != t.BoxStyle || BackgroundOpacity != t.BackgroundOpacity || Start != t.Start || End != t.End || SmoothAlpha != t.SmoothAlpha || Positions != t.Positions || Colors != t.Colors;
 	}
 
 	inline bool operator()() const

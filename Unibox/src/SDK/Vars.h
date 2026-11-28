@@ -159,6 +159,7 @@ public:
 #define NOSAVE (1 << 30)
 #define NOBIND (1 << 29)
 #define DEBUGVAR (1 << 28)
+#define ACTIONBIND (1 << 27)
 
 #define SLIDER_CLAMP (1 << 2)
 #define SLIDER_MIN (1 << 3)
@@ -1445,11 +1446,11 @@ NAMESPACE_BEGIN(Vars)
 			CVar(DuckLevel, "Duck to", 25, SLIDER_CLAMP, 0, 100, 1, "%i%%");
 			CVar(MuteUnfocused, "Mute when unfocused", true);
 			CVar(Crossfade, "Crossfade", 500, SLIDER_CLAMP, 0, 2000, 50, "%ims");
-			CVar(Key, "Toggle key", 0, NOBIND);
-			CVar(NextKey, "Next station key", 0, NOBIND);
-			CVar(PreviousKey, "Previous station key", 0, NOBIND);
-			CVar(LouderKey, "Volume up key", 0, NOBIND);
-			CVar(QuieterKey, "Volume down key", 0, NOBIND);
+			CVar(Toggle, "Toggle radio", false, ACTIONBIND);
+			CVar(Next, "Next station", false, ACTIONBIND);
+			CVar(Previous, "Previous station", false, ACTIONBIND);
+			CVar(Louder, "Volume up", false, ACTIONBIND);
+			CVar(Quieter, "Volume down", false, ACTIONBIND);
 		NAMESPACE_END(Radio)
 	NAMESPACE_END(Misc)
 

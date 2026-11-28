@@ -209,17 +209,19 @@ void CDoorPrediction::ObservePlayers(int iTick)
 		DoorPlayer_t& tRecord = m_aPlayers[i];
 		const Vec3 vOrigin = pPlayer->m_vecOrigin();
 		const float flSimTime = pPlayer->m_flSimulationTime();
-		if (tRecord.m_iSeen != m_iPreviousTick || tRecord.m_aTick[1] < 0)
+		const bool bContinuous = tRecord.m_iSeen == m_iPreviousTick && tRecord.m_iTick >= 0;
+		if (!bContinuous || flSimTime != tRecord.m_flSimTime)
 		{
-			tRecord.m_aOrigin = { vOrigin, vOrigin };
-			tRecord.m_aTick = { iTick, iTick };
-		}
-		else if (flSimTime != tRecord.m_flSimTime)
-		{
-			tRecord.m_aOrigin[0] = tRecord.m_aOrigin[1];
-			tRecord.m_aTick[0] = tRecord.m_aTick[1];
-			tRecord.m_aOrigin[1] = vOrigin;
-			tRecord.m_aTick[1] = iTick;
+			const int iSpan = bContinuous ? iTick - tRecord.m_iTick : 0;
+			if (iSpan > 0)
+			{
+				tRecord.m_vVelocity = (vOrigin - tRecord.m_vOrigin) / static_cast<float>(iSpan);
+				tRecord.m_flSpeed = tRecord.m_vVelocity.Length();
+			}
+			else
+				tRecord.m_flSpeed = -1.f;
+			tRecord.m_vOrigin = vOrigin;
+			tRecord.m_iTick = iTick;
 		}
 
 		tRecord.m_iSeen = iTick;
@@ -300,7 +302,7 @@ Vec3 CDoorPrediction::PoseAt(const DoorRuntime_t& tDoor, int iFrame) const
 	DoorState eState = tDoor.m_eState;
 	const bool bPredicted = tDoor.m_tMap.m_bPredicted && !m_bTeamWin;
 	const bool bResting = eState == DoorState::Closed || eState == DoorState::Open;
-	if (eState == DoorState::Unknown || (!bPredicted && bResting))
+	if (iFrame <= tDoor.m_iSnapshotTick || eState == DoorState::Unknown || (!bPredicted && bResting))
 		return vPosition;
 
 	std::array<DoorMembers_t, DOOR_MAP_MAX_LINKS> aBefore = {};
@@ -507,14 +509,11 @@ bool CDoorPrediction::LocalAt(int iFrame, DoorLocal_t& tOut) const
 
 Vec3 CDoorPrediction::PlayerAt(const DoorPlayer_t& tPlayer, int iFrame) const
 {
-	const int iSpan = tPlayer.m_aTick[1] - tPlayer.m_aTick[0];
-	if (iSpan <= 0)
-		return tPlayer.m_aOrigin[1];
-
-	const Vec3 vVelocity = (tPlayer.m_aOrigin[1] - tPlayer.m_aOrigin[0]) / static_cast<float>(iSpan);
+	if (tPlayer.m_flSpeed < 0.f)
+		return tPlayer.m_vOrigin;
 	static ConVar* pMaxVelocity = H::ConVars.FindVar("sv_maxvelocity");
 	const float flMaxVelocity = pMaxVelocity ? pMaxVelocity->GetFloat() : 3500.f;
-	if (vVelocity.Length() > flMaxVelocity * TICK_INTERVAL)
-		return tPlayer.m_aOrigin[1];
-	return tPlayer.m_aOrigin[1] + vVelocity * static_cast<float>(iFrame - tPlayer.m_aTick[1]);
+	if (tPlayer.m_flSpeed > flMaxVelocity * TICK_INTERVAL)
+		return tPlayer.m_vOrigin;
+	return tPlayer.m_vOrigin + tPlayer.m_vVelocity * static_cast<float>(iFrame - tPlayer.m_iTick);
 }

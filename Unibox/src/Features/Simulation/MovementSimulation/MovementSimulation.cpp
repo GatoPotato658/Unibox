@@ -903,7 +903,51 @@ static bool FitLine2D(const std::vector<FitSample_t>& vSamples, Vec3& vChordVel,
 	return true;
 }
 
-static Vec3 EstimateVelocity(const std::deque<MoveData>& vRecords, bool bOnGround, bool bParachute, const MovePhysics_t& tPhysics)
+static void ResolveWall(CTFPlayer* pPlayer, MoveData& tRecord, const MoveData& tPrev)
+{
+	if (tRecord.m_bWallChecked)
+		return;
+
+	tRecord.m_bWallChecked = true;
+	tRecord.m_bWall = false;
+	if (!pPlayer || tPrev.m_vVelocity.Length2D() <= 60.f)
+		return;
+
+	const int iTicks = std::max(tRecord.m_iTicks, 1);
+	CGameTrace trace = {};
+	CTraceFilterWorldAndPropsOnly filter(pPlayer);
+	const Vec3 vMins = pPlayer->m_vecMins() + PLAYER_ORIGIN_COMPRESSION;
+	const Vec3 vMaxs = pPlayer->m_vecMaxs() - PLAYER_ORIGIN_COMPRESSION;
+	SDK::TraceHull(tPrev.m_vOrigin, tPrev.m_vOrigin + tPrev.m_vVelocity * TICKS_TO_TIME(iTicks), vMins, vMaxs, pPlayer->SolidMask(), &filter, &trace);
+	tRecord.m_bWall = trace.fraction < 1.f && trace.plane.normal.z < 0.7f && tPrev.m_vVelocity.Dot(trace.plane.normal) < -6.f;
+
+	if (tRecord.m_bWall && tRecord.m_iMode == MoveEnum::Ground && tPrev.m_iMode == MoveEnum::Ground)
+	{
+		static auto sv_stepsize = H::ConVars.FindVar("sv_stepsize");
+		const float flStepSize = sv_stepsize ? sv_stepsize->GetFloat() : 18.f;
+		const float flDz = tRecord.m_vOrigin.z - tPrev.m_vOrigin.z;
+		const Vec3 vStepVel(tPrev.m_vVelocity.x, tPrev.m_vVelocity.y, 0.f);
+		if (flDz > 0.5f && flDz <= flStepSize * float(iTicks) + 1.f)
+		{
+			const float flStep = std::min(flDz + 0.5f, flStepSize * float(iTicks) + 1.f);
+			CGameTrace stepTrace = {};
+			SDK::TraceHull(tPrev.m_vOrigin, tPrev.m_vOrigin + Vec3(0.f, 0.f, flStep), vMins, vMaxs, pPlayer->SolidMask(), &filter, &stepTrace);
+			if (!stepTrace.startsolid && !stepTrace.allsolid)
+			{
+				SDK::TraceHull(stepTrace.endpos, stepTrace.endpos + vStepVel * TICKS_TO_TIME(iTicks), vMins, vMaxs, pPlayer->SolidMask(), &filter, &stepTrace);
+				tRecord.m_bWall = stepTrace.fraction < 1.f && stepTrace.plane.normal.z < 0.7f && vStepVel.Dot(stepTrace.plane.normal) < -6.f;
+			}
+		}
+		else if (tPrev.m_vVelocity.z < -60.f && flDz <= 0.5f)
+		{
+			CGameTrace stepTrace = {};
+			SDK::TraceHull(tPrev.m_vOrigin, tPrev.m_vOrigin + vStepVel * TICKS_TO_TIME(iTicks), vMins, vMaxs, pPlayer->SolidMask(), &filter, &stepTrace);
+			tRecord.m_bWall = stepTrace.fraction < 1.f && stepTrace.plane.normal.z < 0.7f && vStepVel.Dot(stepTrace.plane.normal) < -6.f;
+		}
+	}
+}
+
+static Vec3 EstimateVelocity(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, bool bOnGround, bool bParachute, const MovePhysics_t& tPhysics)
 {
 	const auto& tNewest = vRecords.front();
 	Vec3 vVelocity = tNewest.m_vVelocity;
@@ -916,8 +960,11 @@ static Vec3 EstimateVelocity(const std::deque<MoveData>& vRecords, bool bOnGroun
 		int iTotalTicks = 0;
 		for (size_t k = 1; k < vRecords.size() && k < 8; k++)
 		{
-			if (vRecords[k].m_iMode != MoveEnum::Ground || vRecords[k - 1].m_bWall || vRecords[k - 1].m_iTicks > MaxRecordGap
+			if (vRecords[k].m_iMode != MoveEnum::Ground || vRecords[k - 1].m_iTicks > MaxRecordGap
 				|| vRecords[k].m_bDucked != tNewest.m_bDucked || fabsf(vRecords[k].m_flMaxSpeed - tNewest.m_flMaxSpeed) > 1.f)
+				break;
+			ResolveWall(pPlayer, vRecords[k - 1], vRecords[k]);
+			if (vRecords[k - 1].m_bWall)
 				break;
 
 			iTotalTicks += std::max(vRecords[k - 1].m_iTicks, 1);
@@ -953,8 +1000,11 @@ static Vec3 EstimateVelocity(const std::deque<MoveData>& vRecords, bool bOnGroun
 		int iTotalTicks = 0;
 		for (size_t k = 1; k < vRecords.size() && k < 8; k++)
 		{
-			if (vRecords[k].m_iMode != MoveEnum::Air || vRecords[k - 1].m_bWall || vRecords[k - 1].m_iTicks > MaxRecordGap
+			if (vRecords[k].m_iMode != MoveEnum::Air || vRecords[k - 1].m_iTicks > MaxRecordGap
 				|| vRecords[k].m_bDucked != tNewest.m_bDucked || fabsf(vRecords[k].m_flMaxSpeed - tNewest.m_flMaxSpeed) > 1.f)
+				break;
+			ResolveWall(pPlayer, vRecords[k - 1], vRecords[k]);
+			if (vRecords[k - 1].m_bWall)
 				break;
 			if (k >= 2 && AirVelocityBreak(vRecords[k - 1], vRecords[k - 2], tPhysics))
 				break;
@@ -1036,7 +1086,7 @@ static Vec3 EstimateVelocity(const std::deque<MoveData>& vRecords, bool bOnGroun
 	return vVelocity;
 }
 
-static bool GatherSegment(const std::deque<MoveData>& vRecords, int iMode, int iWindow, const MovePhysics_t& tPhysics, std::vector<FitSample_t>& vOut, bool& bCurrent)
+static bool GatherSegment(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, int iMode, int iWindow, const MovePhysics_t& tPhysics, std::vector<FitSample_t>& vOut, bool& bCurrent)
 {
 	vOut.clear();
 
@@ -1050,8 +1100,11 @@ static bool GatherSegment(const std::deque<MoveData>& vRecords, int iMode, int i
 	{
 		auto& tRecord = vRecords[i];
 		auto& tPrev = vRecords[i + 1];
-		if (tRecord.m_iMode != iMode || tPrev.m_iMode != iMode || tRecord.m_bWall || tRecord.m_iTicks > MaxRecordGap
+		if (tRecord.m_iMode != iMode || tPrev.m_iMode != iMode || tRecord.m_iTicks > MaxRecordGap
 			|| tRecord.m_bDucked != tPrev.m_bDucked || fabsf(tRecord.m_flMaxSpeed - tPrev.m_flMaxSpeed) > 1.f)
+			break;
+		ResolveWall(pPlayer, tRecord, tPrev);
+		if (tRecord.m_bWall)
 			break;
 
 		vOut.push_back({ tRecord.m_vOrigin, tRecord.m_vVelocity, tRecord.m_iTicks, TIME_TO_TICKS(flNewest - tRecord.m_flSimTime), tRecord.m_flEyeYaw, tRecord.m_flMaxSpeed, tRecord.m_bDucked });
@@ -1231,7 +1284,7 @@ static MoveController_t FitAir(const std::vector<FitSample_t>& vSamples, bool bC
 	return tBest;
 }
 
-static void FitHop(const std::deque<MoveData>& vRecords, float flGravity, MoveFit_t& tFit)
+static void FitHop(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, float flGravity, MoveFit_t& tFit)
 {
 	int aStays[16] = {}, iStays = 0, iRun = 0, iRunStart = -1, iCurrent = -1;
 	int iElapsed = 0, iLatestHopAge = -1;
@@ -1256,14 +1309,18 @@ static void FitHop(const std::deque<MoveData>& vRecords, float flGravity, MoveFi
 				auto& tGround = vRecords[iRunStart];
 				auto& tDeparture = vRecords[iRunStart - 1];
 				const int iGap = tDeparture.m_iTicks;
-				if (tDeparture.m_iMode == MoveEnum::Air && iGap >= 1 && iGap <= 3 && !tDeparture.m_bDucked && !tGround.m_bDucked && !tDeparture.m_bWall)
+				if (tDeparture.m_iMode == MoveEnum::Air && iGap >= 1 && iGap <= 3 && !tDeparture.m_bDucked && !tGround.m_bDucked)
 				{
-					const float flExpectedRise = TICKS_TO_TIME(iGap) * (JumpVelocity - flGravity * TICK_INTERVAL * float(iGap + 1) * 0.5f);
-					if (fabsf((tDeparture.m_vOrigin.z - tGround.m_vOrigin.z) - flExpectedRise) <= 0.5f)
+					ResolveWall(pPlayer, tDeparture, tGround);
+					if (!tDeparture.m_bWall)
 					{
-						if (iLatestHopAge < 0)
-							iLatestHopAge = iElapsed - iRun;
-						aStays[iStays++] = iRun;
+						const float flExpectedRise = TICKS_TO_TIME(iGap) * (JumpVelocity - flGravity * TICK_INTERVAL * float(iGap + 1) * 0.5f);
+						if (fabsf((tDeparture.m_vOrigin.z - tGround.m_vOrigin.z) - flExpectedRise) <= 0.5f)
+						{
+							if (iLatestHopAge < 0)
+								iLatestHopAge = iElapsed - iRun;
+							aStays[iStays++] = iRun;
+						}
 					}
 				}
 			}
@@ -1354,48 +1411,20 @@ void CMovementSimulation::StoreRecord(CTFPlayer* pPlayer, std::deque<MoveData>& 
 		static auto sv_maxvelocity = H::ConVars.FindVar("sv_maxvelocity");
 		const float flLimit = (sv_maxvelocity ? sv_maxvelocity->GetFloat() : 3500.f) * 1.8f * TICKS_TO_TIME(iTicks) + 32.f;
 		if ((vOrigin - tLast.m_vOrigin).Length() > flLimit)
+		{
 			vRecords.clear();
+			tRecord.m_bWallChecked = true;
+		}
 		else
 		{
 			tRecord.m_iTicks = iTicks;
 			tRecord.m_vVelocity = (vOrigin - tLast.m_vOrigin) / TICKS_TO_TIME(iTicks);
-
-			if (tLast.m_vVelocity.Length2D() > 60.f)
-			{
-				CGameTrace trace = {};
-				CTraceFilterWorldAndPropsOnly filter(pPlayer);
-				const Vec3 vMins = pPlayer->m_vecMins() + PLAYER_ORIGIN_COMPRESSION;
-				const Vec3 vMaxs = pPlayer->m_vecMaxs() - PLAYER_ORIGIN_COMPRESSION;
-				SDK::TraceHull(tLast.m_vOrigin, tLast.m_vOrigin + tLast.m_vVelocity * TICKS_TO_TIME(iTicks), vMins, vMaxs, pPlayer->SolidMask(), &filter, &trace);
-				tRecord.m_bWall = trace.fraction < 1.f && trace.plane.normal.z < 0.7f && tLast.m_vVelocity.Dot(trace.plane.normal) < -6.f;
-
-				if (tRecord.m_bWall && tRecord.m_iMode == MoveEnum::Ground && tLast.m_iMode == MoveEnum::Ground)
-				{
-					static auto sv_stepsize = H::ConVars.FindVar("sv_stepsize");
-					const float flStepSize = sv_stepsize ? sv_stepsize->GetFloat() : 18.f;
-					const float flDz = vOrigin.z - tLast.m_vOrigin.z;
-					const Vec3 vStepVel(tLast.m_vVelocity.x, tLast.m_vVelocity.y, 0.f);
-					if (flDz > 0.5f && flDz <= flStepSize * float(iTicks) + 1.f)
-					{
-						const float flStep = std::min(flDz + 0.5f, flStepSize * float(iTicks) + 1.f);
-						CGameTrace stepTrace = {};
-						SDK::TraceHull(tLast.m_vOrigin, tLast.m_vOrigin + Vec3(0.f, 0.f, flStep), vMins, vMaxs, pPlayer->SolidMask(), &filter, &stepTrace);
-						if (!stepTrace.startsolid && !stepTrace.allsolid)
-						{
-							SDK::TraceHull(stepTrace.endpos, stepTrace.endpos + vStepVel * TICKS_TO_TIME(iTicks), vMins, vMaxs, pPlayer->SolidMask(), &filter, &stepTrace);
-							tRecord.m_bWall = stepTrace.fraction < 1.f && stepTrace.plane.normal.z < 0.7f && vStepVel.Dot(stepTrace.plane.normal) < -6.f;
-						}
-					}
-					else if (tLast.m_vVelocity.z < -60.f && flDz <= 0.5f)
-					{
-						CGameTrace stepTrace = {};
-						SDK::TraceHull(tLast.m_vOrigin, tLast.m_vOrigin + vStepVel * TICKS_TO_TIME(iTicks), vMins, vMaxs, pPlayer->SolidMask(), &filter, &stepTrace);
-						tRecord.m_bWall = stepTrace.fraction < 1.f && stepTrace.plane.normal.z < 0.7f && vStepVel.Dot(stepTrace.plane.normal) < -6.f;
-					}
-				}
-			}
+			tRecord.m_bWall = false;
+			tRecord.m_bWallChecked = tLast.m_vVelocity.Length2D() <= 60.f;
 		}
 	}
+	else
+		tRecord.m_bWallChecked = true;
 
 	vRecords.push_front(tRecord);
 	if (vRecords.size() > MaxRecords)
@@ -1421,10 +1450,14 @@ void CMovementSimulation::Store()
 		auto& vRecords = m_mRecords[iIndex];
 		if (!pPlayer->IsAlive() || pPlayer->IsAGhost() || pPlayer->IsDormant())
 		{
-			vRecords.clear();
-			m_mFits.erase(iIndex);
-			F::NeuralPred.ResetPlayer(iIndex);
-			std::erase_if(m_vCache, [iIndex](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex; });
+			if (!vRecords.empty() || m_mFits.contains(iIndex))
+			{
+				vRecords.clear();
+				m_mFits.erase(iIndex);
+				F::NeuralPred.ResetPlayer(iIndex);
+				if (!m_vCache.empty())
+					std::erase_if(m_vCache, [iIndex](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex; });
+			}
 			continue;
 		}
 
@@ -1432,7 +1465,8 @@ void CMovementSimulation::Store()
 		if (!vRecords.empty() && TIME_TO_TICKS(flSimTime) <= TIME_TO_TICKS(vRecords.front().m_flSimTime))
 			continue;
 
-		std::erase_if(m_vCache, [iIndex, flSimTime](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex && tEntry.m_flSimTime != flSimTime; });
+		if (!m_vCache.empty())
+			std::erase_if(m_vCache, [iIndex, flSimTime](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex && tEntry.m_flSimTime != flSimTime; });
 
 		MoveData tRecord = {};
 		tRecord.m_flSimTime = flSimTime;
@@ -1550,11 +1584,11 @@ const MoveFit_t& CMovementSimulation::GetFit(CTFPlayer* pPlayer, bool bStrafe)
 
 	std::vector<FitSample_t> vSamples;
 	vSamples.reserve(MaxRecords);
-	if (GatherSegment(vRecords, MoveEnum::Ground, Vars::Aimbot::Projectile::GroundSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bGroundCurrent))
+	if (GatherSegment(pPlayer, vRecords, MoveEnum::Ground, Vars::Aimbot::Projectile::GroundSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bGroundCurrent))
 		tFit.m_tGround = FitGround(vSamples, tFit.m_bGroundCurrent, tPhysics.m_tPhysics);
-	if (GatherSegment(vRecords, MoveEnum::Air, Vars::Aimbot::Projectile::AirSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bAirCurrent))
+	if (GatherSegment(pPlayer, vRecords, MoveEnum::Air, Vars::Aimbot::Projectile::AirSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bAirCurrent))
 		tFit.m_tAir = FitAir(vSamples, tFit.m_bAirCurrent, tPhysics.m_tPhysics);
-	FitHop(vRecords, tPhysics.m_tPhysics.m_flGravity, tFit);
+	FitHop(pPlayer, vRecords, tPhysics.m_tPhysics.m_flGravity, tFit);
 
 	if (Vars::Debug::Logging.Value)
 		SDK::Output("MovementSimulation", std::format("{}: ground {} ({:.2f}, {:.0f}%), air {} ({:.2f}, {:.0f}%), hop {}",
@@ -1571,7 +1605,7 @@ void CMovementSimulation::SetupMoveData(MoveStorage& tMoveStorage, const Vec3* p
 	auto& tPhysics = tMoveStorage.m_tPhysics;
 	const int iIndex = pPlayer->entindex();
 	const bool bLocal = tMoveStorage.m_bLocal;
-	const auto& vRecords = m_mRecords[iIndex];
+	auto& vRecords = m_mRecords[iIndex];
 
 	tMoveData = {};
 	tMoveData.m_vecAbsOrigin = pvOrigin ? *pvOrigin : pPlayer->m_vecOrigin();
@@ -1606,7 +1640,7 @@ void CMovementSimulation::SetupMoveData(MoveStorage& tMoveStorage, const Vec3* p
 		const bool bRecord = !vRecords.empty() && vRecords.front().m_flSimTime == pPlayer->m_flSimulationTime() && vRecords.size() > 1 && vRecords.front().m_iTicks <= MaxRecordGap;
 		const auto pOrigins = H::Entities.GetOrigins(iIndex);
 		if (bRecord)
-			tMoveData.m_vecVelocity = EstimateVelocity(vRecords, tMoveStorage.m_bOnGround, tMoveStorage.m_bParachute, tPhysics);
+			tMoveData.m_vecVelocity = EstimateVelocity(pPlayer, vRecords, tMoveStorage.m_bOnGround, tMoveStorage.m_bParachute, tPhysics);
 		else if (pOrigins && pOrigins->size() >= 2 && H::Entities.GetAvgVelocity(iIndex))
 			tMoveData.m_vecVelocity = *H::Entities.GetAvgVelocity(iIndex);
 		else
@@ -1635,7 +1669,7 @@ void CMovementSimulation::SetupMoveData(MoveStorage& tMoveStorage, const Vec3* p
 	tMoveStorage.m_vPredictedOrigin = tMoveData.m_vecAbsOrigin;
 }
 
-static bool IsGroundDecelerating(const std::deque<MoveData>& vRecords, float flSpeed, float flCap)
+static bool IsGroundDecelerating(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, float flSpeed, float flCap)
 {
 	if (vRecords.size() < 2 || flSpeed >= flCap * 0.94f)
 		return false;
@@ -1645,8 +1679,11 @@ static bool IsGroundDecelerating(const std::deque<MoveData>& vRecords, float flS
 	for (size_t k = 1; k < vRecords.size() && k < 4; k++)
 	{
 		const auto& tPrev = vRecords[k];
-		if (vRecords[k - 1].m_bWall || vRecords[k - 1].m_iTicks > MaxRecordGap
+		if (vRecords[k - 1].m_iTicks > MaxRecordGap
 			|| tPrev.m_bDucked != tNewest.m_bDucked || fabsf(tPrev.m_flMaxSpeed - tNewest.m_flMaxSpeed) > 1.f)
+			break;
+		ResolveWall(pPlayer, vRecords[k - 1], tPrev);
+		if (vRecords[k - 1].m_bWall)
 			break;
 
 		iSpanTicks += std::max(vRecords[k - 1].m_iTicks, 1);
@@ -1664,7 +1701,7 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 {
 	auto pPlayer = tMoveStorage.m_pPlayer;
 	auto& tMoveData = tMoveStorage.m_MoveData;
-	const auto& vRecords = m_mRecords[pPlayer->entindex()];
+	auto& vRecords = m_mRecords[pPlayer->entindex()];
 
 	if (tMoveStorage.m_bCharging)
 	{
@@ -1706,7 +1743,7 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 		tMoveStorage.m_tGround = tFit.m_tGround;
 	else if (!tMoveStorage.m_bOnGround)
 		tMoveStorage.m_tGround = { MoveModelEnum::None };
-	else if (vVelocity.Length2D() > 1.f && !IsGroundDecelerating(vRecords, vVelocity.Length2D(), flCap))
+	else if (vVelocity.Length2D() > 1.f && !IsGroundDecelerating(pPlayer, vRecords, vVelocity.Length2D(), flCap))
 		tMoveStorage.m_tGround = { MoveModelEnum::World, Heading(vVelocity), flCap > 0.f ? std::min(vVelocity.Length2D() / flCap, 1.f) : 1.f };
 	else
 		tMoveStorage.m_tGround = { MoveModelEnum::Stop };

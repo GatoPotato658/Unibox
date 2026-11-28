@@ -14,6 +14,15 @@ struct RestoreInfo_t
 	Vec3 m_vMaxs = {};
 };
 
+struct RestoreEntry_t
+{
+	CTFPlayer* m_pPlayer = nullptr;
+	Vec3 m_vOrigin = {};
+	Vec3 m_vMins = {};
+	Vec3 m_vMaxs = {};
+	bool m_bOriginChanged = false;
+};
+
 class CEnginePrediction
 {
 private:
@@ -21,7 +30,7 @@ private:
 
 	CMoveData m_tMoveData = {};
 	DatamapRestore_t m_tLocal = {};
-	std::unordered_map<CTFPlayer*, RestoreInfo_t> m_mRestore = {};
+	std::vector<RestoreEntry_t> m_vRestore = {};
 
 public:
 	void Start(CTFPlayer* pLocal, CUserCmd* pCmd);

@@ -378,6 +378,11 @@ void CChams::Store(CTFPlayer* pLocal)
 	Vector vLocalOrigin = pLocal->m_vecOrigin();
 	for (auto& [pEntity, pGroup] : F::Groups.GetGroup())
 	{
+		const bool bChams = pGroup->m_tChams();
+		const bool bBacktrackChams = (pGroup->m_iBacktrack & BacktrackEnum::Enabled) && pGroup->m_tBacktrackChams(false);
+		if (!bChams && !bBacktrackChams)
+			continue;
+
 		if (pEntity->IsDormant() || !pEntity->ShouldDraw())
 			continue;
 
@@ -392,14 +397,14 @@ void CChams::Store(CTFPlayer* pLocal)
 		}
 
 		float flDistance = vLocalOrigin.DistTo(vEntOrigin);
-		if (pGroup->m_tChams() && !pEntity->IsWearableVM())
+		if (bChams && !pEntity->IsWearableVM())
 		{
 			const bool bOnScreen = pOwner ? fGetOwnerScreen(pOwner, flDistance) : fGetOwnerScreen(pEntity, flDistance);
 			if (bOnScreen)
 				m_vEntities.emplace_back(pEntity, &pGroup->m_tChams, flDistance);
 		}
 
-		if (pEntity->IsPlayer() && pEntity != pLocal && pGroup->m_iBacktrack & BacktrackEnum::Enabled && pGroup->m_tBacktrackChams(false)
+		if (bBacktrackChams && pEntity->IsPlayer() && pEntity != pLocal
 			&& (F::Backtrack.GetFakeLatency() || F::Backtrack.GetFakeInterp() > G::Lerp || F::Backtrack.GetWindow()))
 		{
 			auto pWeapon = H::Entities.GetWeapon();

@@ -30,7 +30,7 @@ struct VelFixRecord
 class CEntities
 {
 private:
-	bool ManageDormancy(int nIndex, CBaseEntity* pEntity);
+	bool ManageDormancy(int nIndex, CBaseEntity* pEntity, ETFClassID nClassID);
 	bool UpdatePlayerDetails(int nIndex, CTFPlayer* pPlayer, int iLag);
 	void UpdatePartyAndLobbyInfo(int nLocalIndex);
 	void UpdatePlayerAnimations(int nLocalIndex);
@@ -51,6 +51,7 @@ private:
 	std::array<Vec3, MAX_PLAYERS> m_aAvgVelocities = {};
 	std::array<std::deque<VelFixRecord>, MAX_PLAYERS> m_aOrigins = {};
 	std::array<uint32_t, MAX_EDICTS> m_aModels = {};
+	std::array<const model_t*, MAX_EDICTS> m_aModelPtrs = {};
 
 	std::array<std::unordered_map<int, int>, PriorityTypeEnum::Count> m_aIPriorities = {};
 	std::array<std::unordered_map<uint32_t, int>, PriorityTypeEnum::Count> m_aUPriorities = {};

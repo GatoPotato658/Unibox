@@ -1207,11 +1207,11 @@ static void MiscMain()
 		}
 		PopTransparent();
 		Subheader("Binds");
-		FKeybind(Key);
-		FKeybind(NextKey);
-		FKeybind(PreviousKey);
-		FKeybind(LouderKey);
-		FKeybind(QuieterKey);
+		FBindAction(Toggle);
+		FBindAction(Previous, FButtonEnum::Left);
+		FBindAction(Next, FButtonEnum::Right);
+		FBindAction(Quieter, FButtonEnum::Left);
+		FBindAction(Louder, FButtonEnum::Right);
 	} EndSection();
 
 	EndTable();
@@ -1864,6 +1864,8 @@ void Pages::Search(const std::string& sSearch)
 				else
 					FToggle(*pVar);
 			}
+			else if (pVar->m_iFlags & ACTIONBIND)
+				FBindAction(*pVar);
 			else
 				FToggle(*pVar);
 		}

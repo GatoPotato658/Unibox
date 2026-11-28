@@ -72,6 +72,42 @@ static inline int GetIconEdge(int iPosition)
 	return iPosition == int(EESPPosition::Top) ? ALIGN_TOP : ALIGN_BOTTOM;
 }
 
+static inline Color_t GetESPColor(const Color_t& tCustom, const Color_t& tFallback)
+{
+	return tCustom.a ? tCustom : tFallback;
+}
+
+static inline void AddESPNameText(std::vector<Text_t>& vText, int iMode, std::string sText, Group_t* pGroup, const Color_t& tFallback)
+{
+	const auto& tColors = pGroup->m_tESP.Colors;
+	const bool bBackground = pGroup->m_tESP.Draw & ESPEnum::NameBackground;
+	Text_t& tText = vText.emplace_back(iMode, std::move(sText), GetESPColor(tColors.Name, tFallback), Vars::Menu::Theme::Background.Value, bBackground ? pGroup->m_tESP.BackgroundOpacity : byte(0));
+	if (bBackground)
+		tText.m_tBackground = tColors.NameBackground;
+}
+
+static inline void SetESPHealthBarColors(Bar_t& tBar, const ESPColors_t& tColors)
+{
+	const auto& tLow = Vars::Colors::IndicatorBad.Value;
+	const auto& tHigh = Vars::Colors::IndicatorGood.Value;
+	tBar.m_bGradient = tColors.HealthBarGradient;
+	if (tBar.m_bGradient)
+	{
+		tBar.m_tColor = GetESPColor(tColors.HealthBar, tLow);
+		tBar.m_tColorEnd = GetESPColor(tColors.HealthBarEnd, tHigh);
+	}
+	else
+	{
+		tBar.m_tColor = tColors.HealthBar.a
+			? tColors.HealthBar
+			: tLow.Lerp(tHigh, std::clamp(tBar.m_flPercent, 0.f, 1.f), LerpEnum::HSV);
+		tBar.m_tColorEnd = { 255, 255, 255, 0 };
+	}
+	tBar.m_tOverfill = GetESPColor(tColors.HealthBarOverheal, Vars::Colors::IndicatorMisc.Value);
+	tBar.m_tBackground = GetESPColor(tColors.HealthBarBackground, Color_t(0, 0, 0, 120));
+	tBar.m_tDamage = GetESPColor(tColors.HealthBarDamage, tBar.m_tDamage);
+}
+
 static inline bool GetDistanceThing(Vector vTargetPos, Vector vLocalPos, Group_t* pGroup, float& flOut)
 {
 	// distance things
@@ -126,22 +162,25 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 	mCache[pPlayer] = spCache;
 	PlayerCache_t& tCache = *spCache;
 	tCache.m_flAlpha = flAlpha;
-	tCache.m_tColor = F::Groups.GetColor(pPlayer, pGroup).Alpha(255);
+	const Color_t tBaseColor = F::Groups.GetColor(pPlayer, pGroup).Alpha(255);
 	tCache.m_bBox = pGroup->m_tESP.Draw & ESPEnum::Box;
 	tCache.m_iBoxStyle = pGroup->m_tESP.BoxStyle;
 	tCache.m_bBones = pGroup->m_tESP.Draw & ESPEnum::Bones;
 	const auto& tPos = pGroup->m_tESP.Positions;
+	const auto& tColors = pGroup->m_tESP.Colors;
+	tCache.m_tBoxColor = GetESPColor(tColors.Box, tBaseColor);
+	tCache.m_tBoneColor = GetESPColor(tColors.Bones, tBaseColor);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Distance && !bLocal)
 	{
 		Vec3 vDelta = pPlayer->m_vecOrigin() - pLocal->m_vecOrigin();
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), GetESPColor(tColors.Distance, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pResource)
 	{
 		if (pGroup->m_tESP.Draw & ESPEnum::Name)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Name), F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex)), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, (pGroup->m_tESP.Draw & ESPEnum::NameBackground) ? pGroup->m_tESP.BackgroundOpacity : 0);
+			AddESPNameText(tCache.m_vText, GetTextEdge(tPos.Name), F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex)), pGroup, Vars::Menu::Theme::Active.Value);
 
 		if (pGroup->m_tESP.Draw & (ESPEnum::Labels | ESPEnum::Priority) && !pResource->IsFakePlayer(iIndex))
 		{
@@ -150,7 +189,10 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			if (pGroup->m_tESP.Draw & ESPEnum::Priority)
 			{
 				if (auto pTag = F::PlayerUtils.GetSignificantTag(uAccountID, 1))
-					tCache.m_vText.emplace_back(GetTextEdge(tPos.Priority), pTag->m_sName, pTag->m_tColor, pTag->m_tColor.IsColorDark() ? Color_t(255, 255, 255) : Color_t(0, 0, 0), 255);
+				{
+					const Color_t tPriorityColor = GetESPColor(tColors.Priority, pTag->m_tColor);
+					tCache.m_vText.emplace_back(GetTextEdge(tPos.Priority), pTag->m_sName, tPriorityColor, tPriorityColor.IsColorDark() ? Color_t(255, 255, 255) : Color_t(0, 0, 0), 255);
+				}
 			}
 
 			if (pGroup->m_tESP.Draw & ESPEnum::Labels)
@@ -199,7 +241,10 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 					});
 
 					for (auto& [sName, tColor, _] : vTags)
-						tCache.m_vText.emplace_back(GetTextEdge(tPos.Labels), sName, tColor, tColor.IsColorDark() ? Color_t(255, 255, 255) : Color_t(0, 0, 0));
+					{
+						const Color_t tLabelColor = GetESPColor(tColors.Labels, tColor);
+						tCache.m_vText.emplace_back(GetTextEdge(tPos.Labels), sName, tLabelColor, tLabelColor.IsColorDark() ? Color_t(255, 255, 255) : Color_t(0, 0, 0));
+					}
 				}
 			}
 		}
@@ -212,13 +257,10 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			? 1.f + std::clamp((flHealth - flMaxHealth) / (floorf(flMaxHealth / 10.f) * 5), 0.f, 1.f)
 			: std::clamp(flHealth / flMaxHealth, 0.f, 1.f);
 			
-		Color_t tColor = Vars::Colors::IndicatorBad.Value.Lerp(Vars::Colors::IndicatorGood.Value, std::clamp(tCache.m_flHealth, 0.f, 1.f), LerpEnum::HSV);
 		Bar_t& tBar = tCache.m_vBars.emplace_back();
 		tBar.m_iMode = GetBarEdge(tPos.HealthBar);
 		tBar.m_flPercent = tCache.m_flHealth;
-		tBar.m_tColor = tColor;
-		tBar.m_tOverfill = Vars::Colors::IndicatorMisc.Value;
-		tBar.m_tBackground = Color_t(0, 0, 0, 120);
+		SetESPHealthBarColors(tBar, tColors);
 		tBar.m_bSmooth = true;
 		tBar.m_eType = EESPBar::Health;
 	}
@@ -226,7 +268,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 	{
 		EESPBar eAttachBar = EESPBar::None;
 		const int iMode = GetAttachedTextEdge(tPos.HealthText, (pGroup->m_tESP.Draw & ESPEnum::HealthBar) ? tPos.HealthBar : -1, int(EESPPosition::Left), EESPBar::Health, eAttachBar);
-		tCache.m_vText.emplace_back(iMode, ESPFormat("%.0f", flHealth), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, byte(0), eAttachBar);
+		tCache.m_vText.emplace_back(iMode, ESPFormat("%.0f", flHealth), GetESPColor(tColors.HealthText, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value, byte(0), eAttachBar);
 	}
 
 	if (pGroup->m_tESP.Draw & (ESPEnum::UberBar | ESPEnum::UberText) && iClassNum == TF_CLASS_MEDIC)
@@ -240,8 +282,8 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 				Bar_t& bar = tCache.m_vBars.emplace_back();
 				bar.m_iMode = GetBarEdge(tPos.UberBar);
 				bar.m_flPercent = flUber;
-				bar.m_tColor = Vars::Colors::IndicatorMisc.Value;
-				bar.m_tBackground = Color_t(0, 0, 0, 120);
+				bar.m_tColor = GetESPColor(tColors.UberBar, Vars::Colors::IndicatorMisc.Value);
+				bar.m_tBackground = GetESPColor(tColors.UberBarBackground, Color_t(0, 0, 0, 120));
 				bar.m_bSmooth = false;
 				bar.m_eType = EESPBar::Uber;
 			}
@@ -249,7 +291,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			{
 				EESPBar eAttachBar = EESPBar::None;
 				const int iMode = GetAttachedTextEdge(tPos.UberText, (pGroup->m_tESP.Draw & ESPEnum::UberBar) ? tPos.UberBar : -1, int(EESPPosition::BottomRight), EESPBar::Uber, eAttachBar);
-				tCache.m_vText.emplace_back(iMode, ESPFormat("%.0f%%", flUber * 100), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, byte(0), eAttachBar);
+				tCache.m_vText.emplace_back(iMode, ESPFormat("%.0f%%", flUber * 100), GetESPColor(tColors.UberText, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value, byte(0), eAttachBar);
 			}
 		}
 	}
@@ -260,7 +302,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		tCache.m_iClassIconMode = GetIconEdge(tPos.ClassIcon);
 	}
 	if (pGroup->m_tESP.Draw & ESPEnum::ClassText)
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.ClassText), SDK::GetClassByIndex(iClassNum, false), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.ClassText), SDK::GetClassByIndex(iClassNum, false), GetESPColor(tColors.ClassText, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::WeaponIcon && pWeapon)
 	{
@@ -268,10 +310,10 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		tCache.m_iWeaponIconMode = GetIconEdge(tPos.WeaponIcon);
 	}
 	if (pGroup->m_tESP.Draw & ESPEnum::WeaponText && pWeapon)
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.WeaponText), SDK::ConvertWideToUTF8(pWeapon->GetWeaponName()), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.WeaponText), SDK::ConvertWideToUTF8(pWeapon->GetWeaponName()), GetESPColor(tColors.WeaponText, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 	if (tCache.m_iClassIcon)
-		tCache.m_vBadges.emplace_back(EESPBadge::Class, tCache.m_iClassIconMode, GetClassIconTexture(tCache.m_iClassIcon), Color_t(255, 255, 255, 255), 18.f, 18.f);
+		tCache.m_vBadges.emplace_back(EESPBadge::Class, tCache.m_iClassIconMode, GetClassIconTexture(tCache.m_iClassIcon), GetESPColor(tColors.ClassIcon, Color_t(255, 255, 255, 255)), 18.f, 18.f);
 	if (const CHudTexture* pIcon = tCache.m_pWeaponIcon)
 	{
 		if (pIcon->bRenderUsingFont && pIcon->hFont)
@@ -282,10 +324,10 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			const float flW = pIcon->Width() > 0 ? float(pIcon->Width()) : float(std::max(iB, 1));
 			const float flH = pIcon->Height() > 0 ? float(pIcon->Height()) : float(std::max(I::MatSystemSurface->GetFontTall(pIcon->hFont), 1));
 			tCache.m_vBadges.emplace_back(EESPBadge::Weapon, tCache.m_iWeaponIconMode, ESPFormat("#font:%u:%u", (unsigned)pIcon->hFont, (unsigned)ucChar),
-				Vars::Menu::Theme::Active.Value, flW, flH);
+				GetESPColor(tColors.WeaponIcon, Vars::Menu::Theme::Active.Value), flW, flH);
 		}
 		else if (pIcon->szTextureFile[0])
-			tCache.m_vBadges.emplace_back(EESPBadge::Weapon, tCache.m_iWeaponIconMode, pIcon->szTextureFile, Vars::Menu::Theme::Active.Value,
+			tCache.m_vBadges.emplace_back(EESPBadge::Weapon, tCache.m_iWeaponIconMode, pIcon->szTextureFile, GetESPColor(tColors.WeaponIcon, Vars::Menu::Theme::Active.Value),
 				float(std::max(pIcon->Width(), 1)), float(std::max(pIcon->Height(), 1)),
 				pIcon->texCoords[0], pIcon->texCoords[1], pIcon->texCoords[2], pIcon->texCoords[3]);
 	}
@@ -293,14 +335,14 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 	if (pGroup->m_tESP.Draw & ESPEnum::LagCompensation && !pPlayer->IsDormant() && !bLocal)
 	{
 		if (H::Entities.GetLagCompensation(iIndex))
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.LagComp), "Lagcomp", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.LagComp), "Lagcomp", GetESPColor(tColors.LagComp, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Ping && pResource && !bLocal)
 	{
 		int iPing = pResource->m_iPing(iIndex);
 		if (iPing && (iPing >= 200 || iPing <= 5))
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Ping), ESPFormat("%dMS", iPing), Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Ping), ESPFormat("%dMS", iPing), GetESPColor(tColors.Ping, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::KDR && pResource && !bLocal)
@@ -310,7 +352,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		{
 			int iKDR = iKills / std::max(iDeaths, 1);
 			if (iKDR >= 10)
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.KDR), ESPFormat("High KD [%d / %d]", iKills, iDeaths), Vars::Colors::IndicatorTextMid.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.KDR), ESPFormat("High KD [%d / %d]", iKills, iDeaths), GetESPColor(tColors.KDR, Vars::Colors::IndicatorTextMid.Value), Vars::Menu::Theme::Background.Value);
 		}
 	}
 
@@ -360,83 +402,83 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			break;
 		}
 
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Mafia), sTitle, tTitleColor, Color_t(0, 0, 0, 200));
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Mafia), sTitle, GetESPColor(tColors.Mafia, tTitleColor), Color_t(0, 0, 0, 200));
 	}
 
 	// Buffs
 	if (pGroup->m_tESP.Draw & ESPEnum::Buffs)
 	{
 		if (tConditions.m_bInvulnerable)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Uber", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Uber", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_bMegaHeal)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Megaheal", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Megaheal", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_bPhase)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Bonk", Vars::Colors::IndicatorTextMid.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Bonk", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextMid.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bCrits)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Crits", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Crits", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_bMiniCrits)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Mini-crits", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Mini-crits", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_eBulletResist == EResistTier::Full)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Bullet+", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Bullet+", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_eBulletResist == EResistTier::Small)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Bullet", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Bullet", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_eBlastResist == EResistTier::Full)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Blast+", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Blast+", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_eBlastResist == EResistTier::Small)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Blast", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Blast", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_eFireResist == EResistTier::Full)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Fire+", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Fire+", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_eFireResist == EResistTier::Small)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Fire", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Fire", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bOffenseBuff)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Banner", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Banner", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_eDefenseBuff == EDefenseBuffTier::Normal)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Battalions", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Battalions", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRegenBuff)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Conch", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Conch", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bRuneStrength)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Strength", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Strength", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneHaste)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Haste", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Haste", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneRegen)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Regen", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Regen", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneResist)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Resistance", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Resistance", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneVampire)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Vampire", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Vampire", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneReflect)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Reflect", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Reflect", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRunePrecision)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Precision", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Precision", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneAgility)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Agility", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Agility", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneKnockout)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Knockout", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Knockout", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneKing)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "King", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "King", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRunePlague)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Plague", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Plague", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bRuneSupernova)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Supernova", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Supernova", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		if (tConditions.m_bPowerupDominant)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Dominant", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Dominant", GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		for (uint8_t i = 0; i < tConditions.m_uSpellCount; i++)
 		{
 			const char* pSpell = CPlayerConditions::GetSpellName(tConditions.m_aSpells[i]);
 			if (!pSpell)
 				continue;
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), pSpell, Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), pSpell, GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		}
 
 		if (tConditions.m_bHeal || tConditions.m_bKingBuffed)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Heal", Vars::Colors::IndicatorTextGood.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Heal", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextGood.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_bOverheal)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "HP+", Vars::Colors::IndicatorTextGood.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "HP+", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextGood.Value), Vars::Menu::Theme::Background.Value);
 
 		//if (pPlayer->InCond(TF_COND_BLASTJUMPING))
 		//	tCache.m_vText.emplace_back(ALIGN_TOPRIGHT, "Blastjump", Vars::Colors::IndicatorTextMid.Value, Vars::Menu::Theme::Background.Value);
@@ -446,44 +488,44 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 	if (pGroup->m_tESP.Draw & ESPEnum::Debuffs)
 	{
 		if (tConditions.m_bMarked)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Marked", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Marked", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bUrine)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Jarate", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Jarate", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bMilk)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Milk", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Milk", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bStunned)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Stun", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Stun", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bBurning)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Burn", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Burn", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bBleeding)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Bleed", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Bleed", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	// Misc
 	if (pGroup->m_tESP.Draw & ESPEnum::Flags)
 	{
 		if (tConditions.m_bFeignDeathReady)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "DR", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "DR", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		else if (tConditions.m_bFeignDeath)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Feign", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Feign", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (float flInvis = pPlayer->GetEffectiveInvisibilityLevel())
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Invis %.0f%%", flInvis * 100), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Invis %.0f%%", flInvis * 100), GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bDisguised)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Disguise", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Disguise", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (tConditions.m_bAiming || tConditions.m_bZoomed)
 		{
 			switch (pWeapon ? pWeapon->GetWeaponID() : -1)
 			{
 			case TF_WEAPON_MINIGUN:
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Rev", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Rev", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 				break;
 			case TF_WEAPON_SNIPERRIFLE:
 			case TF_WEAPON_SNIPERRIFLE_CLASSIC:
@@ -491,7 +533,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			{
 				if (bLocal)
 				{
-					tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Charging %.0f%%", Math::RemapVal(pWeapon->As<CTFSniperRifle>()->m_flChargedDamage(), 0.f, 150.f, 0.f, 100.f)), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+					tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Charging %.0f%%", Math::RemapVal(pWeapon->As<CTFSniperRifle>()->m_flChargedDamage(), 0.f, 150.f, 0.f, 100.f)), GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 					break;
 				}
 				else
@@ -508,37 +550,37 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 					if (CSniperDot* pPlayerDot = fGetSniperDot(pPlayer))
 					{
 						float flChargeTime = std::max(SDK::AttribHookValue(3.f, "mult_sniper_charge_per_sec", pWeapon), 1.5f);
-						tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Charging %.0f%%", Math::RemapVal(TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick) - pPlayerDot->m_flChargeStartTime() - 0.3f, 0.f, flChargeTime, 0.f, 100.f)), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+						tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Charging %.0f%%", Math::RemapVal(TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick) - pPlayerDot->m_flChargeStartTime() - 0.3f, 0.f, flChargeTime, 0.f, 100.f)), GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 						break;
 					}
 				}
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 				break;
 			}
 			case TF_WEAPON_COMPOUND_BOW:
 				if (bLocal)
 				{
-					tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Charging %.0f%%", Math::RemapVal(TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick) - pWeapon->As<CTFPipebombLauncher>()->m_flChargeBeginTime(), 0.f, 1.f, 0.f, 100.f)), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+					tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Charging %.0f%%", Math::RemapVal(TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick) - pWeapon->As<CTFPipebombLauncher>()->m_flChargeBeginTime(), 0.f, 1.f, 0.f, 100.f)), GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 					break;
 				}
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 				break;
 			default:
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 			}
 		}
 
 		if (tConditions.m_bShieldCharge)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charging", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (Vars::Visuals::Removals::Taunts.Value && tConditions.m_bTaunting)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Taunt", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Taunt", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (Vars::Debug::Info.Value && !bLocal /*&& !pPlayer->IsDormant()*/)
 		{
 			int iAverage = TIME_TO_TICKS(F::MoveSim.GetPredictedDelta(pPlayer));
 			int iCurrent = H::Entities.GetChoke(iIndex);
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Lag %d, %d", iAverage, iCurrent), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("Lag %d, %d", iAverage, iCurrent), GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		}
 	}
 }
@@ -558,15 +600,18 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 	mCache[pBuilding] = spCache;
 	PlayerCache_t& tCache = *spCache;
 	tCache.m_flAlpha = flAlpha;
-	tCache.m_tColor = F::Groups.GetColor(pOwner ? pOwner : pBuilding, pGroup).Alpha(255);
+	const Color_t tBaseColor = F::Groups.GetColor(pOwner ? pOwner : pBuilding, pGroup).Alpha(255);
 	tCache.m_bBox = pGroup->m_tESP.Draw & ESPEnum::Box;
 	tCache.m_iBoxStyle = pGroup->m_tESP.BoxStyle;
 	const auto& tPos = pGroup->m_tESP.Positions;
+	const auto& tColors = pGroup->m_tESP.Colors;
+	tCache.m_tBoxColor = GetESPColor(tColors.Box, tBaseColor);
+	tCache.m_tBoneColor = GetESPColor(tColors.Bones, tBaseColor);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Distance)
 	{
 		Vec3 vDelta = pBuilding->m_vecOrigin() - pLocal->m_vecOrigin();
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), GetESPColor(tColors.Distance, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Name)
@@ -578,7 +623,7 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 		case ETFClassID::CObjectDispenser: sName = "Dispenser"; break;
 		case ETFClassID::CObjectTeleporter: sName = pBuilding->m_iObjectMode() ? "Teleporter Exit" : "Teleporter Entrance";
 		}
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Name), sName, Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, (pGroup->m_tESP.Draw & ESPEnum::NameBackground) ? pGroup->m_tESP.BackgroundOpacity : 0);
+		AddESPNameText(tCache.m_vText, GetTextEdge(tPos.Name), sName, pGroup, Vars::Menu::Theme::Active.Value);
 	}
 
 	float flHealth = pBuilding->m_iHealth(), flMaxHealth = pBuilding->m_iMaxHealth();
@@ -586,13 +631,10 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 	{
 		tCache.m_flHealth = std::clamp(flHealth / flMaxHealth, 0.f, 1.f);
 		
-		Color_t tColor = Vars::Colors::IndicatorBad.Value.Lerp(Vars::Colors::IndicatorGood.Value, std::clamp(tCache.m_flHealth, 0.f, 1.f), LerpEnum::HSV);
 		Bar_t& tBar = tCache.m_vBars.emplace_back();
 		tBar.m_iMode = GetBarEdge(tPos.HealthBar);
 		tBar.m_flPercent = tCache.m_flHealth;
-		tBar.m_tColor = tColor;
-		tBar.m_tOverfill = Vars::Colors::IndicatorMisc.Value;
-		tBar.m_tBackground = Color_t(0, 0, 0, 120);
+		SetESPHealthBarColors(tBar, tColors);
 		tBar.m_bSmooth = true;
 		tBar.m_eType = EESPBar::Health;
 	}
@@ -600,7 +642,7 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 	{
 		EESPBar eAttachBar = EESPBar::None;
 		const int iMode = GetAttachedTextEdge(tPos.HealthText, (pGroup->m_tESP.Draw & ESPEnum::HealthBar) ? tPos.HealthBar : -1, int(EESPPosition::Left), EESPBar::Health, eAttachBar);
-		tCache.m_vText.emplace_back(iMode, ESPFormat("%.0f", flHealth), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, byte(0), eAttachBar);
+		tCache.m_vText.emplace_back(iMode, ESPFormat("%.0f", flHealth), GetESPColor(tColors.HealthText, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value, byte(0), eAttachBar);
 	}
 
 	if (pGroup->m_tESP.Draw & (ESPEnum::AmmoBars | ESPEnum::AmmoText) && pBuilding->IsSentrygun() && !pBuilding->m_bBuilding())
@@ -612,7 +654,8 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 			Bar_t& shellBar = tCache.m_vBars.emplace_back();
 			shellBar.m_iMode = GetBarEdge(tPos.AmmoBar);
 			shellBar.m_flPercent = float(iShells) / iMaxShells;
-			shellBar.m_tColor = Vars::Menu::Theme::Inactive.Value;
+			shellBar.m_tColor = GetESPColor(tColors.AmmoBar, Vars::Menu::Theme::Inactive.Value);
+			shellBar.m_tBackground = tColors.AmmoBarBackground;
 			shellBar.m_bSmooth = false;
 			
 			if (iMaxRockets)
@@ -620,13 +663,14 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 				Bar_t& rocketBar = tCache.m_vBars.emplace_back();
 				rocketBar.m_iMode = GetBarEdge(tPos.AmmoBar);
 				rocketBar.m_flPercent = float(iRockets) / iMaxRockets;
-				rocketBar.m_tColor = Vars::Menu::Theme::Inactive.Value;
+				rocketBar.m_tColor = GetESPColor(tColors.RocketBar, Vars::Menu::Theme::Inactive.Value);
+				rocketBar.m_tBackground = tColors.AmmoBarBackground;
 				rocketBar.m_bSmooth = false;
 			}
 		}
 		if (pGroup->m_tESP.Draw & ESPEnum::AmmoText)
 		{
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.AmmoText), ESPFormat("%d", iShells), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.AmmoText), ESPFormat("%d", iShells), GetESPColor(tColors.AmmoText, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 			if (iMaxRockets)
 				tCache.m_vText.back().m_sText += ESPFormat(", %d", iRockets);
 		}
@@ -635,24 +679,24 @@ static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Grou
 	if (pGroup->m_tESP.Draw & ESPEnum::Owner && !pBuilding->m_bWasMapPlaced() && pOwner)
 	{
 		if (auto pResource = H::Entities.GetResource(); pResource)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Owner), F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex)), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Owner), F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex)), GetESPColor(tColors.Owner, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Level && !bIsMini)
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Level), ESPFormat("Level %d", pBuilding->m_iUpgradeLevel()), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Level), ESPFormat("Level %d", pBuilding->m_iUpgradeLevel()), GetESPColor(tColors.Level, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Flags)
 	{
 		if (!pBuilding->IsDormant() && pBuilding->m_bBuilding())
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("%.0f%%", pBuilding->m_flPercentageConstructed() * 100), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), ESPFormat("%.0f%%", pBuilding->m_flPercentageConstructed() * 100), GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (pBuilding->IsSentrygun() && pBuilding->As<CObjectSentrygun>()->m_bPlayerControlled())
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Wrangled", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Wrangled", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 
 		if (pBuilding->m_bHasSapper())
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Sapped", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Sapped", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		else if (pBuilding->m_bDisabled())
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Disabled", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Disabled", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 }
 
@@ -708,24 +752,27 @@ static inline void StoreProjectile(CBaseEntity* pProjectile, CTFPlayer* pLocal, 
 	mCache[pProjectile] = spCache;
 	PlayerCache_t& tCache = *spCache;
 	tCache.m_flAlpha = flAlpha;
-	tCache.m_tColor = F::Groups.GetColor(pOwner ? pOwner : pProjectile, pGroup);
+	const Color_t tBaseColor = F::Groups.GetColor(pOwner ? pOwner : pProjectile, pGroup).Alpha(255);
 	tCache.m_bBox = pGroup->m_tESP.Draw & ESPEnum::Box;
 	tCache.m_iBoxStyle = pGroup->m_tESP.BoxStyle;
 	const auto& tPos = pGroup->m_tESP.Positions;
+	const auto& tColors = pGroup->m_tESP.Colors;
+	tCache.m_tBoxColor = GetESPColor(tColors.Box, tBaseColor);
+	tCache.m_tBoneColor = GetESPColor(tColors.Bones, tBaseColor);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Distance)
 	{
 		Vec3 vDelta = pProjectile->m_vecOrigin() - pLocal->m_vecOrigin();
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), GetESPColor(tColors.Distance, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Name)
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Name), GetProjectileName(pProjectile), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, (pGroup->m_tESP.Draw & ESPEnum::NameBackground) ? pGroup->m_tESP.BackgroundOpacity : 0);
+		AddESPNameText(tCache.m_vText, GetTextEdge(tPos.Name), GetProjectileName(pProjectile), pGroup, Vars::Menu::Theme::Active.Value);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Owner && pOwner)
 	{
 		if (auto pResource = H::Entities.GetResource(); pResource)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Owner), F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex)), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Owner), F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex)), GetESPColor(tColors.Owner, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Flags)
@@ -755,19 +802,19 @@ static inline void StoreProjectile(CBaseEntity* pProjectile, CTFPlayer* pLocal, 
 		case ETFClassID::CTFProjectile_ThrowableBrick:
 		case ETFClassID::CTFProjectile_ThrowableRepel:
 			if (pProjectile->As<CTFWeaponBaseGrenadeProj>()->m_bCritical())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			if (pProjectile->As<CTFWeaponBaseGrenadeProj>()->m_iDeflected() && (pProjectile->GetClassID() != ETFClassID::CTFGrenadePipebombProjectile || !pProjectile->GetAbsVelocity().IsZero()))
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			break;
 		case ETFClassID::CTFProjectile_Arrow:
 		case ETFClassID::CTFProjectile_GrapplingHook:
 		case ETFClassID::CTFProjectile_HealingBolt:
 			if (pProjectile->As<CTFProjectile_Arrow>()->m_bCritical())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			if (pProjectile->As<CTFBaseRocket>()->m_iDeflected())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			if (pProjectile->As<CTFProjectile_Arrow>()->m_bArrowAlight())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Alight", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Alight", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			break;
 		case ETFClassID::CTFProjectile_Rocket:
 		case ETFClassID::CTFProjectile_BallOfFire:
@@ -777,21 +824,21 @@ static inline void StoreProjectile(CBaseEntity* pProjectile, CTFPlayer* pLocal, 
 		case ETFClassID::CTFProjectile_SpellLightningOrb:
 		case ETFClassID::CTFProjectile_SpellKartOrb:
 			if (pProjectile->As<CTFProjectile_Rocket>()->m_bCritical())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			if (pProjectile->As<CTFBaseRocket>()->m_iDeflected())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			break;
 		case ETFClassID::CTFProjectile_EnergyBall:
 			if (pProjectile->As<CTFProjectile_EnergyBall>()->m_bChargedShot())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charge", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Charge", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			if (pProjectile->As<CTFBaseRocket>()->m_iDeflected())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			break;
 		case ETFClassID::CTFProjectile_Flare:
 			if (pProjectile->As<CTFProjectile_Flare>()->m_bCritical())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Crit", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			if (pProjectile->As<CTFBaseRocket>()->m_iDeflected())
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Reflected", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			break;
 		}
 	}
@@ -811,15 +858,18 @@ static inline void StoreObjective(CBaseEntity* pObjective, CTFPlayer* pLocal, Gr
 	mCache[pObjective] = spCache;
 	PlayerCache_t& tCache = *spCache;
 	tCache.m_flAlpha = flAlpha;
-	tCache.m_tColor = F::Groups.GetColor(pObjective, pGroup);
+	const Color_t tBaseColor = F::Groups.GetColor(pObjective, pGroup).Alpha(255);
 	tCache.m_bBox = pGroup->m_tESP.Draw & ESPEnum::Box;
 	tCache.m_iBoxStyle = pGroup->m_tESP.BoxStyle;
 	const auto& tPos = pGroup->m_tESP.Positions;
+	const auto& tColors = pGroup->m_tESP.Colors;
+	tCache.m_tBoxColor = GetESPColor(tColors.Box, tBaseColor);
+	tCache.m_tBoneColor = GetESPColor(tColors.Bones, tBaseColor);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Distance)
 	{
 		Vec3 vDelta = pObjective->m_vecOrigin() - pLocal->m_vecOrigin();
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), GetESPColor(tColors.Distance, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	switch (pObjective->GetClassID())
@@ -829,27 +879,27 @@ static inline void StoreObjective(CBaseEntity* pObjective, CTFPlayer* pLocal, Gr
 		auto pIntel = pObjective->As<CCaptureFlag>();
 
 		if (pGroup->m_tESP.Draw & ESPEnum::Name)
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.Name), "Intel", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value, (pGroup->m_tESP.Draw & ESPEnum::NameBackground) ? pGroup->m_tESP.BackgroundOpacity : 0);
+			AddESPNameText(tCache.m_vText, GetTextEdge(tPos.Name), "Intel", pGroup, Vars::Menu::Theme::Active.Value);
 
 		if (pGroup->m_tESP.Draw & ESPEnum::Flags)
 		{
 			switch (pIntel->m_nFlagStatus())
 			{
 			case TF_FLAGINFO_HOME:
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Home", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Home", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 				break;
 			case TF_FLAGINFO_DROPPED:
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Dropped", Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Dropped", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 				break;
 			default:
-				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Stolen", Vars::Colors::IndicatorTextBad.Value, Vars::Menu::Theme::Background.Value);
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Stolen", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
 			}
 		}
 
 		if (pGroup->m_tESP.Draw & ESPEnum::IntelReturnTime && pIntel->m_nFlagStatus() == TF_FLAGINFO_DROPPED)
 		{
 			float flReturnTime = std::max(pIntel->m_flResetTime() - TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick), 0.f);
-			tCache.m_vText.emplace_back(GetTextEdge(tPos.IntelReturn), ESPFormat("Return %.1fs", pIntel->m_flResetTime() - TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick)).c_str(), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.IntelReturn), ESPFormat("Return %.1fs", flReturnTime), GetESPColor(tColors.IntelReturn, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 		}
 
 		break;
@@ -867,15 +917,18 @@ static inline void StoreMisc(CBaseEntity* pEntity, CTFPlayer* pLocal, Group_t* p
 	mCache[pEntity] = spCache;
 	PlayerCache_t& tCache = *spCache;
 	tCache.m_flAlpha = flAlpha;
-	tCache.m_tColor = F::Groups.GetColor(pEntity, pGroup);
+	const Color_t tBaseColor = F::Groups.GetColor(pEntity, pGroup).Alpha(255);
 	tCache.m_bBox = pGroup->m_tESP.Draw & ESPEnum::Box;
 	tCache.m_iBoxStyle = pGroup->m_tESP.BoxStyle;
 	const auto& tPos = pGroup->m_tESP.Positions;
+	const auto& tColors = pGroup->m_tESP.Colors;
+	tCache.m_tBoxColor = GetESPColor(tColors.Box, tBaseColor);
+	tCache.m_tBoneColor = GetESPColor(tColors.Bones, tBaseColor);
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Distance)
 	{
 		Vec3 vDelta = pEntity->m_vecOrigin() - pLocal->m_vecOrigin();
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), Vars::Menu::Theme::Active.Value, Vars::Menu::Theme::Background.Value);
+		tCache.m_vText.emplace_back(GetTextEdge(tPos.Distance), ESPFormat("[%.0fM]", vDelta.Length2D() / 41), GetESPColor(tColors.Distance, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Name)
@@ -927,7 +980,7 @@ static inline void StoreMisc(CBaseEntity* pEntity, CTFPlayer* pLocal, Group_t* p
 		case ETFClassID::CHalloweenGiftPickup: sName = "Gargoyle"; break;
 		}
 
-		tCache.m_vText.emplace_back(GetTextEdge(tPos.Name), sName, pGroup->m_tColor, Vars::Menu::Theme::Background.Value, (pGroup->m_tESP.Draw & ESPEnum::NameBackground) ? pGroup->m_tESP.BackgroundOpacity : 0);
+		AddESPNameText(tCache.m_vText, GetTextEdge(tPos.Name), sName, pGroup, pGroup->m_tColor.Alpha(255));
 	}
 }
 
@@ -997,14 +1050,30 @@ const char* GetClassIconTexture(int iClassNum)
 
 void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 {
-	ESPDrawCache_t tCache = {};
-
-	if (!pLocal)
+	if (!pLocal || (m_mEntityCache.empty() && m_mBuildingCache.empty() && m_mPlayerCache.empty()))
 	{
-		m_mMotion.clear();
-		m_tDrawCache.Set(std::move(tCache));
+		if (!pLocal)
+			m_mMotion.clear();
+		else if (!m_mMotion.empty())
+		{
+			const double dNow = SDK::PlatFloatTime();
+			for (auto it = m_mMotion.begin(); it != m_mMotion.end();)
+			{
+				if (dNow - it->second.m_dTime > 1.0)
+					it = m_mMotion.erase(it);
+				else
+					++it;
+			}
+		}
+		if (!m_bLastCacheEmpty)
+		{
+			m_bLastCacheEmpty = true;
+			m_tDrawCache.Set(ESPDrawCache_t{});
+		}
 		return;
 	}
+
+	ESPDrawCache_t tCache = {};
 
 	Math::AngleMatrix({ 0.f, I::EngineClient->GetViewAngles().y, 0.f }, s_mTransform, false);
 
@@ -1087,6 +1156,7 @@ void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 			++it;
 	}
 
+	m_bLastCacheEmpty = tCache.m_vPlayers.empty() && tCache.m_vBuildings.empty() && tCache.m_vWorld.empty();
 	m_tDrawCache.Set(std::move(tCache));
 }
 
@@ -1367,15 +1437,24 @@ static void DrawCornerBox(ImDrawList* pDrawList, float x, float y, float w, floa
 		pDrawList->AddRect({ x, y }, { x + w, y + h }, ColorToU32(FadeColor(tColor, flAlpha * 0.22f)), H::Draw.IndicatorScale(2.f), 0, flThickness * 0.75f);
 }
 
+static Color_t GetESPBarEndColor(const Bar_t& tBar, float flFill, float flHighlight)
+{
+	if (tBar.m_bGradient)
+		return tBar.m_tColor.Lerp(tBar.m_tColorEnd, flFill);
+	if (tBar.m_tColorEnd.a)
+		return tBar.m_tColorEnd;
+	return tBar.m_tColor.Lerp(Color_t(255, 255, 255, tBar.m_tColor.a), flHighlight, LerpEnum::NoAlpha);
+}
+
 static void DrawVerticalBar(ImDrawList* pDrawList, float x, float y, float w, float h,
-	float flFill, float flGhost, Color_t tColor, Color_t tOverfill, Color_t tBackground, float flAlpha, float flTime, bool bPulse)
+	float flFill, float flGhost, const Bar_t& tBar, float flAlpha, float flTime, bool bPulse)
 {
 	const float flRound = w * 0.5f;
 
-	if (tBackground.a)
+	if (tBar.m_tBackground.a)
 	{
 		pDrawList->AddRectFilled({ x - 1.f, y - 1.f }, { x + w + 1.f, y + h + 1.f },
-			ColorToU32(FadeColor(tBackground, flAlpha)), flRound + 1.f);
+			ColorToU32(FadeColor(tBar.m_tBackground, flAlpha)), flRound + 1.f);
 	}
 
 	if (flGhost > flFill)
@@ -1383,25 +1462,23 @@ static void DrawVerticalBar(ImDrawList* pDrawList, float x, float y, float w, fl
 		const float flGhostH = h * std::clamp(flGhost, 0.f, 1.f);
 		const float flFillH = h * std::clamp(flFill, 0.f, 1.f);
 		pDrawList->AddRectFilled({ x, y + h - flGhostH }, { x + w, y + h - flFillH },
-			ColorToU32(FadeColor(Color_t(235, 70, 70, 160), flAlpha)), flRound);
+			ColorToU32(FadeColor(tBar.m_tDamage, flAlpha)), flRound);
 	}
 
 	const float flClamped = std::clamp(flFill, 0.f, 1.f);
 	if (flClamped > 0.f)
 	{
 		const float flFillH = std::max(h * flClamped, 1.f);
-		const Color_t tTop = tColor.Lerp(Color_t(255, 255, 255, tColor.a), 0.3f, LerpEnum::NoAlpha);
-		pDrawList->AddRectFilledMultiColor(
-			{ x, y + h - flFillH }, { x + w, y + h },
-			ColorToU32(FadeColor(tTop, flAlpha)), ColorToU32(FadeColor(tTop, flAlpha)),
-			ColorToU32(FadeColor(tColor, flAlpha)), ColorToU32(FadeColor(tColor, flAlpha)));
+		const ImU32 uStart = ColorToU32(FadeColor(tBar.m_tColor, flAlpha));
+		const ImU32 uEnd = ColorToU32(FadeColor(GetESPBarEndColor(tBar, flClamped, 0.3f), flAlpha));
+		pDrawList->AddRectFilledMultiColor({ x, y + h - flFillH }, { x + w, y + h }, uEnd, uEnd, uStart, uStart);
 	}
 
-	if (flFill > 1.f && tOverfill.a)
+	if (flFill > 1.f && tBar.m_tOverfill.a)
 	{
 		const float flOverH = std::clamp(flFill - 1.f, 0.f, 1.f) * h;
 		pDrawList->AddRectFilled({ x, y + h - flOverH }, { x + w, y + h },
-			ColorToU32(FadeColor(tOverfill, flAlpha * 0.85f)), flRound);
+			ColorToU32(FadeColor(tBar.m_tOverfill, flAlpha * 0.85f)), flRound);
 	}
 
 	if (bPulse && flClamped >= 0.999f)
@@ -1413,14 +1490,14 @@ static void DrawVerticalBar(ImDrawList* pDrawList, float x, float y, float w, fl
 }
 
 static void DrawHorizontalBar(ImDrawList* pDrawList, float x, float y, float w, float h,
-	float flFill, float flGhost, Color_t tColor, Color_t tOverfill, Color_t tBackground, float flAlpha, float flTime, bool bPulse)
+	float flFill, float flGhost, const Bar_t& tBar, float flAlpha, float flTime, bool bPulse)
 {
 	const float flRound = h * 0.5f;
 
-	if (tBackground.a)
+	if (tBar.m_tBackground.a)
 	{
 		pDrawList->AddRectFilled({ x - 1.f, y - 1.f }, { x + w + 1.f, y + h + 1.f },
-			ColorToU32(FadeColor(tBackground, flAlpha)), flRound + 1.f);
+			ColorToU32(FadeColor(tBar.m_tBackground, flAlpha)), flRound + 1.f);
 	}
 
 	if (flGhost > flFill)
@@ -1428,25 +1505,23 @@ static void DrawHorizontalBar(ImDrawList* pDrawList, float x, float y, float w, 
 		const float flGhostW = w * std::clamp(flGhost, 0.f, 1.f);
 		const float flFillW = w * std::clamp(flFill, 0.f, 1.f);
 		pDrawList->AddRectFilled({ x + flFillW, y }, { x + flGhostW, y + h },
-			ColorToU32(FadeColor(Color_t(235, 70, 70, 160), flAlpha)), flRound);
+			ColorToU32(FadeColor(tBar.m_tDamage, flAlpha)), flRound);
 	}
 
 	const float flClamped = std::clamp(flFill, 0.f, 1.f);
 	if (flClamped > 0.f)
 	{
 		const float flFillW = std::max(w * flClamped, 1.f);
-		const Color_t tRight = tColor.Lerp(Color_t(255, 255, 255, tColor.a), 0.35f, LerpEnum::NoAlpha);
-		pDrawList->AddRectFilledMultiColor(
-			{ x, y }, { x + flFillW, y + h },
-			ColorToU32(FadeColor(tColor, flAlpha)), ColorToU32(FadeColor(tRight, flAlpha)),
-			ColorToU32(FadeColor(tRight, flAlpha)), ColorToU32(FadeColor(tColor, flAlpha)));
+		const ImU32 uStart = ColorToU32(FadeColor(tBar.m_tColor, flAlpha));
+		const ImU32 uEnd = ColorToU32(FadeColor(GetESPBarEndColor(tBar, flClamped, 0.35f), flAlpha));
+		pDrawList->AddRectFilledMultiColor({ x, y }, { x + flFillW, y + h }, uStart, uEnd, uEnd, uStart);
 	}
 
-	if (flFill > 1.f && tOverfill.a)
+	if (flFill > 1.f && tBar.m_tOverfill.a)
 	{
 		const float flOverW = std::clamp(flFill - 1.f, 0.f, 1.f) * w;
 		pDrawList->AddRectFilled({ x, y }, { x + flOverW, y + h },
-			ColorToU32(FadeColor(tOverfill, flAlpha * 0.85f)), flRound);
+			ColorToU32(FadeColor(tBar.m_tOverfill, flAlpha * 0.85f)), flRound);
 	}
 
 	if (bPulse && flClamped >= 0.999f)
@@ -1519,10 +1594,14 @@ static void DrawTextPill(ImDrawList* pDrawList, float x, float y, Color_t tColor
 
 static void DrawESPText(ImDrawList* pDrawList, float x, float y, Color_t tColor, Color_t tOutline, byte ucBackgroundAlpha, EAlign eAlign, const Text_t& tText, float flAlpha)
 {
-	if (ucBackgroundAlpha)
+	if (ucBackgroundAlpha || tText.m_tBackground.a)
 	{
-		Color_t tBackground = tOutline;
-		tBackground.a = ucBackgroundAlpha;
+		Color_t tBackground = tText.m_tBackground;
+		if (!tBackground.a)
+		{
+			tBackground = tOutline;
+			tBackground.a = ucBackgroundAlpha;
+		}
 		DrawTextPill(pDrawList, x, y, tColor, tBackground, eAlign, tText, flAlpha);
 	}
 	else
@@ -2368,7 +2447,7 @@ void CESP::DrawEntities(ImDrawList* pDrawList, const std::vector<ESPDrawEntity_t
 
 		if (tEntity.m_vBones.size())
 		{
-			const ImU32 uBone = ColorToU32(FadeColor(tContent.m_tColor, flAlpha * 0.9f));
+			const ImU32 uBone = ColorToU32(FadeColor(tContent.m_tBoneColor, flAlpha * 0.9f));
 			const ImU32 uBoneShadow = ColorToU32(FadeColor(Color_t(0, 0, 0, 160), flAlpha));
 			const float flBoneThickness = std::max(H::Draw.IndicatorScale(1.2f), 1.f);
 			for (const auto& [vFrom, vTo] : tEntity.m_vBones)
@@ -2382,11 +2461,11 @@ void CESP::DrawEntities(ImDrawList* pDrawList, const std::vector<ESPDrawEntity_t
 		{
 			switch (tContent.m_iBoxStyle)
 			{
-			case 1: DrawCornerBox(pDrawList, x, y, w, h, tContent.m_tColor, flAlpha, flEase, true); break;
-			case 2: DrawCornerBox(pDrawList, x, y, w, h, tContent.m_tColor, flAlpha, flEase, false); break;
-			case 3: DrawOutlineBox(pDrawList, x, y, w, h, tContent.m_tColor, flAlpha); break;
-			case 4: DrawRoundedBox(pDrawList, x, y, w, h, tContent.m_tColor, flAlpha); break;
-			default: DrawSolidBox(pDrawList, x, y, w, h, tContent.m_tColor, flAlpha); break;
+			case 1: DrawCornerBox(pDrawList, x, y, w, h, tContent.m_tBoxColor, flAlpha, flEase, true); break;
+			case 2: DrawCornerBox(pDrawList, x, y, w, h, tContent.m_tBoxColor, flAlpha, flEase, false); break;
+			case 3: DrawOutlineBox(pDrawList, x, y, w, h, tContent.m_tBoxColor, flAlpha); break;
+			case 4: DrawRoundedBox(pDrawList, x, y, w, h, tContent.m_tBoxColor, flAlpha); break;
+			default: DrawSolidBox(pDrawList, x, y, w, h, tContent.m_tBoxColor, flAlpha); break;
 			}
 		}
 
@@ -2436,24 +2515,24 @@ void CESP::DrawEntities(ImDrawList* pDrawList, const std::vector<ESPDrawEntity_t
 			{
 			case ALIGN_LEFT:
 				DrawVerticalBar(pDrawList, x - flSpace - flThickness - lOffset, y, flThickness, h,
-					flPercent, flGhost, tBar.m_tColor, tBar.m_tOverfill, tBar.m_tBackground, flAlpha, m_flAnimTime, bPulse);
+					flPercent, flGhost, tBar, flAlpha, m_flAnimTime, bPulse);
 				lOffset += flSpace + flThickness;
 				break;
 			case ALIGN_RIGHT:
 				DrawVerticalBar(pDrawList, x + w + flSpace + rOffset, y, flThickness, h,
-					flPercent, flGhost, tBar.m_tColor, tBar.m_tOverfill, tBar.m_tBackground, flAlpha, m_flAnimTime, bPulse);
+					flPercent, flGhost, tBar, flAlpha, m_flAnimTime, bPulse);
 				rOffset += flSpace + flThickness;
 				break;
 			case ALIGN_TOP:
 				flBarY = y - flSpace - flThickness - tOffset;
 				DrawHorizontalBar(pDrawList, x, flBarY, w, flThickness,
-					flPercent, flGhost, tBar.m_tColor, tBar.m_tOverfill, tBar.m_tBackground, flAlpha, m_flAnimTime, bPulse);
+					flPercent, flGhost, tBar, flAlpha, m_flAnimTime, bPulse);
 				tOffset += flSpace + flThickness;
 				break;
 			case ALIGN_BOTTOM:
 				flBarY = y + h + flSpace + bOffset;
 				DrawHorizontalBar(pDrawList, x, flBarY, w, flThickness,
-					flPercent, flGhost, tBar.m_tColor, tBar.m_tOverfill, tBar.m_tBackground, flAlpha, m_flAnimTime, bPulse);
+					flPercent, flGhost, tBar, flAlpha, m_flAnimTime, bPulse);
 				bOffset += flSpace + flThickness;
 				break;
 			}

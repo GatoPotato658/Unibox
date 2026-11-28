@@ -1,5 +1,7 @@
 #include "Radio.h"
 
+#include "../../Binds/Binds.h"
+
 #include <algorithm>
 #include <cmath>
 #include <chrono>
@@ -508,19 +510,22 @@ void CRadio::OnLevelShutdown()
 	m_bOthersTalking.store(false);
 }
 
+void CRadio::RunBinds()
+{
+	using namespace Vars::Misc::Radio;
+	if (F::Binds.WasTriggered(Toggle))
+		Enabled[F::Binds.GetAppliedBind(&Enabled)] = Enabled.Value = !Enabled.Value;
+	if (const int iDelta = int(F::Binds.WasTriggered(Next)) - int(F::Binds.WasTriggered(Previous)))
+	{
+		const int iStation = std::clamp<int>(Station.Value, 0, RadioStationEnum::Count - 1);
+		Station[F::Binds.GetAppliedBind(&Station)] = Station.Value = (iStation + iDelta + RadioStationEnum::Count) % RadioStationEnum::Count;
+	}
+	if (const int iDelta = int(F::Binds.WasTriggered(Louder)) - int(F::Binds.WasTriggered(Quieter)))
+		Volume[F::Binds.GetAppliedBind(&Volume)] = Volume.Value = std::clamp(Volume.Value + iDelta * RadioVolumeStep, 0, 100);
+}
+
 void CRadio::OnFrame()
 {
-	if (Pressed(BindToggle, Vars::Misc::Radio::Key.Value))
-		Vars::Misc::Radio::Enabled.Value = !Vars::Misc::Radio::Enabled.Value;
-	if (Pressed(BindNext, Vars::Misc::Radio::NextKey.Value))
-		StepStation(1);
-	if (Pressed(BindPrevious, Vars::Misc::Radio::PreviousKey.Value))
-		StepStation(-1);
-	if (Pressed(BindLouder, Vars::Misc::Radio::LouderKey.Value))
-		Vars::Misc::Radio::Volume.Value = (std::min)(Vars::Misc::Radio::Volume.Value + RadioVolumeStep, 100);
-	if (Pressed(BindQuieter, Vars::Misc::Radio::QuieterKey.Value))
-		Vars::Misc::Radio::Volume.Value = (std::max)(Vars::Misc::Radio::Volume.Value - RadioVolumeStep, 0);
-
 #ifndef TEXTMODE
 	if (!Vars::Misc::Radio::Enabled.Value)
 	{
@@ -535,25 +540,6 @@ void CRadio::OnFrame()
 		F::Notifications.Add(std::format("Station changed: {}", RadioStationName(uStation)));
 	}
 #endif
-}
-
-bool CRadio::Pressed(int iSlot, int iKey)
-{
-	if (iSlot < 0 || iSlot >= BindCount)
-		return false;
-
-	const bool bActive = U::KeyHandler.Pressed(byte(iKey), false, &m_aBindStorage[iSlot]);
-	const bool bEdge = bActive && !m_aBindHeld[iSlot];
-	m_aBindHeld[iSlot] = bActive;
-	return bEdge;
-}
-
-void CRadio::StepStation(int iDelta)
-{
-	int iNext = int(Vars::Misc::Radio::Station.Value) + iDelta;
-	while (iNext < 0)
-		iNext += RadioStationEnum::Count;
-	Vars::Misc::Radio::Station.Value = iNext % RadioStationEnum::Count;
 }
 
 void CRadio::TogglePaused()

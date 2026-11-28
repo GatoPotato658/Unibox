@@ -188,7 +188,7 @@ private:
 	PlayerTrack_t* FindTrack(CBaseEntity* pEntity);
 	PlayerTrack_t& GetOrCreateTrack(CBaseEntity* pEntity);
 
-	void MakeRecords();
+	void MakeRecords(bool bBacktrackVisuals, bool bTeamBacktrackVisuals);
 	void CleanRecords();
 
 	void SyncLatency(CNetChannel* pNetChan);

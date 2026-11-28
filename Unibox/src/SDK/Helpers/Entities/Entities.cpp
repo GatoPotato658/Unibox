@@ -8,7 +8,8 @@
 #include "../../../Features/Misc/AutoVote/AutoVote.h"
 #include "../../../Features/Configs/Configs.h"
 
-static std::unordered_map<unsigned short, DormantData> s_mDormancy = {};
+static std::array<DormantData, MAX_EDICTS> s_aDormancy = {};
+static std::array<bool, MAX_EDICTS> s_aDormancyValid = {};
 
 struct PrecipitationLook_t
 {
@@ -98,7 +99,7 @@ static void RestorePrecipitationConVars()
 
 bool CEntities::UpdatePlayerDetails(int n, CTFPlayer* pPlayer, int iLag)
 {
-	bool bDormant = ManageDormancy(n, pPlayer);
+	bool bDormant = ManageDormancy(n, pPlayer, ETFClassID::CTFPlayer);
 	float flSimTime = pPlayer->m_flSimulationTime();
 
 	if (float flOldSimTime = m_aSimTimes[n], flSimTime = m_aSimTimes[n] = pPlayer->m_flSimulationTime(); m_aDeltaTimes[n] = flSimTime > flOldSimTime)
@@ -120,8 +121,8 @@ bool CEntities::UpdatePlayerDetails(int n, CTFPlayer* pPlayer, int iLag)
 	{
 		m_aOrigins[n].clear();
 		m_aAvgVelocities[n] = {};
-		if (bDormant && s_mDormancy.contains(n))
-			m_aChokes[n] = std::max(0, TIME_TO_TICKS(I::GlobalVars->curtime - s_mDormancy[n].m_flLastUpdate));
+		if (bDormant && n >= 0 && n < MAX_EDICTS && s_aDormancyValid[n])
+			m_aChokes[n] = std::max(0, TIME_TO_TICKS(I::GlobalVars->curtime - s_aDormancy[n].m_flLastUpdate));
 		else
 			m_aChokes[n] = 0;
 	}
@@ -141,19 +142,28 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 		return;
 	}
 
-	std::array<std::unordered_map<int, int>, PriorityTypeEnum::Count> aIPriorities;
-	std::array<std::unordered_map<uint32_t, int>, PriorityTypeEnum::Count> aUPriorities;
-	std::unordered_map<int, bool> mIFriends;
-	std::unordered_map<uint32_t, bool> mUFriends;
-	std::unordered_map<int, int> mIParty;
-	std::unordered_map<uint32_t, int> mUParty;
-	std::unordered_map<int, bool> mIF2P;
-	std::unordered_map<uint32_t, bool> mUF2P;
-	std::unordered_map<int, int> mILevels;
-	std::unordered_map<uint32_t, int> mULevels;
-	std::unordered_map<uint32_t, uint64_t> mParties;
-	std::unordered_map<uint32_t, bool> mF2P;
-	std::unordered_map<uint32_t, int> mLevels;
+	static std::unordered_map<uint32_t, uint64_t> mParties;
+	static std::unordered_map<uint32_t, bool> mF2P;
+	static std::unordered_map<uint32_t, int> mLevels;
+	static std::map<uint64_t, std::vector<uint32_t>> mPartiesGrouped;
+	mParties.clear();
+	mF2P.clear();
+	mLevels.clear();
+	mPartiesGrouped.clear();
+
+	for (int i = 0; i < PriorityTypeEnum::Count; i++)
+	{
+		m_aIPriorities[i].clear();
+		m_aUPriorities[i].clear();
+	}
+	m_mIFriends.clear();
+	m_mUFriends.clear();
+	m_mIParty.clear();
+	m_mUParty.clear();
+	m_mIF2P.clear();
+	m_mUF2P.clear();
+	m_mILevels.clear();
+	m_mULevels.clear();
 
 	if (I::TFGCClientSystem)
 	{
@@ -196,7 +206,6 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 		}
 	}
 
-	std::map<uint64_t, std::vector<uint32_t>> mPartiesGrouped;
 	for (auto& [uAccountID, uPartyID] : mParties)
 	{
 		if (uPartyID)
@@ -226,31 +235,21 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 
 		const int iPriority = bLocal ? 0 : F::PlayerUtils.GetPriority(uPlayerAccountID, false);
 
-		aIPriorities[PriorityTypeEnum::Relationship][n] = aUPriorities[PriorityTypeEnum::Relationship][uPlayerAccountID] = iPriority;
-		aIPriorities[PriorityTypeEnum::Follow][n] = aUPriorities[PriorityTypeEnum::Follow][uPlayerAccountID] = !bLocal ? F::PlayerUtils.GetFollowPriority(uPlayerAccountID, false) : 0;
-		aIPriorities[PriorityTypeEnum::Vote][n] = aUPriorities[PriorityTypeEnum::Vote][uPlayerAccountID] = !bLocal ? F::PlayerUtils.GetVotePriority(uPlayerAccountID, false) : -1;
+		m_aIPriorities[PriorityTypeEnum::Relationship][n] = m_aUPriorities[PriorityTypeEnum::Relationship][uPlayerAccountID] = iPriority;
+		m_aIPriorities[PriorityTypeEnum::Follow][n] = m_aUPriorities[PriorityTypeEnum::Follow][uPlayerAccountID] = !bLocal ? F::PlayerUtils.GetFollowPriority(uPlayerAccountID, false) : 0;
+		m_aIPriorities[PriorityTypeEnum::Vote][n] = m_aUPriorities[PriorityTypeEnum::Vote][uPlayerAccountID] = !bLocal ? F::PlayerUtils.GetVotePriority(uPlayerAccountID, false) : -1;
 
-		mIFriends[n] = mUFriends[uPlayerAccountID] = I::SteamFriends
+		m_mIFriends[n] = m_mUFriends[uPlayerAccountID] = I::SteamFriends
 			&& !pResource->IsFakePlayer(n)
 			&& I::SteamFriends->HasFriend({ uPlayerAccountID, 1, k_EUniversePublic, k_EAccountTypeIndividual }, k_EFriendFlagImmediate);
 		const auto itParty = mParties.find(uPlayerAccountID);
-		mIParty[n] = mUParty[uPlayerAccountID] = itParty != mParties.end() ? itParty->second : 0;
+		m_mIParty[n] = m_mUParty[uPlayerAccountID] = itParty != mParties.end() ? itParty->second : 0;
 		const auto itF2P = mF2P.find(uPlayerAccountID);
-		mIF2P[n] = mUF2P[uPlayerAccountID] = itF2P != mF2P.end() ? itF2P->second : false;
+		m_mIF2P[n] = m_mUF2P[uPlayerAccountID] = itF2P != mF2P.end() ? itF2P->second : false;
 		const auto itLevel = mLevels.find(uPlayerAccountID);
-		mILevels[n] = mULevels[uPlayerAccountID] = itLevel != mLevels.end() ? itLevel->second : -2;
+		m_mILevels[n] = m_mULevels[uPlayerAccountID] = itLevel != mLevels.end() ? itLevel->second : -2;
 	}
 
-	m_aIPriorities = std::move(aIPriorities);
-	m_aUPriorities = std::move(aUPriorities);
-	m_mIFriends = std::move(mIFriends);
-	m_mUFriends = std::move(mUFriends);
-	m_mIParty = std::move(mIParty);
-	m_mUParty = std::move(mUParty);
-	m_mIF2P = std::move(mIF2P);
-	m_mUF2P = std::move(mUF2P);
-	m_mILevels = std::move(mILevels);
-	m_mULevels = std::move(mULevels);
 	m_uAccountID = uAccountID;
 	m_iPartyCount = iPartyCount;
 }
@@ -335,7 +334,18 @@ void CEntities::Store()
 	int nMaxClients = I::EngineClient->GetMaxClients();
 	int nHighestEntity = I::ClientEntityList->GetHighestEntityIndex();
 
-	for (int n = 1; n <= nHighestEntity; n++)
+	auto fCacheModel = [&](int nIndex, CBaseEntity* pEnt)
+	{
+		const model_t* pModel = pEnt->GetModel();
+		if (m_aModelPtrs[nIndex] != pModel)
+		{
+			m_aModelPtrs[nIndex] = pModel;
+			m_aModels[nIndex] = pModel ? FNV1A::Hash32(I::ModelInfoClient->GetModelName(pModel)) : 0;
+		}
+	};
+
+	const int nPlayerMax = std::min(nMaxClients, nHighestEntity);
+	for (int n = nMaxClients + 1; n <= nHighestEntity; n++)
 	{
 		auto pEntityHandle = I::ClientEntityList->GetClientEntity(n);
 		if (!pEntityHandle)
@@ -346,159 +356,162 @@ void CEntities::Store()
 			continue;
 
 		auto nClassID = pEntity->GetClassID();
-		if (n <= nMaxClients)
+		switch (nClassID)
 		{
-			if (nClassID == ETFClassID::CTFPlayer)
-			{	
-				auto pPlayer = pEntity->As<CTFPlayer>();
-
-				m_aGroups[EntityEnum::PlayerAll].push_back(pPlayer);
-				m_aGroups[pPlayer->m_iTeamNum() != iLocalTeam ? EntityEnum::PlayerEnemy : EntityEnum::PlayerTeam].push_back(pPlayer);
-
-				if (n != nLocalIndex)
-				{
-					if (!UpdatePlayerDetails(n, pPlayer, iLag))
-						continue;
-				}
-				m_aModels[n] = FNV1A::Hash32(I::ModelInfoClient->GetModelName(pEntity->GetModel()));
-			}
+		case ETFClassID::CTFObjectiveResource:
+			m_pObjectiveResource = pEntity->As<CBaseTeamObjectiveResource>();
+			break;
+		case ETFClassID::CCaptureFlag:
+		case ETFClassID::CCaptureZone:
+		case ETFClassID::CPasstimeBall:
+		case ETFClassID::CTFPasstimeLogic:
+		case ETFClassID::CFuncPasstimeGoal:
+		case ETFClassID::CObjectCartDispenser:
+		case ETFClassID::CFuncTrackTrain:
+			m_aGroups[EntityEnum::WorldObjective].push_back(pEntity);
+			break;
 		}
-		else
+
+		if (!ManageDormancy(n, pEntity, nClassID))
 		{
 			switch (nClassID)
 			{
-			case ETFClassID::CTFObjectiveResource:
-				m_pObjectiveResource = pEntity->As<CBaseTeamObjectiveResource>();
+			case ETFClassID::CTFPlayerResource:
+				m_pPlayerResource = pEntity->As<CTFPlayerResource>();
 				break;
-			case ETFClassID::CCaptureFlag:
-			case ETFClassID::CCaptureZone:
-			case ETFClassID::CPasstimeBall:
-			case ETFClassID::CTFPasstimeLogic:
-			case ETFClassID::CFuncPasstimeGoal:
-			case ETFClassID::CObjectCartDispenser:
-			case ETFClassID::CFuncTrackTrain:
-				m_aGroups[EntityEnum::WorldObjective].push_back(pEntity);
-				break;
-			}
-
-			if (!ManageDormancy(n, pEntity))
-			{
-				switch (nClassID)
-				{
-				case ETFClassID::CTFPlayerResource:
-					m_pPlayerResource = pEntity->As<CTFPlayerResource>();
-					break;
-				case ETFClassID::CObjectSentrygun:
-				case ETFClassID::CObjectDispenser:
-				case ETFClassID::CObjectTeleporter:
-					m_aModels[n] = FNV1A::Hash32(I::ModelInfoClient->GetModelName(pEntity->GetModel()));
-					m_aGroups[EntityEnum::BuildingAll].push_back(pEntity);
-					m_aGroups[pEntity->m_iTeamNum() != iLocalTeam ? EntityEnum::BuildingEnemy : EntityEnum::BuildingTeam].push_back(pEntity);
-					break;
-				case ETFClassID::CBaseProjectile:
-				case ETFClassID::CBaseGrenade:
-				case ETFClassID::CTFWeaponBaseGrenadeProj:
-				case ETFClassID::CTFWeaponBaseMerasmusGrenade:
-				case ETFClassID::CTFGrenadePipebombProjectile:
-				case ETFClassID::CTFStunBall:
-				case ETFClassID::CTFBall_Ornament:
-				case ETFClassID::CTFProjectile_Jar:
-				case ETFClassID::CTFProjectile_Cleaver:
-				case ETFClassID::CTFProjectile_JarGas:
-				case ETFClassID::CTFProjectile_JarMilk:
-				case ETFClassID::CTFProjectile_SpellBats:
-				case ETFClassID::CTFProjectile_SpellKartBats:
-				case ETFClassID::CTFProjectile_SpellMeteorShower:
-				case ETFClassID::CTFProjectile_SpellMirv:
-				case ETFClassID::CTFProjectile_SpellPumpkin:
-				case ETFClassID::CTFProjectile_SpellSpawnBoss:
-				case ETFClassID::CTFProjectile_SpellSpawnHorde:
-				case ETFClassID::CTFProjectile_SpellSpawnZombie:
-				case ETFClassID::CTFProjectile_SpellTransposeTeleport:
-				case ETFClassID::CTFProjectile_Throwable:
-				case ETFClassID::CTFProjectile_ThrowableBreadMonster:
-				case ETFClassID::CTFProjectile_ThrowableBrick:
-				case ETFClassID::CTFProjectile_ThrowableRepel:
-				case ETFClassID::CTFBaseRocket:
-				case ETFClassID::CTFFlameRocket:
-				case ETFClassID::CTFProjectile_Arrow:
-				case ETFClassID::CTFProjectile_GrapplingHook:
-				case ETFClassID::CTFProjectile_HealingBolt:
-				case ETFClassID::CTFProjectile_Rocket:
-				case ETFClassID::CTFProjectile_BallOfFire:
-				case ETFClassID::CTFProjectile_MechanicalArmOrb:
-				case ETFClassID::CTFProjectile_SentryRocket:
-				case ETFClassID::CTFProjectile_SpellFireball:
-				case ETFClassID::CTFProjectile_SpellLightningOrb:
-				case ETFClassID::CTFProjectile_SpellKartOrb:
-				case ETFClassID::CTFProjectile_EnergyBall:
-				case ETFClassID::CTFProjectile_Flare:
-				case ETFClassID::CTFBaseProjectile:
-				case ETFClassID::CTFProjectile_EnergyRing:
-				{
-					if ((nClassID == ETFClassID::CTFProjectile_Cleaver || nClassID == ETFClassID::CTFStunBall) &&
-						pEntity->As<CTFGrenadePipebombProjectile>()->m_bTouched())
-						break;
-
-					if ((nClassID == ETFClassID::CTFProjectile_Arrow || nClassID == ETFClassID::CTFProjectile_GrapplingHook) &&
-						!pEntity->m_MoveType())
-						break;
-
-					m_aGroups[EntityEnum::WorldProjectile].push_back(pEntity);
-
-					if (nClassID == ETFClassID::CTFGrenadePipebombProjectile)
-					{
-						auto pPipebomb = pEntity->As<CTFGrenadePipebombProjectile>();
-						if (pPipebomb->m_hThrower().GetEntryIndex() == nLocalIndex && pPipebomb->m_iType() == TF_GL_MODE_REMOTE_DETONATE)
-							m_aGroups[EntityEnum::LocalStickies].push_back(pEntity);
-					}
-					else if (nClassID == ETFClassID::CTFProjectile_Flare && pEntity->m_hOwnerEntity().GetEntryIndex() == nLocalIndex)
-					{
-						auto pLauncherEntity = pEntity->As<CTFProjectile_Flare>()->m_hLauncher().Get();
-						auto pLauncher = pLauncherEntity ? pLauncherEntity->As<CTFWeaponBase>() : nullptr;
-						auto pFlareGun = pLauncher ? pLauncher->As<CTFFlareGun>() : nullptr;
-						if (pFlareGun && pFlareGun->GetFlareGunType() == FLAREGUN_DETONATE)
-							m_aGroups[EntityEnum::LocalFlares].push_back(pEntity);
-					}
-					break;
-				}
-				case ETFClassID::CTFBaseBoss:
-				case ETFClassID::CTFTankBoss:
-				case ETFClassID::CMerasmus:
-				case ETFClassID::CEyeballBoss:
-				case ETFClassID::CHeadlessHatman:
-				case ETFClassID::CZombie:
-					m_aGroups[EntityEnum::WorldNPC].push_back(pEntity);
-					break;
-				case ETFClassID::CTFGenericBomb:
-				case ETFClassID::CTFPumpkinBomb:
-					m_aGroups[EntityEnum::WorldBomb].push_back(pEntity);
-					break;
-				case ETFClassID::CBaseAnimating:
-					m_aModels[n] = FNV1A::Hash32(I::ModelInfoClient->GetModelName(pEntity->GetModel()));
-					break;
-				case ETFClassID::CTFAmmoPack:
-					m_aGroups[EntityEnum::PickupAmmo].push_back(pEntity);
-					break;
-				case ETFClassID::CCurrencyPack:
-					m_aGroups[EntityEnum::PickupMoney].push_back(pEntity);
-					break;
-				case ETFClassID::CLaserDot:
-					if (pEntity->As<CSniperDot>()->m_hOwnerEntity().GetEntryIndex() == nLocalIndex)
-						m_pLocalLaserDot = pEntity->As<CSniperDot>();
-					break;
-				case ETFClassID::CSniperDot:
-					m_aGroups[EntityEnum::SniperDots].push_back(pEntity);
-					break;
-				}
-			}
-			else if (nClassID == ETFClassID::CObjectSentrygun ||
-				nClassID == ETFClassID::CObjectDispenser)
-			{
+			case ETFClassID::CObjectSentrygun:
+			case ETFClassID::CObjectDispenser:
+			case ETFClassID::CObjectTeleporter:
+				fCacheModel(n, pEntity);
 				m_aGroups[EntityEnum::BuildingAll].push_back(pEntity);
 				m_aGroups[pEntity->m_iTeamNum() != iLocalTeam ? EntityEnum::BuildingEnemy : EntityEnum::BuildingTeam].push_back(pEntity);
+				break;
+			case ETFClassID::CBaseProjectile:
+			case ETFClassID::CBaseGrenade:
+			case ETFClassID::CTFWeaponBaseGrenadeProj:
+			case ETFClassID::CTFWeaponBaseMerasmusGrenade:
+			case ETFClassID::CTFGrenadePipebombProjectile:
+			case ETFClassID::CTFStunBall:
+			case ETFClassID::CTFBall_Ornament:
+			case ETFClassID::CTFProjectile_Jar:
+			case ETFClassID::CTFProjectile_Cleaver:
+			case ETFClassID::CTFProjectile_JarGas:
+			case ETFClassID::CTFProjectile_JarMilk:
+			case ETFClassID::CTFProjectile_SpellBats:
+			case ETFClassID::CTFProjectile_SpellKartBats:
+			case ETFClassID::CTFProjectile_SpellMeteorShower:
+			case ETFClassID::CTFProjectile_SpellMirv:
+			case ETFClassID::CTFProjectile_SpellPumpkin:
+			case ETFClassID::CTFProjectile_SpellSpawnBoss:
+			case ETFClassID::CTFProjectile_SpellSpawnHorde:
+			case ETFClassID::CTFProjectile_SpellSpawnZombie:
+			case ETFClassID::CTFProjectile_SpellTransposeTeleport:
+			case ETFClassID::CTFProjectile_Throwable:
+			case ETFClassID::CTFProjectile_ThrowableBreadMonster:
+			case ETFClassID::CTFProjectile_ThrowableBrick:
+			case ETFClassID::CTFProjectile_ThrowableRepel:
+			case ETFClassID::CTFBaseRocket:
+			case ETFClassID::CTFFlameRocket:
+			case ETFClassID::CTFProjectile_Arrow:
+			case ETFClassID::CTFProjectile_GrapplingHook:
+			case ETFClassID::CTFProjectile_HealingBolt:
+			case ETFClassID::CTFProjectile_Rocket:
+			case ETFClassID::CTFProjectile_BallOfFire:
+			case ETFClassID::CTFProjectile_MechanicalArmOrb:
+			case ETFClassID::CTFProjectile_SentryRocket:
+			case ETFClassID::CTFProjectile_SpellFireball:
+			case ETFClassID::CTFProjectile_SpellLightningOrb:
+			case ETFClassID::CTFProjectile_SpellKartOrb:
+			case ETFClassID::CTFProjectile_EnergyBall:
+			case ETFClassID::CTFProjectile_Flare:
+			case ETFClassID::CTFBaseProjectile:
+			case ETFClassID::CTFProjectile_EnergyRing:
+			{
+				if ((nClassID == ETFClassID::CTFProjectile_Cleaver || nClassID == ETFClassID::CTFStunBall) &&
+					pEntity->As<CTFGrenadePipebombProjectile>()->m_bTouched())
+					break;
+
+				if ((nClassID == ETFClassID::CTFProjectile_Arrow || nClassID == ETFClassID::CTFProjectile_GrapplingHook) &&
+					!pEntity->m_MoveType())
+					break;
+
+				m_aGroups[EntityEnum::WorldProjectile].push_back(pEntity);
+
+				if (nClassID == ETFClassID::CTFGrenadePipebombProjectile)
+				{
+					auto pPipebomb = pEntity->As<CTFGrenadePipebombProjectile>();
+					if (pPipebomb->m_hThrower().GetEntryIndex() == nLocalIndex && pPipebomb->m_iType() == TF_GL_MODE_REMOTE_DETONATE)
+						m_aGroups[EntityEnum::LocalStickies].push_back(pEntity);
+				}
+				else if (nClassID == ETFClassID::CTFProjectile_Flare && pEntity->m_hOwnerEntity().GetEntryIndex() == nLocalIndex)
+				{
+					auto pLauncherEntity = pEntity->As<CTFProjectile_Flare>()->m_hLauncher().Get();
+					auto pLauncher = pLauncherEntity ? pLauncherEntity->As<CTFWeaponBase>() : nullptr;
+					auto pFlareGun = pLauncher ? pLauncher->As<CTFFlareGun>() : nullptr;
+					if (pFlareGun && pFlareGun->GetFlareGunType() == FLAREGUN_DETONATE)
+						m_aGroups[EntityEnum::LocalFlares].push_back(pEntity);
+				}
+				break;
+			}
+			case ETFClassID::CTFBaseBoss:
+			case ETFClassID::CTFTankBoss:
+			case ETFClassID::CMerasmus:
+			case ETFClassID::CEyeballBoss:
+			case ETFClassID::CHeadlessHatman:
+			case ETFClassID::CZombie:
+				m_aGroups[EntityEnum::WorldNPC].push_back(pEntity);
+				break;
+			case ETFClassID::CTFGenericBomb:
+			case ETFClassID::CTFPumpkinBomb:
+				m_aGroups[EntityEnum::WorldBomb].push_back(pEntity);
+				break;
+			case ETFClassID::CBaseAnimating:
+				fCacheModel(n, pEntity);
+				break;
+			case ETFClassID::CTFAmmoPack:
+				m_aGroups[EntityEnum::PickupAmmo].push_back(pEntity);
+				break;
+			case ETFClassID::CCurrencyPack:
+				m_aGroups[EntityEnum::PickupMoney].push_back(pEntity);
+				break;
+			case ETFClassID::CLaserDot:
+				if (pEntity->As<CSniperDot>()->m_hOwnerEntity().GetEntryIndex() == nLocalIndex)
+					m_pLocalLaserDot = pEntity->As<CSniperDot>();
+				break;
+			case ETFClassID::CSniperDot:
+				m_aGroups[EntityEnum::SniperDots].push_back(pEntity);
+				break;
 			}
 		}
+		else if (nClassID == ETFClassID::CObjectSentrygun ||
+			nClassID == ETFClassID::CObjectDispenser)
+		{
+			m_aGroups[EntityEnum::BuildingAll].push_back(pEntity);
+			m_aGroups[pEntity->m_iTeamNum() != iLocalTeam ? EntityEnum::BuildingEnemy : EntityEnum::BuildingTeam].push_back(pEntity);
+		}
+	}
+
+	for (int n = 1; n <= nPlayerMax; n++)
+	{
+		auto pEntityHandle = I::ClientEntityList->GetClientEntity(n);
+		if (!pEntityHandle)
+			continue;
+
+		auto pEntity = pEntityHandle->As<CBaseEntity>();
+		if (!pEntity || pEntity->GetClassID() != ETFClassID::CTFPlayer)
+			continue;
+
+		auto pPlayer = pEntity->As<CTFPlayer>();
+
+		m_aGroups[EntityEnum::PlayerAll].push_back(pPlayer);
+		m_aGroups[pPlayer->m_iTeamNum() != iLocalTeam ? EntityEnum::PlayerEnemy : EntityEnum::PlayerTeam].push_back(pPlayer);
+
+		if (n != nLocalIndex)
+		{
+			if (!UpdatePlayerDetails(n, pPlayer, iLag))
+				continue;
+		}
+		fCacheModel(n, pEntity);
 	}
 
 	UpdatePartyAndLobbyInfo(nLocalIndex);
@@ -525,7 +538,8 @@ void CEntities::Clear(bool bShutdown)
 		m_aAvgVelocities = {};
 		m_aOrigins = {};
 		m_aModels = {};
-		s_mDormancy.clear();
+		m_aModelPtrs = {};
+		s_aDormancyValid.fill(false);
 
 		for (int i = 0; i < PriorityTypeEnum::Count; i++)
 		{
@@ -565,7 +579,8 @@ void CEntities::ManualNetwork(const StartSoundParams_t& params)
 		if (!pPlayer)
 			break;
 
-		float flTime = std::min(I::GlobalVars->curtime - s_mDormancy[n].m_flLastUpdate, 1.f);
+		const float flLastUpdate = s_aDormancyValid[n] ? s_aDormancy[n].m_flLastUpdate : 0.f;
+		float flTime = std::min(I::GlobalVars->curtime - flLastUpdate, 1.f);
 		if (flTime <= 0.f)
 			break;
 
@@ -574,15 +589,15 @@ void CEntities::ManualNetwork(const StartSoundParams_t& params)
 	}
 	pEntity->SetAbsOrigin(pEntity->m_vecOrigin() = params.origin);
 
-	s_mDormancy[n] = { params.origin, I::GlobalVars->curtime };
+	s_aDormancy[n] = { params.origin, I::GlobalVars->curtime };
+	s_aDormancyValid[n] = true;
 }
 
-bool CEntities::ManageDormancy(int nIndex, CBaseEntity* pEntity)
+bool CEntities::ManageDormancy(int nIndex, CBaseEntity* pEntity, ETFClassID nClassID)
 {
 	bool bDormant = pEntity->IsDormant();
 
 	float flDuration = 0.f;
-	const auto nClassID = pEntity->GetClassID();
 	switch (nClassID)
 	{
 	case ETFClassID::CTFPlayer: flDuration = 1.f; break;
@@ -593,29 +608,36 @@ bool CEntities::ManageDormancy(int nIndex, CBaseEntity* pEntity)
 	if (!flDuration)
 		return bDormant;
 
-	int n = pEntity->entindex();
-	if (n < 0 || n > MAX_EDICTS - 1)
+	if (nIndex < 0 || nIndex >= MAX_EDICTS)
 		return bDormant;
 
+	const bool bIsPlayer = nClassID == ETFClassID::CTFPlayer;
 	if (bDormant)
 	{
-		if (auto pResource = GetResource(); pResource && pEntity->IsPlayer())
+		if (bIsPlayer)
 		{
 			auto pPlayer = pEntity->As<CTFPlayer>();
-			pPlayer->m_lifeState() = pResource->m_bAlive(n) ? LIFE_ALIVE : LIFE_DEAD;
-			pPlayer->m_iHealth() = pResource->m_iHealth(n);
-			if (pPlayer->IsAlive() && pPlayer->m_iObserverMode() != OBS_MODE_NONE)
-				pPlayer->m_iObserverMode() = OBS_MODE_NONE;
+			if (auto pResource = GetResource())
+			{
+				pPlayer->m_lifeState() = pResource->m_bAlive(nIndex) ? LIFE_ALIVE : LIFE_DEAD;
+				pPlayer->m_iHealth() = pResource->m_iHealth(nIndex);
+				if (pPlayer->IsAlive() && pPlayer->m_iObserverMode() != OBS_MODE_NONE)
+					pPlayer->m_iObserverMode() = OBS_MODE_NONE;
+			}
+			if (s_aDormancyValid[nIndex] && !pPlayer->IsAlive())
+			{
+				s_aDormancyValid[nIndex] = false;
+				return bDormant;
+			}
 		}
-		if (s_mDormancy.contains(n))
-		{
-			auto& tDormancy = s_mDormancy[n];
-			if (tDormancy.m_flLastUpdate + flDuration < I::GlobalVars->curtime || pEntity->IsPlayer() && !pEntity->As<CTFPlayer>()->IsAlive())
-				s_mDormancy.erase(n);
-		}
+		if (s_aDormancyValid[nIndex] && s_aDormancy[nIndex].m_flLastUpdate + flDuration < I::GlobalVars->curtime)
+			s_aDormancyValid[nIndex] = false;
 	}
-	else if (!pEntity->IsPlayer() || pEntity->As<CTFPlayer>()->IsAlive())
-		s_mDormancy[n] = { pEntity->m_vecOrigin(), I::GlobalVars->curtime };
+	else if (!bIsPlayer || pEntity->As<CTFPlayer>()->IsAlive())
+	{
+		s_aDormancy[nIndex] = { pEntity->m_vecOrigin(), I::GlobalVars->curtime };
+		s_aDormancyValid[nIndex] = true;
+	}
 	return bDormant;
 }
 
@@ -842,7 +864,7 @@ Vec3* CEntities::GetAvgVelocity(uint16_t iIndex) { return iIndex < MAX_PLAYERS &
 void CEntities::SetAvgVelocity(uint16_t iIndex, Vec3 vAvgVelocity) { if (iIndex < MAX_PLAYERS) m_aAvgVelocities[iIndex] = vAvgVelocity; }
 std::deque<VelFixRecord>* CEntities::GetOrigins(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? &m_aOrigins[iIndex] : nullptr; }
 uint32_t CEntities::GetModel(unsigned short iIndex) { return iIndex < MAX_EDICTS ? m_aModels[iIndex] : 0; }
-DormantData* CEntities::GetDormancy(unsigned short iIndex) { return s_mDormancy.contains(iIndex) ? &s_mDormancy[iIndex] : nullptr; }
+DormantData* CEntities::GetDormancy(unsigned short iIndex) { return iIndex < MAX_EDICTS && s_aDormancyValid[iIndex] ? &s_aDormancy[iIndex] : nullptr; }
 
 int CEntities::GetPriority(int iIndex, PriorityTypeEnum::PriorityTypeEnum eType)
 {
