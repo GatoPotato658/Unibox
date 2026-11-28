@@ -910,6 +910,23 @@ namespace
 	constexpr int kQualityUnique = 6;
 	constexpr int kQualityUnusual = 5;
 
+	bool ValidModelPath(const char* sModel)
+	{
+		if (!sModel)
+			return false;
+		const size_t uLength = strnlen(sModel, 260);
+		if (uLength < 5 || uLength >= 260)
+			return false;
+		for (size_t i = 0; i < uLength; i++)
+		{
+			const unsigned char c = static_cast<unsigned char>(sModel[i]);
+			if (c < 32 || c > 126 || c == '\\')
+				return false;
+		}
+		return (sModel[uLength - 4] == '.' && (sModel[uLength - 3] == 'm' || sModel[uLength - 3] == 'M')
+			&& (sModel[uLength - 2] == 'd' || sModel[uLength - 2] == 'D') && (sModel[uLength - 1] == 'l' || sModel[uLength - 1] == 'L'));
+	}
+
 	uint64_t ClientItemID(uint32_t uSerial, uint16_t iDef)
 	{
 		return (kClientItemMagic << kClientItemMagicShift) | (uint64_t(uSerial & kClientSerialMask) << 16) | iDef;
@@ -1339,13 +1356,13 @@ namespace
 			I::FileSystem->Close(hFile);
 			return nullptr;
 		}
-		std::vector<char> vText(size_t(uSize) + 1, '\0');
+		std::vector<char> vText(size_t(uSize) + 2, '\0');
 		const int iRead = I::FileSystem->Read(vText.data(), int(uSize), hFile);
 		I::FileSystem->Close(hFile);
 		if (iRead != int(uSize))
 			return nullptr;
 		auto* pRoot = new KeyValues("items_game");
-		if (!pRoot->LoadFromBuffer("scripts/items/items_game.txt", vText.data()))
+		if (!pRoot->LoadFromBuffer("scripts/items/items_game.txt", vText.data(), I::FileSystem, "GAME"))
 		{
 			pRoot->DeleteThis();
 			return nullptr;
@@ -2401,7 +2418,7 @@ namespace
 
 	CEconWearable* CreateWeaponExtra(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, uint16_t iDef, const std::string& sModel, bool bViewModel)
 	{
-		if (sModel.empty() || !I::ModelInfoClient || !S::Inventory_CBaseEntity_SetModel())
+		if (!ValidModelPath(sModel.c_str()) || !I::ModelInfoClient || !S::Inventory_CBaseEntity_SetModel())
 			return nullptr;
 		const uintptr_t uConstructor = bViewModel ? WearableVMConstructor() : S::CTFWearable_Constructor();
 		if (!uConstructor || (bViewModel && !pLocal->m_hViewModel().Get()))
@@ -2417,6 +2434,7 @@ namespace
 		Field<uint8_t>(pWearable, SkinOffsets().iEconEntityClientside) = 1;
 		S::CBaseEntity_SetOwnerEntity.Call<void>(pWearable, pLocal);
 		Field<EHANDLE>(pWearable, iAssociatedOffset).Set(pWeapon);
+		pWearable->m_fEffects() |= EF_NOSHADOW | EF_NORECEIVESHADOW;
 		I::ModelInfoClient->RegisterDynamicModel(sModel.c_str(), true);
 		if (!pWearable->InitializeAsClientEntity(sModel.c_str(), bViewModel ? kRenderGroupViewModelOpaque : kRenderGroupOpaqueEntity))
 		{
@@ -2458,12 +2476,6 @@ namespace
 
 	void RefreshWeaponVisual(CTFWeaponBase* pWeapon)
 	{
-		auto& hAttachment = Field<CHandle<CBaseAnimating>>(pWeapon, SkinOffsets().iEconEntityAttachment);
-		if (auto* pAttachment = hAttachment.Get())
-		{
-			U::Memory.CallVirtual<1, void>(uintptr_t(pAttachment) + 0x10);
-		}
-		hAttachment.Term();
 		S::CEconEntity_InitializeAttributes.Call<void>(pWeapon);
 		pWeapon->GetClientNetworkable()->OnDataChanged(DATA_UPDATE_DATATABLE_CHANGED);
 		pWeapon->UpdateAttachmentModels();
@@ -2664,7 +2676,7 @@ CEconWearable* CSkinChanger::CreateWearable(CTFPlayer* pLocal, CEconItemView* pV
 		return nullptr;
 
 	const char* sModel = S::CEconItemView_GetPlayerDisplayModel.Call<const char*>(pView, iClass, iTeam);
-	if (!sModel || !sModel[0] || !I::ModelInfoClient)
+	if (!ValidModelPath(sModel) || !I::ModelInfoClient)
 		return nullptr;
 
 	auto* pWearable = S::CTFWearable_Constructor.Call<CEconWearable*>(S::MemAlloc_Zero.Call<void*>(SkinOffsets().uTFWearableSize));
@@ -2674,6 +2686,7 @@ CEconWearable* CSkinChanger::CreateWearable(CTFPlayer* pLocal, CEconItemView* pV
 	AssignItemView(reinterpret_cast<CEconItemView*>(uintptr_t(pWearable) + SkinOffsets().iEconEntityAttrManager + SkinOffsets().iAttrContainerItem), pView);
 	*reinterpret_cast<byte*>(uintptr_t(pWearable) + SkinOffsets().iEconEntityClientside) = 1;
 	S::CBaseEntity_SetOwnerEntity.Call<void>(pWearable, pLocal);
+	pWearable->m_fEffects() |= EF_NOSHADOW | EF_NORECEIVESHADOW;
 
 	I::ModelInfoClient->RegisterDynamicModel(sModel, true);
 	if (!pWearable->InitializeAsClientEntity(sModel, kRenderGroupOpaqueEntity))
@@ -2785,10 +2798,12 @@ void CSkinChanger::RestoreHiddenWearables()
 	{
 		if (auto* pWearable = tHidden.hEntity.Get())
 		{
+			pWearable->m_fEffects() &= ~EF_NODRAW;
 			if (ReinsertWearable(pOwner, pWearable, tHidden.iIndex))
-				pWearable->m_fEffects() &= ~EF_NODRAW;
+				tHidden = {};
 		}
-		tHidden = {};
+		else
+			tHidden = {};
 	}
 }
 

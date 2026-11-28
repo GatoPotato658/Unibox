@@ -1095,7 +1095,7 @@ static bool ValidateSplashImpact(const Info_t& tInfo, const Vec3& vPosition, con
 	if (vShifted.DistToSqr(vNearest) > SplashRadiusSqr(tInfo, iType, iSimTime))
 		return false;
 
-	const auto iWeapon = tInfo.m_pWeapon->GetWeaponID();
+	const auto iWeapon = tInfo.m_pWeapon ? tInfo.m_pWeapon->GetWeaponID() : 0;
 	const bool bJar = iWeapon == TF_WEAPON_JAR || iWeapon == TF_WEAPON_JAR_MILK || iWeapon == TF_WEAPON_JAR_GAS;
 	if (bJar && tTarget.m_iTargetType != TargetEnum::Player)
 		return false;

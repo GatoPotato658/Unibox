@@ -3214,6 +3214,12 @@ inline std::vector<DxgiAdapterInfo> enumerate_dxgi_adapters(const DmlApi& api) {
     return out;
 }
 
+inline bool supports_dml_adapter(const DxgiAdapterInfo& adapter) {
+    if (adapter.is_software) return false;
+    if (adapter.vendor_id == 0x8086 && adapter.description.find(L"Arc") == std::wstring::npos) return false;
+    return true;
+}
+
 inline uint64_t align_up(uint64_t v, uint64_t a) {
     return (v + a - 1) & ~(a - 1);
 }
@@ -3384,12 +3390,12 @@ struct DmlBackend {
         } else {
             size_t best_vram = 0;
             for (size_t i = 0; i < adapters.size(); ++i) {
-                if (!adapters[i].is_software && adapters[i].dedicated_vram >= best_vram) {
+                if (supports_dml_adapter(adapters[i]) && adapters[i].dedicated_vram >= best_vram) {
                     best_vram = adapters[i].dedicated_vram;
                     chosen = static_cast<int>(i);
                 }
             }
-            if (chosen < 0) chosen = 0;
+            if (chosen < 0) return false;
         }
         selected_adapter = adapters[chosen];
 

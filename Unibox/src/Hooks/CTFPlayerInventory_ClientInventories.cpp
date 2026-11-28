@@ -25,8 +25,11 @@ MAKE_HOOK(CInventoryManager_UpdateInventoryEquippedState, S::CInventoryManager_U
 
 	if (F::SkinChanger.ClientInventoryActive())
 	{
-		if (!F::SkinChanger.IsClientItem(uItemID) && iSlot <= 2)
+		if (!F::SkinChanger.IsClientItem(uItemID))
+		{
 			CALL_ORIGINAL(rcx, pInventory, uItemID, iClass, iSlot);
+			return;
+		}
 		F::SkinChanger.ApplyLocalLoadout(uItemID, iClass, iSlot);
 		return;
 	}
@@ -48,7 +51,7 @@ MAKE_HOOK(CInventoryManager_UpdateInventoryPosition, S::CInventoryManager_Update
 {
 	DEBUG_RETURN(CInventoryManager_UpdateInventoryPosition, rcx, pInventory, uItemID, uPosition);
 
-	if (F::SkinChanger.ClientInventoryActive())
+	if (F::SkinChanger.ClientInventoryActive() && F::SkinChanger.IsClientItem(uItemID))
 	{
 		F::SkinChanger.ApplyLocalPosition(uItemID, uPosition);
 		return;
@@ -73,7 +76,7 @@ MAKE_HOOK(CInventoryManager_DropItem, S::CInventoryManager_DropItem(), void,
 {
 	DEBUG_RETURN(CInventoryManager_DropItem, rcx, uItemID);
 
-	if (F::SkinChanger.ClientInventoryActive())
+	if (F::SkinChanger.ClientInventoryActive() && F::SkinChanger.IsClientItem(uItemID))
 	{
 		F::SkinChanger.ApplyLocalDelete(uItemID);
 		return;
