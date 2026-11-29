@@ -417,9 +417,14 @@ void CGlow::Store(CTFPlayer* pLocal)
 			continue;
 
 		Vector vEntOrigin = pEntity->m_vecOrigin();
+		CBaseEntity* pOwner = nullptr;
 		bool bWearableOrViewmodel = pEntity->IsBaseCombatWeapon() || pEntity->IsWearable();
-		if (bWearableOrViewmodel && pEntity->m_hOwnerEntity().Get())
-			vEntOrigin = pEntity->m_hOwnerEntity().Get()->m_vecOrigin();
+		if (bWearableOrViewmodel)
+		{
+			pOwner = pEntity->m_hOwnerEntity().Get();
+			if (pOwner)
+				vEntOrigin = pOwner->m_vecOrigin();
+		}
 
 		float flDistance = vLocalOrigin.DistTo(vEntOrigin);
 
@@ -438,7 +443,7 @@ void CGlow::Store(CTFPlayer* pLocal)
 		if (bGlow && !pEntity->IsWearableVM())
 		{
 			Color_t tGlowColor = fGetColor();
-			if (GetDistanceThing(flDistance, pGroup->m_tGlow, tGlowColor) && SDK::IsOnScreen(pEntity, bWearableOrViewmodel))
+			if (GetDistanceThing(flDistance, pGroup->m_tGlow, tGlowColor) && F::Groups.IsModelOnScreen(pOwner ? pOwner : pEntity))
 				m_mEntities[pGroup->m_tGlow].emplace_back(pEntity, tGlowColor);
 		}
 

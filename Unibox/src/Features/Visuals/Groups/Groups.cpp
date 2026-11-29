@@ -427,18 +427,22 @@ void CGroups::Store(CTFPlayer* pLocal)
 {
 	m_mEntities.clear();
 	m_mModels.clear();
-	if (!GroupsActive())
+	m_mModelOnScreen.clear();
+	if (!pLocal || !GroupsActive())
 		return;
 
 	bool bAnyEntityVisuals = false;
 	bool bAnyModelVisuals = false;
-	const size_t iCount = std::min(m_vGroups.size(), size_t(MAX_GROUPS));
-	for (size_t i = 0; i < iCount; i++)
+	bool bAnyModelConsumers = false;
+	Group_t* aGroups[MAX_GROUPS];
+	size_t iActiveCount = 0;
+	for (int i = static_cast<int>(std::min(m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--)
 	{
 		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
 			continue;
 
-		const auto& tGroup = m_vGroups[i];
+		auto& tGroup = m_vGroups[i];
+		aGroups[iActiveCount++] = &tGroup;
 		if (tGroup.m_tESP.Draw || tGroup.m_bOffscreenArrows
 			|| (tGroup.m_iTrajectory & TrajectoryEnum::Enabled)
 			|| (tGroup.m_iSightlines & SightlinesEnum::Enabled))
@@ -446,11 +450,21 @@ void CGroups::Store(CTFPlayer* pLocal)
 		if (tGroup.m_tChams(false) || tGroup.m_tGlow()
 			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow())))
 			bAnyModelVisuals = true;
+		if (tGroup.m_tChams() || tGroup.m_tGlow()
+			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow())))
+			bAnyModelConsumers = true;
 	}
+	bAnyModelVisuals &= bAnyModelConsumers;
 	if (!bAnyEntityVisuals && !bAnyModelVisuals)
 		return;
 
-	Group_t* pGroup = nullptr;
+	auto fGetGroup = [&](CBaseEntity* pEntity, bool bModels) -> Group_t*
+		{
+			for (size_t i = 0; i < iActiveCount; i++)
+				if (ShouldTarget(*aGroups[i], pEntity, pLocal, bModels))
+					return aGroups[i];
+			return nullptr;
+		};
 	const int iHighest = I::ClientEntityList->GetHighestEntityIndex();
 	for (int n = 1; n <= iHighest; n++)
 	{
@@ -458,10 +472,12 @@ void CGroups::Store(CTFPlayer* pLocal)
 		if (!pEntity)
 			continue;
 
-		if (bAnyEntityVisuals && GetGroup(pEntity, pLocal, pGroup, false))
-			m_mEntities[pEntity] = pGroup;
-		if (bAnyModelVisuals && GetGroup(pEntity, pLocal, pGroup, true))
-			m_mModels[pEntity] = pGroup;
+		if (bAnyEntityVisuals)
+			if (auto pGroup = fGetGroup(pEntity, false))
+				m_mEntities.emplace(pEntity, pGroup);
+		if (bAnyModelVisuals)
+			if (auto pGroup = fGetGroup(pEntity, true))
+				m_mModels.emplace(pEntity, pGroup);
 	}
 }
 
@@ -470,14 +486,10 @@ bool CGroups::GetGroup(CBaseEntity* pEntity, Group_t*& pGroup, bool bModels)
 	if (!GroupsActive())
 		return false;
 
-	if (!bModels && m_mEntities.contains(pEntity))
+	const auto& mGroups = bModels ? m_mModels : m_mEntities;
+	if (auto it = mGroups.find(pEntity); it != mGroups.end())
 	{
-		pGroup = m_mEntities[pEntity];
-		return true;
-	}
-	else if (bModels && m_mModels.contains(pEntity))
-	{
-		pGroup = m_mModels[pEntity];
+		pGroup = it->second;
 		return true;
 	}
 
@@ -489,26 +501,12 @@ const std::unordered_map<CBaseEntity*, Group_t*>& CGroups::GetGroup(bool bModels
 	return !bModels ? m_mEntities : m_mModels;
 }
 
-bool CGroups::GetGroup(CBaseEntity* pEntity, CTFPlayer* pLocal, Group_t*& pGroup, bool bModels)
+bool CGroups::IsModelOnScreen(CBaseEntity* pEntity)
 {
-	if (!GroupsActive())
-		return false;
-
-	for (int i = static_cast<int>(std::min(m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--) // reverse so back groups have higher priority
-	{
-		auto& tGroup = m_vGroups[i];
-
-		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
-			continue;
-
-		if (!ShouldTarget(tGroup, pEntity, pLocal, bModels))
-			continue;
-
-		pGroup = &tGroup;
-		return true;
-	}
-
-	return false;
+	auto [it, bNew] = m_mModelOnScreen.try_emplace(pEntity);
+	if (bNew)
+		it->second = SDK::IsOnScreen(pEntity, false);
+	return it->second;
 }
 
 bool CGroups::GetGroup(int iType, Group_t*& pGroup, CBaseEntity* pEntity)

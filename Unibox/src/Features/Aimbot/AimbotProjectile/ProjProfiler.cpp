@@ -32,6 +32,17 @@ static constexpr const char* s_aZoneNames[ProjZoneEnum::Count] = {
 	"TestAngle (tick loop + glue)",
 	"SDK::Trace",
 	"SDK::TraceHull",
+	"Engine::FrameStageNotify",
+	"Entities::Store",
+	"PlayerUtils::Store",
+	"Backtrack::Store",
+	"MoveSim::Store",
+	"CartSim::Store",
+	"CritHack::Store",
+	"AutoDetonate::Store",
+	"Visual caches (net update)",
+	"CheatDetection::Run",
+	"Visual caches (render start)",
 };
 
 static constexpr const char* s_aCounterNames[ProjCounterEnum::Count] = {
@@ -354,20 +365,20 @@ void CProjProfiler::Dump(const char* sReason, float flFrameTime, int iWindowFram
 	if (!bSelf)
 		sOut += std::format("trigger  : FRAME  frametime {:.1f}ms = {:.1f} fps (threshold {} fps = {:.1f}ms) | lag frame = framecount {}\n", flFrameTime * 1000.f, 1.f / flFrameTime, iFPS, 1000.f / iFPS, iWindowFrame);
 	else
-		sOut += std::format("trigger  : SELF   a single projectile entry point alone took longer than the {} fps budget of {:.1f}ms | framecount {}\n", iFPS, 1000.f / iFPS, iWindowFrame);
+		sOut += std::format("trigger  : SELF   a single profiled entry point alone took longer than the {} fps budget of {:.1f}ms | framecount {}\n", iFPS, 1000.f / iFPS, iWindowFrame);
 	if (iCount)
 		sOut += std::format("fps stats: last {} frames avg {:.1f}ms ({:.1f} fps) worst {:.1f}ms | {} under {} fps\n", iCount, flSum * 1000.0 / iCount, iCount / flSum, flWorst * 1000.0, iUnder, iFPS);
-	sOut += std::format("skipped  : {} rate-limited dumps and {} lag frames with no projectile activity since the previous dump\n", m_iSuppressed, m_iQuiet);
+	sOut += std::format("skipped  : {} rate-limited dumps and {} lag frames with no recorded activity since the previous dump\n", m_iSuppressed, m_iQuiet);
 	sOut += std::format("world    : players={} projectiles={}\n", H::Entities.GetGroup(EntityEnum::PlayerAll).size(), H::Entities.GetGroup(EntityEnum::WorldProjectile).size());
 
 	if (!bSelf)
 	{
 		const double flFrameMs = flFrameTime * 1000.0, flShare = flWindowMs * 100.0 / flFrameMs;
-		sOut += std::format("verdict  : projectile code ran {:.2f}ms across {} entry point(s) in the lag frame = {:.0f}% of the {:.1f}ms frame -> {}\n",
+		sOut += std::format("verdict  : profiled code ran {:.2f}ms across {} entry point(s) in the lag frame = {:.0f}% of the {:.1f}ms frame -> {}\n",
 			flWindowMs, vWindow.size(), flShare, flFrameMs, flShare >= 50.0 ? "LIKELY THE CAUSE" : flShare >= 15.0 ? "CONTRIBUTING" : "NOT the main cause (look elsewhere)");
 	}
 	else
-		sOut += std::format("verdict  : projectile code ran {:.2f}ms across {} entry point(s) in this frame -> THE CAUSE\n", flWindowMs, vWindow.size());
+		sOut += std::format("verdict  : profiled code ran {:.2f}ms across {} entry point(s) in this frame\n", flWindowMs, vWindow.size());
 
 	sOut += std::format("config   : movesim_accuracy={:g}% max_sim_time={:g}s (effective {:.2f}s) max_targets={} splash_prediction={} splash_mode={} splash_points={}/{} splash_restrict={}/{}/{}\n",
 		Vars::Aimbot::General::MoveSimAccuracy.Value, Vars::Aimbot::Projectile::MaxSimulationTime.Value, F::MoveSim.GetMaxSimulationTime(Vars::Aimbot::Projectile::MaxSimulationTime.Value),

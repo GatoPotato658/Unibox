@@ -502,6 +502,41 @@ void CWorld::CollectFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask,
 	}
 }
 
+void CWorld::GetBrushFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, std::vector<int>& vBrushIds, std::vector<BrushFace_t>& vOut)
+{
+	CacheBoxBrushes();
+	CachePlaneBrushes();
+	vBrushIds.clear();
+	vOut.clear();
+	if (!I::BSPData || I::BSPData->numbrushes <= 0)
+		return;
+
+	m_vBrushStorage.resize(I::BSPData->numbrushes);
+	CUtlVector<int> vBrushes(m_vBrushStorage.data(), static_cast<int>(m_vBrushStorage.size()));
+	I::EngineTrace->GetBrushesInAABB(vMins, vMaxs, &vBrushes, iMask);
+	vBrushIds.reserve(vBrushes.Count());
+	for (int i = 0; i < vBrushes.Count(); i++)
+	{
+		const int iBrush = vBrushes[i];
+		if (iBrush < 0 || iBrush >= I::BSPData->numbrushes)
+			continue;
+		vBrushIds.push_back(iBrush);
+
+		cbrush_t* pBrush = &I::BSPData->map_brushes[iBrush];
+		auto it = m_mFaceCache.find(pBrush);
+		if (it == m_mFaceCache.end())
+			continue;
+
+		for (const auto& tFace : it->second)
+		{
+			if ((tFace.m_iType != FaceTypeEnum::BoxBrush && tFace.m_iType != FaceTypeEnum::PlaneBrush)
+				|| !FaceValid(tFace.m_vVertices, nullptr, &vMins, &vMaxs))
+				continue;
+			vOut.push_back({ iBrush, tFace });
+		}
+	}
+}
+
 void CWorld::GetFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, ITraceFilter* pFilter, int iFlags, bool bCacheQuery, std::vector<Face_t>& vFaces)
 {
 	Cache();

@@ -4,7 +4,7 @@
 #include <array>
 #include <vector>
 
-Enum(ProjZone, Root, TargetSelect, CanHit, MoveInit, MoveStrafe, MoveTick, MoveRestore, ProjGetInfo, ProjInit, ProjTick, TickLoop, CalcAngle, SplashSetup, SplashPoints, HandleDirect, HandleSplash, HandlePoint, TestAngle, Trace, TraceHull, Count)
+Enum(ProjZone, Root, TargetSelect, CanHit, MoveInit, MoveStrafe, MoveTick, MoveRestore, ProjGetInfo, ProjInit, ProjTick, TickLoop, CalcAngle, SplashSetup, SplashPoints, HandleDirect, HandleSplash, HandlePoint, TestAngle, Trace, TraceHull, FrameStageEngine, EntityStore, PlayerStore, BacktrackStore, MoveStore, CartStore, CritStore, DetonateStore, VisualStore, DetectionStore, RenderCache, Count)
 Enum(ProjCounter, CanHits, MoveTicks, MoveTicksCached, ProjTicksSimple, ProjTicksPhysics, CalcAngles, CalcAnglesTwoPass, TestAngles, TestAnglesHit, SecondTests, HandlePoints, DirectPoints, SplashHistory, SplashSetupPoints, SplashPointsGenerated, Count)
 
 struct ProjZone_t
@@ -156,7 +156,7 @@ class ProjFrameScope_t
 {
 public:
 	inline ProjFrameScope_t(const char* sName, int iWeaponID = -1)
-		: m_bOwner(F::ProjProfiler.Begin(sName, iWeaponID)), m_tRoot(ProjZoneEnum::Root, m_bOwner ? ProjScope_t::Ambient : ProjScope_t::Never) {}
+		: m_bOwner(sName && F::ProjProfiler.Begin(sName, iWeaponID)), m_tRoot(ProjZoneEnum::Root, m_bOwner ? ProjScope_t::Ambient : ProjScope_t::Never) {}
 	inline ~ProjFrameScope_t()
 	{
 		if (!m_bOwner)

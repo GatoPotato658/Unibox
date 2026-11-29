@@ -1180,10 +1180,14 @@ void CESP::CacheBones(CTFPlayer* pPlayer, const Vec3& vOffset, ESPDrawEntity_t& 
 		{ 12, 2 }, { 13, 12 }, { 14, 13 }
 	};
 	Vec3 aWorld[std::size(aHitboxes)] = {};
+	auto pSet = pPlayer->GetHitboxSet();
 	for (size_t i = 0; i < std::size(aHitboxes); i++)
 	{
 		const int iHitbox = pPlayer->GetBaseToHitbox(aHitboxes[i]);
-		aWorld[i] = pPlayer->GetHitboxCenter(s_aBones, iHitbox) + vOffset;
+		if (pSet && iHitbox >= 0 && iHitbox < pSet->numhitboxes)
+			if (auto pBox = pSet->pHitbox(iHitbox))
+				Math::VectorTransform((pBox->bbmin + pBox->bbmax) / 2, s_aBones[pBox->bone], aWorld[i]);
+		aWorld[i] += vOffset;
 	}
 
 	tOut.m_vBones.reserve(std::size(aLinks));

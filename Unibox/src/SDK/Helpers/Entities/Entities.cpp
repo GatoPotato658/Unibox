@@ -262,6 +262,9 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 	if (vPlayers.empty()) return;
 
 	bool bDisableinterpolation = Vars::Visuals::Removals::Interpolation.Value;
+	if (!bDisableinterpolation && !Vars::Resolver::Enabled.Value)
+		return;
+
 	bool bPlayingDemo = I::EngineClient->IsPlayingDemo();
 
 	for (auto pEntity : vPlayers)

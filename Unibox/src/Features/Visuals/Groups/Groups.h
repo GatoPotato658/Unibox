@@ -53,6 +53,7 @@ class CGroups
 private:
 	std::unordered_map<CBaseEntity*, Group_t*> m_mEntities = {};
 	std::unordered_map<CBaseEntity*, Group_t*> m_mModels = {};
+	std::unordered_map<CBaseEntity*, bool> m_mModelOnScreen = {};
 
 public:
 	void Store(CTFPlayer* pLocal);
@@ -60,7 +61,7 @@ public:
 	bool GetGroup(CBaseEntity* pEntity, Group_t*& pGroup, bool bModels = true); // cached
 	const std::unordered_map<CBaseEntity*, Group_t*>& GetGroup(bool bModels = true);
 
-	bool GetGroup(CBaseEntity* pEntity, CTFPlayer* pLocal, Group_t*& pGroup, bool bModels = true);
+	bool IsModelOnScreen(CBaseEntity* pEntity);
 	bool GetGroup(int iType, Group_t*& pGroup, CBaseEntity* pEntity = nullptr);
 	bool GetGroup(int iType);
 

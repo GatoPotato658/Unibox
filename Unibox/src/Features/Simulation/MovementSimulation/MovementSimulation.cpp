@@ -1452,6 +1452,26 @@ void CMovementSimulation::Store()
 	}
 
 	const int iLocalIdx = I::EngineClient->GetLocalPlayer();
+	struct CacheInvalidation_t
+	{
+		bool m_bPending = false;
+		bool m_bAll = false;
+		float m_flSimTime = 0.f;
+	};
+	std::array<CacheInvalidation_t, ABSOLUTE_PLAYER_LIMIT + 1> aCacheInvalidations = {};
+	bool bInvalidateCache = false;
+	auto fInvalidateCache = [&](int iIndex, bool bAll, float flSimTime)
+	{
+		if (m_vCache.empty())
+			return;
+		if (iIndex >= 0 && iIndex <= ABSOLUTE_PLAYER_LIMIT)
+		{
+			aCacheInvalidations[iIndex] = { true, bAll, flSimTime };
+			bInvalidateCache = true;
+		}
+		else
+			std::erase_if(m_vCache, [=](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex && (bAll || tEntry.m_flSimTime != flSimTime); });
+	};
 	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerAll))
 	{
 		auto pPlayer = pEntity->As<CTFPlayer>();
@@ -1467,8 +1487,7 @@ void CMovementSimulation::Store()
 				vRecords.clear();
 				m_mFits.erase(iIndex);
 				F::NeuralPred.ResetPlayer(iIndex);
-				if (!m_vCache.empty())
-					std::erase_if(m_vCache, [iIndex](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex; });
+				fInvalidateCache(iIndex, true, 0.f);
 			}
 			continue;
 		}
@@ -1477,8 +1496,7 @@ void CMovementSimulation::Store()
 		if (!vRecords.empty() && TIME_TO_TICKS(flSimTime) <= TIME_TO_TICKS(vRecords.front().m_flSimTime))
 			continue;
 
-		if (!m_vCache.empty())
-			std::erase_if(m_vCache, [iIndex, flSimTime](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex && tEntry.m_flSimTime != flSimTime; });
+		fInvalidateCache(iIndex, false, flSimTime);
 
 		MoveData tRecord = {};
 		tRecord.m_flSimTime = flSimTime;
@@ -1515,6 +1533,14 @@ void CMovementSimulation::Store()
 		}
 		F::NeuralPred.OnPlayerUpdate(pPlayer, tNewest.m_vOrigin, tNewest.m_vVelocity, flSimTime, tNewest.m_flEyeYaw, tNewest.m_flMaxSpeed, tNewest.m_bDucked, tBaseline);
 	}
+	if (bInvalidateCache)
+		std::erase_if(m_vCache, [&](const MoveCacheEntry_t& tEntry)
+		{
+			if (tEntry.m_iEntIndex < 0 || tEntry.m_iEntIndex > ABSOLUTE_PLAYER_LIMIT)
+				return false;
+			const auto& tInvalidation = aCacheInvalidations[tEntry.m_iEntIndex];
+			return tInvalidation.m_bPending && (tInvalidation.m_bAll || tEntry.m_flSimTime != tInvalidation.m_flSimTime);
+		});
 
 	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerAll))
 	{
@@ -1963,6 +1989,8 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 			tEntry.m_iChoke = iChoke;
 			tEntry.m_bStuckFailed = true;
 			tEntry.m_tInitState = tMoveStorage;
+			if (m_vCache.size() >= 128)
+				m_vCache.erase(m_vCache.begin());
 			m_vCache.push_back(std::move(tEntry));
 		}
 		return true;

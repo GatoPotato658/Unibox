@@ -354,27 +354,6 @@ void CChams::Store(CTFPlayer* pLocal)
 	if (!pLocal || !F::Groups.GroupsActive())
 		return;
 
-	struct OwnerScreenCache_t
-	{
-		CBaseEntity* m_pOwner = nullptr;
-		float m_flDistance = 0.f;
-		bool m_bOnScreen = false;
-	};
-	static thread_local std::vector<OwnerScreenCache_t> vOwnerCache;
-	vOwnerCache.clear();
-
-	auto fGetOwnerScreen = [&](CBaseEntity* pOwner, float flOwnerDist) -> bool
-		{
-			for (const auto& tEntry : vOwnerCache)
-			{
-				if (tEntry.m_pOwner == pOwner)
-					return tEntry.m_bOnScreen;
-			}
-			const bool bOnScreen = SDK::IsOnScreen(pOwner, false);
-			vOwnerCache.push_back({ pOwner, flOwnerDist, bOnScreen });
-			return bOnScreen;
-		};
-
 	Vector vLocalOrigin = pLocal->m_vecOrigin();
 	for (auto& [pEntity, pGroup] : F::Groups.GetGroup())
 	{
@@ -399,7 +378,7 @@ void CChams::Store(CTFPlayer* pLocal)
 		float flDistance = vLocalOrigin.DistTo(vEntOrigin);
 		if (bChams && !pEntity->IsWearableVM())
 		{
-			const bool bOnScreen = pOwner ? fGetOwnerScreen(pOwner, flDistance) : fGetOwnerScreen(pEntity, flDistance);
+			const bool bOnScreen = F::Groups.IsModelOnScreen(pOwner ? pOwner : pEntity);
 			if (bOnScreen)
 				m_vEntities.emplace_back(pEntity, &pGroup->m_tChams, flDistance);
 		}

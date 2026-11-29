@@ -2,6 +2,7 @@
 
 #include "../Features/Aimbot/Aimbot.h"
 #include "../Features/Aimbot/AimbotProjectile/AimbotProjectile.h"
+#include "../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 #include "../Features/Aimbot/AutoDetonate/AutoDetonate.h"
 #include "../Features/Backtrack/Backtrack.h"
 #include "../Features/Binds/Binds.h"
@@ -39,6 +40,7 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	void* rcx, ClientFrameStage_t curStage)
 {
 	DEBUG_RETURN(CHLClient_FrameStageNotify, rcx, curStage);
+	PROJ_FRAME(curStage == FRAME_NET_UPDATE_END ? "NetUpdateEnd" : curStage == FRAME_RENDER_START ? "RenderStart" : nullptr, -1);
 
 #ifndef TEXTMODE
 	if (curStage == FRAME_NET_UPDATE_POSTDATAUPDATE_START)
@@ -47,7 +49,10 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	if (curStage == FRAME_NET_UPDATE_POSTDATAUPDATE_END && !G::Unload)
 		F::NetworkFix.RestoreCompressed();
 
-	CALL_ORIGINAL(rcx, curStage);
+	{
+		PROJ_ZONE_ROOT(FrameStageEngine);
+		CALL_ORIGINAL(rcx, curStage);
+	}
 
 	if (curStage == FRAME_NET_UPDATE_POSTDATAUPDATE_END && !G::Unload)
 		F::Doors.PostDataUpdate();
@@ -73,27 +78,30 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	}
 	case FRAME_NET_UPDATE_END:
 	{
-		H::Entities.Store();
-		F::PlayerUtils.Store();
+		{ PROJ_ZONE(EntityStore); H::Entities.Store(); }
+		{ PROJ_ZONE(PlayerStore); F::PlayerUtils.Store(); }
 
-		F::Backtrack.Store();
-		F::MoveSim.Store();
-		F::CartSim.Store();
-		F::CritHack.Store();
-		F::AutoDetonate.Store();
+		{ PROJ_ZONE(BacktrackStore); F::Backtrack.Store(); }
+		{ PROJ_ZONE(MoveStore); F::MoveSim.Store(); }
+		{ PROJ_ZONE(CartStore); F::CartSim.Store(); }
+		{ PROJ_ZONE(CritStore); F::CritHack.Store(); }
+		{ PROJ_ZONE(DetonateStore); F::AutoDetonate.Store(); }
 		F::AimbotProjectile.UpdateShotDiagnostics();
 #ifndef TEXTMODE
-		F::Aimbot.Store();
 		auto pLocal = H::Entities.GetLocal();
-		F::Groups.Store(pLocal);
-		F::ESP.Store(pLocal);
-		F::Chams.Store(pLocal);
-		F::Glow.Store(pLocal);
-		F::OffscreenArrows.Store();
-		F::Visuals.Store();
+		{
+			PROJ_ZONE(VisualStore);
+			F::Aimbot.Store();
+			F::Groups.Store(pLocal);
+			F::ESP.Store(pLocal);
+			F::Chams.Store(pLocal);
+			F::Glow.Store(pLocal);
+			F::OffscreenArrows.Store();
+			F::Visuals.Store();
+		}
 #endif
 
-		F::CheatDetection.Run();
+		{ PROJ_ZONE(DetectionStore); F::CheatDetection.Run(); }
 #ifndef TEXTMODE
 		F::Spectate.NetUpdateEnd(pLocal);
 
@@ -108,6 +116,7 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 			SDK::NotifyCleanScreenshot();
 		SDK::UpdateSteamScreenshotHook();
 		{
+			PROJ_ZONE(RenderCache);
 			auto pLocal = H::Entities.GetLocal();
 			F::Radar.Store(pLocal);
 			F::Ticks.CacheDrawInfo(pLocal);
