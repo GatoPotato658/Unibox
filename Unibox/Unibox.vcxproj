@@ -595,6 +595,7 @@
     <ClCompile Include="src\Hooks\CBaseEntity_SetAbsVelocity.cpp" />
     <ClCompile Include="src\Hooks\CBaseEntity_WorldSpaceCenter.cpp" />
     <ClCompile Include="src\Hooks\CBaseHudChatLine_InsertAndColorizeText.cpp" />
+    <ClCompile Include="src\Hooks\CShaderAPIDx8_TexImageFromVTF.cpp" />
     <ClCompile Include="src\Hooks\CBasePlayer_CalcView.cpp" />
     <ClCompile Include="src\Hooks\CBaseViewModel_CalcViewModelView.cpp" />
     <ClCompile Include="src\Hooks\CBasePlayer_ItemPostFrame.cpp" />

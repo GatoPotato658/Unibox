@@ -7,6 +7,8 @@
 #include <format>
 #include <limits>
 #include <vector>
+#include <boost/algorithm/string/split.hpp>
+#include <boost/algorithm/string/classification.hpp>
 
 static std::vector<CSignature*>& SignatureRegistry()
 {
@@ -38,7 +40,15 @@ bool CSignature::Initialize()
 		return Fail();
 
 	const double flScanStart = SDK::InitNowMs();
-	const auto dwAddress = U::Memory.FindSignature(m_sDLLName, m_sSignature);
+	std::vector<std::string> vModules;
+	boost::split(vModules, m_sDLLName, boost::is_any_of(", "));
+	uintptr_t dwAddress = 0;
+	for (const auto& sModule : vModules)
+	{
+		dwAddress = U::Memory.FindSignature(sModule.c_str(), m_sSignature);
+		if (dwAddress)
+			break;
+	}
 	const double flScanMs = SDK::InitNowMs() - flScanStart;
 	if (flScanMs >= 20.0)
 		SDK::LogInitTiming(m_sName ? m_sName : "signature", flScanMs);

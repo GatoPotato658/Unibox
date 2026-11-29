@@ -694,7 +694,7 @@ static float EvaluateGap(const FitSample_t& tFrom, const FitSample_t& tTo, bool 
 	return (vPosition - tTo.m_vOrigin).Length2DSqr() / (flQuantize * (1.f + (1.f + flRatio) * (1.f + flRatio) + flRatio * flRatio));
 }
 
-static void FitChange(const std::vector<FitSample_t>& vSamples, bool bGround, const MovePhysics_t& tPhysics, MoveController_t& tBest, float& flBest)
+static void FitChange(const std::vector<FitSample_t>& vSamples, bool bGround, const MovePhysics_t& tPhysics, MoveController_t& tBest, float& flBest, int& iEvidenceTicks)
 {
 	static const Vec3 aKeyDirs[KeyCount] = {
 		YawDirection(aKeys[0].m_flYaw), YawDirection(aKeys[1].m_flYaw), YawDirection(aKeys[2].m_flYaw),
@@ -755,6 +755,10 @@ static void FitChange(const std::vector<FitSample_t>& vSamples, bool bGround, co
 	const float flSuffixMean = fSum(iSince, iLast, iKey) / float(iLast - iSince + 1);
 	if (iSeen & 1 << iKey || flSuffixMean > 128.f || fSum(iSince, iLast, KeyCount) - fSum(iSince, iLast, iKey) < flThreshold)
 		return;
+
+	iEvidenceTicks = 0;
+	for (size_t i = iSince; i <= iLast; i++)
+		iEvidenceTicks += std::max(vSamples[i].m_iTicks, 1);
 
 	tBest = aKeys[iKey];
 	if (bGround && tBest.m_iModel == MoveModelEnum::None)
@@ -818,6 +822,11 @@ static float CircularMean(const std::vector<std::pair<float, float>>& vYaws, flo
 static inline float FitConfidence(float flError)
 {
 	return std::clamp(1.f - (sqrtf(flError) - 0.5f) / 6.f, 0.f, 1.f);
+}
+
+static inline float EvidenceConfidence(int iTicks)
+{
+	return std::clamp(float(iTicks - 4) / 20.f, 0.f, 1.f);
 }
 
 static bool AirVelocityBreak(const MoveData& tOlder, const MoveData& tNewer, const MovePhysics_t& tPhysics)
@@ -1167,7 +1176,7 @@ static MoveController_t FitGround(const std::vector<FitSample_t>& vSamples, bool
 			{
 				const float flCap = GroundCap(tNewest.m_flMaxSpeed, false, false, 0.f) * (tNewest.m_bDucked ? DuckSpeedCrop : 1.f);
 				const float flScale = flCap > 0.f ? std::clamp(flChordSpeed / flCap, 0.f, 1.f) : 1.f;
-				return { MoveModelEnum::World, Heading(vChordVel), flScale, 0.f, 1.f };
+				return { MoveModelEnum::World, Heading(vChordVel), flScale, 0.f, EvidenceConfidence(iTotalTicks) };
 			}
 		}
 	}
@@ -1216,8 +1225,11 @@ static MoveController_t FitGround(const std::vector<FitSample_t>& vSamples, bool
 			tBest = tWorld, flBest = flWorld;
 	}
 
-	FitChange(vSamples, true, tPhysics, tBest, flBest);
+	int iEvidenceTicks = iTotalTicks;
+	FitChange(vSamples, true, tPhysics, tBest, flBest, iEvidenceTicks);
 	tBest.m_flConfidence = FitConfidence(flBest);
+	if (tBest.m_iModel == MoveModelEnum::World || tBest.m_iModel == MoveModelEnum::View)
+		tBest.m_flConfidence *= EvidenceConfidence(iEvidenceTicks);
 	return tBest;
 }
 
@@ -1669,6 +1681,40 @@ void CMovementSimulation::SetupMoveData(MoveStorage& tMoveStorage, const Vec3* p
 	tMoveStorage.m_vPredictedOrigin = tMoveData.m_vecAbsOrigin;
 }
 
+static int GroundEvidenceTicks(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, const Vec3& vVelocity)
+{
+	if (vRecords.size() < 2)
+		return 0;
+
+	const float flSpeed = vVelocity.Length2D();
+	if (flSpeed <= 1.f)
+		return 0;
+
+	const Vec3 vDirection = { vVelocity.x / flSpeed, vVelocity.y / flSpeed, 0.f };
+	const auto& tNewest = vRecords.front();
+	int iEvidenceTicks = 0;
+	for (size_t k = 1; k < vRecords.size(); k++)
+	{
+		auto& tRecord = vRecords[k - 1];
+		const auto& tPrev = vRecords[k];
+		if (tRecord.m_iMode != MoveEnum::Ground || tPrev.m_iMode != MoveEnum::Ground || tRecord.m_iTicks > MaxRecordGap
+			|| tPrev.m_bDucked != tNewest.m_bDucked || fabsf(tPrev.m_flMaxSpeed - tNewest.m_flMaxSpeed) > 1.f)
+			break;
+		ResolveWall(pPlayer, tRecord, tPrev);
+		if (tRecord.m_bWall)
+			break;
+
+		const float flRecordSpeed = tRecord.m_vVelocity.Length2D();
+		if (flRecordSpeed <= 1.f || (tRecord.m_vVelocity.x * vDirection.x + tRecord.m_vVelocity.y * vDirection.y) / flRecordSpeed < 0.82f)
+			break;
+
+		iEvidenceTicks += std::max(tRecord.m_iTicks, 1);
+		if (iEvidenceTicks >= 24)
+			break;
+	}
+	return iEvidenceTicks;
+}
+
 static bool IsGroundDecelerating(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, float flSpeed, float flCap)
 {
 	if (vRecords.size() < 2 || flSpeed >= flCap * 0.94f)
@@ -1744,7 +1790,11 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 	else if (!tMoveStorage.m_bOnGround)
 		tMoveStorage.m_tGround = { MoveModelEnum::None };
 	else if (vVelocity.Length2D() > 1.f && !IsGroundDecelerating(pPlayer, vRecords, vVelocity.Length2D(), flCap))
-		tMoveStorage.m_tGround = { MoveModelEnum::World, Heading(vVelocity), flCap > 0.f ? std::min(vVelocity.Length2D() / flCap, 1.f) : 1.f };
+	{
+		const float flScale = flCap > 0.f ? std::min(vVelocity.Length2D() / flCap, 1.f) : 1.f;
+		const float flConfidence = EvidenceConfidence(GroundEvidenceTicks(pPlayer, vRecords, vVelocity));
+		tMoveStorage.m_tGround = { MoveModelEnum::World, Heading(vVelocity), flScale, 0.f, flConfidence };
+	}
 	else
 		tMoveStorage.m_tGround = { MoveModelEnum::Stop };
 
@@ -2121,10 +2171,10 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 				&& (tMoveStorage.m_tGround.m_iModel == MoveModelEnum::World || tMoveStorage.m_tGround.m_iModel == MoveModelEnum::View))
 			{
 				const float flConf = std::clamp(tMoveStorage.m_tGround.m_flConfidence, 0.f, 1.f);
-				const int iSteadyTicks = 12 + int(11.f * flConf);
+				const int iSteadyTicks = 6 + int(17.f * flConf);
 				if (tMoveStorage.m_iSimTicks >= iSteadyTicks)
 				{
-					tMoveStorage.m_tGround.m_flScale *= 0.980f + 0.016f * flConf;
+					tMoveStorage.m_tGround.m_flScale *= 0.900f + 0.096f * flConf;
 					if (tMoveStorage.m_tGround.m_flScale < 0.02f)
 						tMoveStorage.m_tGround.m_flScale = 0.f;
 				}
