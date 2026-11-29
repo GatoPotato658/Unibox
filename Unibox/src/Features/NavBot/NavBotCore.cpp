@@ -13,28 +13,20 @@
 
 void CNavBotCore::UpdateSlot(CTFPlayer* pLocal, const ClosestEnemy_t& tClosestEnemy)
 {
-	if (!m_tSlotTimer.Run(0.2f))
-		return;
-
-	const int iReloadSlot = F::NavBotReload.m_iLastReloadSlot = F::NavBotReload.GetReloadWeaponSlot(pLocal, tClosestEnemy);
+	const int iReloadSlot = F::NavBotReload.m_iLastReloadSlot;
 
 	if (F::NavBotEngineer.IsEngieMode(pLocal))
 	{
+		if (pLocal->m_bCarryingObject())
+			return;
+
 		bool bSmack = false;
 		switch (F::NavBotEngineer.m_eTaskStage)
 		{
 		case EngineerTaskStageEnum::BuildSentry:
 		case EngineerTaskStageEnum::BuildDispenser:
 			if (F::NavBotEngineer.m_tCurrentBuildingSpot.m_flCost != FLT_MAX && F::NavBotEngineer.m_tCurrentBuildingSpot.m_vPos.DistTo(pLocal->GetAbsOrigin()) <= 500.f)
-			{
-				if (pLocal->m_bCarryingObject())
-				{
-					auto pActiveWeapon = pLocal->m_hActiveWeapon().Get();
-					if (pActiveWeapon && pActiveWeapon->As<CTFWeaponBase>()->GetSlot() != SLOT_PDA1)
-						F::BotUtils.SetSlot(pLocal, SLOT_PRIMARY);
-				}
 				return;
-			}
 			break;
 		case EngineerTaskStageEnum::SmackSentry:
 			bSmack = F::NavBotEngineer.m_flDistToSentry <= 300.f;
@@ -42,8 +34,38 @@ void CNavBotCore::UpdateSlot(CTFPlayer* pLocal, const ClosestEnemy_t& tClosestEn
 		case EngineerTaskStageEnum::SmackDispenser:
 			bSmack = F::NavBotEngineer.m_flDistToDispenser <= 500.f;
 			break;
+		case EngineerTaskStageEnum::SmackTeleporter:
+			bSmack = true;
+			break;
+		case EngineerTaskStageEnum::HealBuildings:
+			if (G::SavedWepIds[SLOT_PRIMARY] == TF_WEAPON_SHOTGUN_BUILDING_RESCUE && F::NavBotEngineer.m_flDistToSentry > 300.f && G::AmmoInSlot[SLOT_PRIMARY].m_iClip > 0)
+				return;
+			bSmack = true;
+			break;
 		case EngineerTaskStageEnum::HelpBuilding:
 			bSmack = F::NavBotEngineer.m_flDistToHelpTarget <= 300.f;
+			break;
+		case EngineerTaskStageEnum::DefendBuildings:
+		{
+			const int iSlot = F::BotUtils.m_iBestSlot == SLOT_PRIMARY || F::BotUtils.m_iBestSlot == SLOT_SECONDARY
+				? F::BotUtils.m_iBestSlot : G::HasWeaponForSlot[SLOT_PRIMARY] ? SLOT_PRIMARY : SLOT_SECONDARY;
+			if (F::BotUtils.m_iCurrentSlot != iSlot)
+				F::BotUtils.SetSlot(pLocal, iSlot, true);
+			return;
+		}
+		case EngineerTaskStageEnum::None:
+			if (F::NavBotEngineer.m_pMySentryGun && !F::NavBotEngineer.m_pMySentryGun->m_bPlacing()
+				&& tClosestEnemy.m_pPlayer && !tClosestEnemy.m_pPlayer->IsDormant() && tClosestEnemy.m_pPlayer->IsAlive()
+				&& tClosestEnemy.m_flDist <= 900.f && F::NavBotEngineer.m_flDistToSentry <= 900.f
+				&& tClosestEnemy.m_vOrigin.DistTo(F::NavBotEngineer.m_pMySentryGun->GetAbsOrigin()) <= 900.f
+				&& F::NavEngine.m_eCurrentPriority <= PriorityListEnum::Engineer)
+			{
+				const int iSlot = F::BotUtils.m_iBestSlot == SLOT_PRIMARY || F::BotUtils.m_iBestSlot == SLOT_SECONDARY
+					? F::BotUtils.m_iBestSlot : G::HasWeaponForSlot[SLOT_PRIMARY] ? SLOT_PRIMARY : SLOT_SECONDARY;
+				if (F::BotUtils.m_iCurrentSlot != iSlot)
+					F::BotUtils.SetSlot(pLocal, iSlot, true);
+				return;
+			}
 			break;
 		default:
 			break;
@@ -52,7 +74,7 @@ void CNavBotCore::UpdateSlot(CTFPlayer* pLocal, const ClosestEnemy_t& tClosestEn
 		if (bSmack)
 		{
 			if (F::BotUtils.m_iCurrentSlot != SLOT_MELEE)
-				F::BotUtils.SetSlot(pLocal, SLOT_MELEE);
+				F::BotUtils.SetSlot(pLocal, SLOT_MELEE, true);
 			return;
 		}
 	}
@@ -248,18 +270,20 @@ void CNavBotCore::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 
 	m_tSelectedConfig = NavBotConfig::Select(pLocal);
 
-	UpdateSlot(pLocal, F::BotUtils.m_tClosestEnemy);
+	F::NavBotReload.m_iLastReloadSlot = F::NavBotReload.GetReloadWeaponSlot(pLocal, F::BotUtils.m_tClosestEnemy);
 	F::Hazards.Update(pLocal);
 	F::CritHack.m_bForce = false;
 
 	if (F::MVMController.IsActive() && F::MVMController.Run(pCmd, pLocal, pWeapon))
 	{
+		UpdateSlot(pLocal, F::BotUtils.m_tClosestEnemy);
 		ResetBusy(pCmd);
 		F::CritHack.m_bForce = F::NavEngine.m_eCurrentPriority == PriorityListEnum::MVMTank || F::NavEngine.m_eCurrentPriority == PriorityListEnum::MVMCombat;
 		return;
 	}
 
 	const auto tJobResult = m_tJobSystem.Run(pCmd, pLocal, pWeapon);
+	UpdateSlot(pLocal, F::BotUtils.m_tClosestEnemy);
 
 	bool bShouldHoldReload = tJobResult.m_bRunReload || tJobResult.m_bRunSafeReload;
 	if (bShouldHoldReload && F::NavBotReload.m_iLastReloadSlot != -1 && F::BotUtils.m_iCurrentSlot != F::NavBotReload.m_iLastReloadSlot)
@@ -334,7 +358,6 @@ void CNavBotCore::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 void CNavBotCore::Reset()
 {
 	m_tJobSystem.Reset();
-	m_tSlotTimer = Timer();
 	m_tDropCarriedObjectTimer = Timer();
 	m_tDoubletapRecharge = Timer();
 	m_bHoldingRunReload = false;

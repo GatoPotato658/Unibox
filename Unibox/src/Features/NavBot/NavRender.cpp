@@ -469,6 +469,12 @@ static std::wstring BuildJobLabel()
 			return L"Engineer (Smack sentry)";
 		case EngineerTaskStageEnum::SmackDispenser:
 			return L"Engineer (Smack dispenser)";
+		case EngineerTaskStageEnum::SmackTeleporter:
+			return L"Engineer (Smack teleporter)";
+		case EngineerTaskStageEnum::DefendBuildings:
+			return L"Engineer (Defend buildings)";
+		case EngineerTaskStageEnum::HealBuildings:
+			return L"Engineer (Heal buildings)";
 		case EngineerTaskStageEnum::HelpBuilding:
 			return L"Engineer (Help build)";
 		default:

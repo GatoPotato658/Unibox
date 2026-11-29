@@ -467,6 +467,10 @@ void CEntities::Store()
 				break;
 			case ETFClassID::CBaseAnimating:
 				fCacheModel(n, pEntity);
+				if (IsHealth(m_aModels[n]))
+					m_aGroups[EntityEnum::PickupHealth].push_back(pEntity);
+				else if (IsAmmo(m_aModels[n]))
+					m_aGroups[EntityEnum::PickupAmmo].push_back(pEntity);
 				break;
 			case ETFClassID::CTFAmmoPack:
 				m_aGroups[EntityEnum::PickupAmmo].push_back(pEntity);

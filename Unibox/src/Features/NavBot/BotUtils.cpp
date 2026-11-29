@@ -1,8 +1,10 @@
 #include "BotUtils.h"
+#include "WeaponSelect.h"
 #include "NavEngine.h"
 #include "Objectives.h"
 #include "../Players/PlayerUtils.h"
 #include "../Misc/Misc.h"
+#include "../Aimbot/Aimbot.h"
 #include "../Aimbot/AutoHeal/AutoHeal.h"
 #include "../Aimbot/AutoRocketJump/AutoRocketJump.h"
 #include "../Aimbot/AimbotGlobal/AimbotGlobal.h"
@@ -10,59 +12,6 @@
 #include "../Ticks/Ticks.h"
 #include "../Simulation/ProjectileSimulation/ProjectileSimulation.h"
 #include "../Simulation/MovementSimulation/MovementSimulation.h"
-
-static bool SlotUsesAmmo(int iSlot) { return G::AmmoInSlot[iSlot].m_bUsesAmmo; }
-
-static bool SlotIsCombatWeapon(int iSlot)
-{
-	if (iSlot < SLOT_PRIMARY || iSlot >= SLOT_MELEE || !G::HasWeaponForSlot[iSlot])
-		return false;
-
-	const int iDefIdx = G::SavedDefIndexes[iSlot];
-	const int iWeaponID = G::SavedWepIds[iSlot];
-	if (iDefIdx == Soldier_m_RocketJumper || iDefIdx == Demoman_s_StickyJumper)
-		return false;
-
-	return !SDK::WeaponDoesNotUseAmmo(iWeaponID, iDefIdx, false) || iWeaponID == TF_WEAPON_FLAREGUN_REVENGE;
-}
-
-static bool SlotHasShot(int iSlot)
-{
-	if (!G::HasWeaponForSlot[iSlot])
-		return false;
-	if (!SlotUsesAmmo(iSlot))
-		return true;
-
-	const auto& tAmmo = G::AmmoInSlot[iSlot];
-	if (tAmmo.m_iMaxClip < 0)
-		return tAmmo.m_iReserve > 0;
-	if (G::SavedDefIndexes[iSlot] == Soldier_m_TheBeggarsBazooka)
-		return tAmmo.m_iClip > 0 || tAmmo.m_iReserve > 0;
-	return tAmmo.m_iClip > 0;
-}
-
-static bool SlotHasAnyAmmo(int iSlot)
-{
-	if (!G::HasWeaponForSlot[iSlot])
-		return false;
-	if (!SlotUsesAmmo(iSlot))
-		return true;
-	return G::AmmoInSlot[iSlot].m_iClip > 0 || G::AmmoInSlot[iSlot].m_iReserve > 0;
-}
-
-static int GetRangedFallbackSlot(CTFPlayer* pLocal)
-{
-	auto HasUsableWeapon = [&](int iSlot)
-		{
-			return SlotIsCombatWeapon(iSlot) && (SlotHasShot(iSlot) || SlotHasAnyAmmo(iSlot));
-		};
-
-	if (HasUsableWeapon(SLOT_PRIMARY))			return SLOT_PRIMARY;
-	if (HasUsableWeapon(SLOT_SECONDARY))		return SLOT_SECONDARY;
-	if (SlotIsCombatWeapon(SLOT_PRIMARY))		return SLOT_PRIMARY;
-	if (SlotIsCombatWeapon(SLOT_SECONDARY))		return SLOT_SECONDARY;
-	return SLOT_MELEE;
-}
 
 static bool IsTargetBehindLocal(CTFPlayer* pLocal, CTFPlayer* pTarget)
 {
@@ -76,174 +25,62 @@ static bool IsTargetBehindLocal(CTFPlayer* pLocal, CTFPlayer* pTarget)
 	return vForward.Dot(vToLocal) < -0.5f;
 }
 
-static int GetSniperTargetHealthTier(const ClosestEnemy_t& tClosestEnemy)
+static WeaponSelect::Context_t BuildWeaponContext(CTFPlayer* pLocal, const ClosestEnemy_t& tClosestEnemy, int iCurrentSlot, bool bHasMedigunTargets)
 {
-	if (!tClosestEnemy.m_pPlayer) return -1;
-	const int iHealth = tClosestEnemy.m_pPlayer->m_iHealth();
-	const int iMaxHealth = tClosestEnemy.m_pPlayer->GetMaxHealth();
-	if (iHealth < iMaxHealth * 0.35f) return 2;
-	return iHealth < iMaxHealth * 0.75f;
-}
+	WeaponSelect::Context_t tCtx;
+	tCtx.m_iClass = pLocal->m_iClass();
+	tCtx.m_iCurrentSlot = iCurrentSlot;
 
-constexpr float kMeleeZLimit = 80.f;
+	for (int iSlot = SLOT_PRIMARY; iSlot <= SLOT_MELEE; iSlot++)
+	{
+		auto& tSlot = tCtx.m_aSlots[iSlot];
+		tSlot.m_bPresent = G::HasWeaponForSlot[iSlot];
+		tSlot.m_iWeaponID = G::SavedWepIds[iSlot];
+		tSlot.m_iDefIndex = G::SavedDefIndexes[iSlot];
+		if (iSlot == SLOT_MELEE)
+			continue;
 
-static int SelectBestSlot(CTFPlayer* pLocal, const ClosestEnemy_t& tClosestEnemy, int iCurrentSlot, bool bHasMedigunTargets)
-{
-	if (!pLocal) return -1;
+		const auto& tAmmo = G::AmmoInSlot[iSlot];
+		tSlot.m_bUsesAmmo = tAmmo.m_bUsesAmmo;
+		tSlot.m_iClip = tAmmo.m_iClip;
+		tSlot.m_iMaxClip = tAmmo.m_iMaxClip;
+		tSlot.m_iReserve = tAmmo.m_iReserve;
+	}
 
-	const bool bHasEnemy = tClosestEnemy.m_pPlayer != nullptr;
-	const float flEnemyDist = tClosestEnemy.m_flDist;
-	const bool bMeleeReachable = bHasEnemy && std::abs(tClosestEnemy.m_flDistZ) <= kMeleeZLimit;
+	tCtx.m_bMeleeOnly = pLocal->InCond(TF_COND_MELEE_ONLY);
+	tCtx.m_bMeleeLocked = pLocal->InCond(TF_COND_CANNOT_SWITCH_FROM_MELEE);
+	tCtx.m_bSpinning = pLocal->InCond(TF_COND_AIMING);
+	tCtx.m_bStealthed = pLocal->InCond(TF_COND_STEALTHED);
 
-	const bool bPrimaryCombat = SlotIsCombatWeapon(SLOT_PRIMARY);
-	const bool bSecondaryCombat = SlotIsCombatWeapon(SLOT_SECONDARY);
-	const bool bPrimaryShot = bPrimaryCombat && SlotHasShot(SLOT_PRIMARY);
-	const bool bPrimaryAny = bPrimaryCombat && SlotHasAnyAmmo(SLOT_PRIMARY);
-	const bool bSecondaryShot = bSecondaryCombat && SlotHasShot(SLOT_SECONDARY);
-	const bool bSecondaryAny = bSecondaryCombat && SlotHasAnyAmmo(SLOT_SECONDARY);
+	auto pEnemy = tClosestEnemy.m_pPlayer;
+	if (pEnemy)
+	{
+		tCtx.m_bHasEnemy = true;
+		tCtx.m_flDist = tClosestEnemy.m_flDist;
+		tCtx.m_flDistZ = tClosestEnemy.m_flDistZ;
+		tCtx.m_iEnemyHealth = pEnemy->m_iHealth();
+		tCtx.m_bPunchTarget = G::SavedDefIndexes[SLOT_MELEE] == Heavy_t_TheHolidayPunch && !pEnemy->IsTaunting() && pEnemy->IsInvulnerable();
 
-	switch (pLocal->m_iClass())
-	{
-	case TF_CLASS_SCOUT:
-	{
-		if (bMeleeReachable && (flEnemyDist <= 175.f
-			|| (!bPrimaryShot && !bSecondaryShot && flEnemyDist <= 300.f)
-			|| (!bPrimaryShot && flEnemyDist <= 220.f && (!bSecondaryCombat || !bSecondaryShot))))
-			return SLOT_MELEE;
-		if (bSecondaryShot && (!bPrimaryShot || flEnemyDist > 750.f))
-			return SLOT_SECONDARY;
-		if (bPrimaryShot || bPrimaryAny)
-			return SLOT_PRIMARY;
-		if (bSecondaryAny)
-			return SLOT_SECONDARY;
-		break;
-	}
-	case TF_CLASS_HEAVY:
-	{
-		const bool bHolidayPunch = G::SavedDefIndexes[SLOT_MELEE] == Heavy_t_TheHolidayPunch;
-		const bool bPunchTarget = bHolidayPunch && bHasEnemy && !tClosestEnemy.m_pPlayer->IsTaunting() && tClosestEnemy.m_pPlayer->IsInvulnerable() && flEnemyDist < 400.f;
-		if (bMeleeReachable && (bPunchTarget
-			|| (!pLocal->InCond(TF_COND_AIMING) && flEnemyDist <= 175.f)
-			|| (!bPrimaryShot && !bSecondaryShot && flEnemyDist <= 300.f)))
-			return SLOT_MELEE;
-		if (bPrimaryShot)
-			return SLOT_PRIMARY;
-		if (bSecondaryShot || bSecondaryAny)
-			return SLOT_SECONDARY;
-		if (bPrimaryAny)
-			return SLOT_PRIMARY;
-		break;
-	}
-	case TF_CLASS_MEDIC:
-	{
-		auto pSecondaryWeapon = pLocal->GetWeaponInSlot(SLOT_SECONDARY);
-		if (!pSecondaryWeapon)
-			return -1;
-
-		if (pSecondaryWeapon->As<CWeaponMedigun>()->m_hHealingTarget() || bHasMedigunTargets)
-			return SLOT_SECONDARY;
-		if (bMeleeReachable && (flEnemyDist <= 250.f || (!bPrimaryShot && flEnemyDist <= 400.f)))
-			return SLOT_MELEE;
-		if (bPrimaryCombat)
-			return SLOT_PRIMARY;
-		break;
-	}
-	case TF_CLASS_SPY:
-	{
-		const bool bIsBehind = IsTargetBehindLocal(pLocal, tClosestEnemy.m_pPlayer);
-		auto pKnife = pLocal->GetWeaponInSlot(SLOT_MELEE);
-		const bool bReadyToBackstab = NavRuntime::IsBackstabReady(pKnife);
-		const bool bKnifeLethal = pKnife && bHasEnemy && tClosestEnemy.m_pPlayer->m_iHealth() <= pKnife->GetDamage(false);
-		if (bMeleeReachable && flEnemyDist <= 250.f && (bReadyToBackstab || bKnifeLethal))
-			return SLOT_MELEE;
-		if (bMeleeReachable && (pLocal->InCond(TF_COND_STEALTHED) || bIsBehind) && flEnemyDist <= 1000.f)
-			return SLOT_MELEE;
-		if (bPrimaryShot || bPrimaryAny)
-			return SLOT_PRIMARY;
-		break;
-	}
-	case TF_CLASS_SNIPER:
-	{
-		const int iTargetLowHp = GetSniperTargetHealthTier(tClosestEnemy);
-		const bool bOutOfAmmo = !bPrimaryShot && !bSecondaryShot;
-		if (bMeleeReachable && (bOutOfAmmo || flEnemyDist <= 200.f))
-			return SLOT_MELEE;
-		if (bSecondaryShot && bHasEnemy && flEnemyDist <= 300.f && (!bPrimaryShot || iTargetLowHp > 1))
-			return SLOT_SECONDARY;
-		if (iCurrentSlot == SLOT_SECONDARY && bSecondaryShot && bHasEnemy && flEnemyDist <= 800.f && iTargetLowHp > 1)
-			return SLOT_SECONDARY;
-		if (bPrimaryShot)
-			return SLOT_PRIMARY;
-		if (bSecondaryShot || bSecondaryAny)
-			return SLOT_SECONDARY;
-		if (bPrimaryAny)
-			return SLOT_PRIMARY;
-		break;
-	}
-	case TF_CLASS_PYRO:
-	{
-		if (bMeleeReachable && !bPrimaryShot && (!bSecondaryShot || flEnemyDist <= 220.f) && flEnemyDist <= 300.f)
-			return SLOT_MELEE;
-		if (bPrimaryShot && (!bHasEnemy || flEnemyDist <= 520.f))
-			return SLOT_PRIMARY;
-		if (bSecondaryShot && (!bPrimaryShot || (bHasEnemy && flEnemyDist > 520.f)))
-			return SLOT_SECONDARY;
-		if (bPrimaryShot || bPrimaryAny)
-			return SLOT_PRIMARY;
-		if (bSecondaryAny)
-			return SLOT_SECONDARY;
-		break;
-	}
-	case TF_CLASS_SOLDIER:
-	{
-		auto pEnemyWeaponEntity = bHasEnemy ? tClosestEnemy.m_pPlayer->m_hActiveWeapon().Get() : nullptr;
+		auto pEnemyWeaponEntity = pEnemy->m_hActiveWeapon().Get();
 		auto pEnemyWeapon = pEnemyWeaponEntity ? pEnemyWeaponEntity->As<CTFWeaponBase>() : nullptr;
-		const bool bEnemyCanAirblast = pEnemyWeapon && pEnemyWeapon->GetWeaponID() == TF_WEAPON_FLAMETHROWER && pEnemyWeapon->m_iItemDefinitionIndex() != Pyro_m_ThePhlogistinator;
-		if (bMeleeReachable && (flEnemyDist <= 185.f
-			|| (!bPrimaryShot && !bSecondaryShot && flEnemyDist <= 300.f)))
-		{
-			if (!(bSecondaryShot && flEnemyDist > 120.f && tClosestEnemy.m_pPlayer->m_iHealth() <= 90))
-				return SLOT_MELEE;
-		}
-		if (bSecondaryShot && (!bPrimaryShot || bEnemyCanAirblast || (bHasEnemy && flEnemyDist <= 320.f && (tClosestEnemy.m_pPlayer->m_iHealth() <= 90 || flEnemyDist <= 220.f))))
-			return SLOT_SECONDARY;
-		if (bPrimaryShot || bPrimaryAny)
-			return SLOT_PRIMARY;
-		if (bSecondaryAny)
-			return SLOT_SECONDARY;
-		break;
-	}
-	case TF_CLASS_DEMOMAN:
-	{
-		if (!bPrimaryCombat && !bSecondaryCombat)
-			return SLOT_MELEE;
-		if (bMeleeReachable && (flEnemyDist <= 185.f || (!bPrimaryShot && !bSecondaryShot && flEnemyDist <= 300.f)))
-			return SLOT_MELEE;
-		if (bSecondaryShot && (!bPrimaryShot || (bHasEnemy && flEnemyDist > 550.f && flEnemyDist <= 1200.f)))
-			return SLOT_SECONDARY;
-		if (bPrimaryShot || bPrimaryAny)
-			return SLOT_PRIMARY;
-		if (bSecondaryAny)
-			return SLOT_SECONDARY;
-		break;
-	}
-	case TF_CLASS_ENGINEER:
-	{
-		if (bMeleeReachable && (flEnemyDist <= 185.f || (!bPrimaryShot && !bSecondaryShot && flEnemyDist <= 300.f)))
-			return SLOT_MELEE;
-		if (bSecondaryShot && (!bPrimaryShot || (bHasEnemy && flEnemyDist > 1000.f && G::SavedWepIds[SLOT_SECONDARY] == TF_WEAPON_PISTOL)))
-			return SLOT_SECONDARY;
-		if (bPrimaryShot || bPrimaryAny)
-			return SLOT_PRIMARY;
-		if (bSecondaryAny)
-			return SLOT_SECONDARY;
-		break;
-	}
-	default:
-		break;
+		tCtx.m_bEnemyAirblasts = pEnemyWeapon && pEnemyWeapon->GetWeaponID() == TF_WEAPON_FLAMETHROWER && pEnemyWeapon->m_iItemDefinitionIndex() != Pyro_m_ThePhlogistinator;
 	}
 
-	return GetRangedFallbackSlot(pLocal);
+	if (tCtx.m_iClass == TF_CLASS_MEDIC)
+	{
+		auto pMedigun = pLocal->GetWeaponInSlot(SLOT_SECONDARY);
+		tCtx.m_bMedigunActive = pMedigun && pMedigun->GetWeaponID() == TF_WEAPON_MEDIGUN
+			&& (pMedigun->As<CWeaponMedigun>()->m_hHealingTarget().Get() || bHasMedigunTargets);
+	}
+	else if (tCtx.m_iClass == TF_CLASS_SPY && pEnemy)
+	{
+		auto pKnife = pLocal->GetWeaponInSlot(SLOT_MELEE);
+		tCtx.m_bBackstabReady = NavRuntime::IsBackstabReady(pKnife);
+		tCtx.m_bKnifeLethal = pKnife && pEnemy->m_iHealth() <= pKnife->GetDamage(false);
+		tCtx.m_bBehindTarget = IsTargetBehindLocal(pLocal, pEnemy);
+	}
+
+	return tCtx;
 }
 
 bool CBotUtils::HasMedigunTargets(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
@@ -465,32 +302,42 @@ void CBotUtils::UpdateBestSlot(CTFPlayer* pLocal)
 
 	const bool bHasMedigunTargets = pLocal->m_iClass() == TF_CLASS_MEDIC &&
 		HasMedigunTargets(pLocal, pLocal->GetWeaponInSlot(SLOT_SECONDARY));
-	m_iBestSlot = SelectBestSlot(pLocal, m_tClosestEnemy, m_iCurrentSlot, bHasMedigunTargets);
-
-	if (m_iBestSlot == SLOT_MELEE && !G::HasWeaponForSlot[SLOT_MELEE])
-		m_iBestSlot = GetRangedFallbackSlot(pLocal);
-
-	if (m_iBestSlot == -1 && m_iCurrentSlot == SLOT_MELEE)
-		m_iBestSlot = GetRangedFallbackSlot(pLocal);
+	m_iBestSlot = WeaponSelect::Select(BuildWeaponContext(pLocal, m_tClosestEnemy, m_iCurrentSlot, bHasMedigunTargets));
 }
 
-void CBotUtils::SetSlot(CTFPlayer* pLocal, int iSlot)
+void CBotUtils::SetSlot(CTFPlayer* pLocal, int iSlot, bool bForce)
 {
 	auto pWeaponEntity = pLocal ? pLocal->m_hActiveWeapon().Get() : nullptr;
 	auto pWeapon = pWeaponEntity ? pWeaponEntity->As<CTFWeaponBase>() : nullptr;
-	if (pWeapon && pWeapon->m_flSmackTime() > 0.f || I::GlobalVars->curtime <= m_tLegitAim.m_flCommitUntil)
+	if (pWeapon && pWeapon->GetSlot() == SLOT_MELEE && pWeapon->m_flSmackTime() > 0.f)
+		return;
+	if (!bForce && I::GlobalVars->curtime <= m_tLegitAim.m_flCommitUntil)
+		return;
+	if (iSlot < SLOT_PRIMARY || iSlot > SLOT_PDA2 || (!bForce && F::AutoHeal.m_iAutoSwitch != 0))
+		return;
+	if (m_bRequestedForce && !bForce)
 		return;
 
-	if (iSlot > -1 && F::AutoHeal.m_iAutoSwitch == 0)
-	{
-		auto sCommand = "slot" + std::to_string(iSlot + 1);
-		if (m_iCurrentSlot != iSlot)
-			I::EngineClient->ClientCmd_Unrestricted(sCommand.c_str());
-	}
+	m_iRequestedSlot = iSlot;
+	m_bRequestedForce = bForce;
+}
+
+void CBotUtils::ApplySlot(CTFPlayer* pLocal, CUserCmd* pCmd)
+{
+	const int iSlot = std::exchange(m_iRequestedSlot, -1);
+	m_bRequestedForce = false;
+	if (iSlot < SLOT_PRIMARY || iSlot == m_iCurrentSlot || !pLocal || !pCmd || pCmd->weaponselect || !pLocal->IsAlive() || pLocal->IsTaunting())
+		return;
+
+	if (auto pWeapon = pLocal->GetWeaponInSlot(iSlot))
+		pCmd->weaponselect = pWeapon->entindex();
 }
 
 void CBotUtils::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
+	m_iRequestedSlot = -1;
+	m_bRequestedForce = false;
+
 	if (!pLocal || !pLocal->IsAlive() || !pWeapon)
 	{
 		Reset();
@@ -526,6 +373,8 @@ void CBotUtils::ResetBotState()
 	m_tClosestEnemy = {};
 	m_iBestSlot = -1;
 	m_iCurrentSlot = -1;
+	m_iRequestedSlot = -1;
+	m_bRequestedForce = false;
 	m_eJumpState = STATE_AWAITING_JUMP;
 	m_vPredictedJumpPos = {};
 	m_vJumpPeakPos = {};
@@ -538,6 +387,7 @@ void CBotUtils::Reset()
 	m_flDebugLookExpire = 0.f;
 	m_tLegitAim = {};
 	m_tLLAP = {};
+	m_mSeenTimes.clear();
 	m_vLastAngles = I::EngineClient ? I::EngineClient->GetViewAngles() : Vec3{};
 }
 
@@ -787,123 +637,29 @@ float CBotUtils::GetLegitSkill()
 	return std::clamp(Vars::Aimbot::General::LegitForBots::SkillLevel.Value / 100.f, 0.f, 1.f);
 }
 
-float CBotUtils::GetLegitTrackInterval()
+void CBotUtils::AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, const Vec3& vGoalVelocity, float flDt, float flResponse, float flMaxRate, float flMaxAcceleration)
 {
-	const float flSkill = GetLegitSkill();
-	const float flRate = std::clamp(Vars::Aimbot::General::LegitForBots::CorrectionRate.Value, 0.2f, 1.f);
-	return Math::Lerp(0.22f, 0.06f, flSkill) / flRate;
-}
-
-void CBotUtils::AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, float flDt, float flMaxRate, float flMinRate, float flPitchScale, float* pAnchorSince, float* pResettleUntil, float* pMousepad, bool bAllowFlick)
-{
-	if (!tMotion.m_bInitialized)
-	{
-		tMotion.m_vAngles = I::EngineClient->GetViewAngles();
-		tMotion.m_vVelocity = {};
-		tMotion.m_vGoalPrev = vGoal;
-		tMotion.m_bInitialized = true;
-	}
 	if (flDt <= 0.f)
 		return;
 
-	const float flNow = I::GlobalVars->curtime;
+	const float flRate = std::min(flResponse, 0.5f / flDt);
+	const Vec3 vError = vGoal.DeltaAngle(tMotion.m_vAngles) - vGoalVelocity * flDt;
+	const Vec3 vAcceleration = vError * (flRate * flRate) + (vGoalVelocity - tMotion.m_vVelocity) * (2.f * flRate);
+	Vec3 vVelocity = tMotion.m_vVelocity + vAcceleration * flDt;
+	const float flVelocity = vVelocity.Length2D();
+	if (flVelocity > flMaxRate)
+		vVelocity *= flMaxRate / flVelocity;
 
-	const float flSpeed = tMotion.m_vVelocity.Length();
+	Vec3 vVelocityChange = vVelocity - tMotion.m_vVelocity;
+	const float flVelocityChange = vVelocityChange.Length2D();
+	const float flMaxVelocityChange = flMaxAcceleration * flDt;
+	if (flVelocityChange > flMaxVelocityChange)
+		vVelocityChange *= flMaxVelocityChange / flVelocityChange;
 
-	if (pAnchorSince)
-	{
-		if (flSpeed < 25.f)
-		{
-			if (*pAnchorSince <= 0.f)
-				*pAnchorSince = flNow;
-		}
-		else
-			*pAnchorSince = 0.f;
-	}
-	const bool bCalm = !pAnchorSince || (*pAnchorSince > 0.f && flNow - *pAnchorSince > 0.4f);
-
-	if (pResettleUntil && pMousepad)
-	{
-		*pMousepad *= expf(-flDt * 0.3f);
-		if (!bCalm && *pMousepad > 90.f && *pResettleUntil <= flNow)
-		{
-			*pResettleUntil = flNow + SDK::RandomFloat(0.22f, 0.38f);
-			*pMousepad = 0.f;
-			tMotion.m_flFlickStart += *pResettleUntil - flNow;
-		}
-		if (*pResettleUntil > flNow)
-		{
-			tMotion.m_vVelocity = tMotion.m_vVelocity.Lerp(Vec3{}, std::clamp(flDt * 14.f, 0.f, 1.f));
-			Math::ClampAngles(tMotion.m_vAngles);
-			return;
-		}
-	}
-
-	const Vec3 vDelta = vGoal.DeltaAngle(tMotion.m_vAngles);
-	const float flDist = vDelta.Length();
-
-	if (bAllowFlick)
-	{
-		if (tMotion.m_flFlickDur <= 0.f && flDist > 18.f)
-		{
-			const float flFitts = std::clamp(0.14f + 0.13f * std::log2(flDist / 30.f + 1.f), 0.13f, 0.46f);
-			const float flSpeedScale = 700.f / std::max(flMaxRate, 200.f);
-			tMotion.m_flFlickDur = flFitts * flSpeedScale * SDK::RandomFloat(0.85f, 1.25f);
-			tMotion.m_flFlickStart = flNow;
-			tMotion.m_vFlickFrom = tMotion.m_vAngles;
-			tMotion.m_vFlickTotal = vDelta;
-		}
-	}
-	if (tMotion.m_flFlickDur > 0.f && flDist < 2.5f)
-		tMotion.m_flFlickDur = 0.f;
-
-	if (tMotion.m_flFlickDur > 0.f)
-	{
-		const float flT = std::clamp((flNow - tMotion.m_flFlickStart) / tMotion.m_flFlickDur, 0.f, 1.f);
-		const Vec3 vDrift = vGoal.DeltaAngle(tMotion.m_vFlickFrom) - tMotion.m_vFlickTotal;
-		tMotion.m_vFlickTotal += vDrift * std::clamp(flDt * 6.f, 0.f, 1.f);
-		const Vec3 vTotal = tMotion.m_vFlickTotal;
-		const float flU = flT * flT * flT * (flT * (flT * 6.f - 15.f) + 10.f);
-		const float flUP = std::clamp(flU * 1.25f - 0.08f, 0.f, 1.f);
-
-		Vec3 vNew;
-		vNew.y = tMotion.m_vFlickFrom.y + vTotal.y * flU;
-		vNew.x = tMotion.m_vFlickFrom.x + vTotal.x * flUP;
-		vNew.z = 0.f;
-		Math::ClampAngles(vNew);
-
-		const Vec3 vMoved = vNew.DeltaAngle(tMotion.m_vAngles);
-		tMotion.m_vVelocity = vMoved / flDt;
-		tMotion.m_vAngles = vNew;
-		tMotion.m_vGoalPrev = vGoal;
-		if (pMousepad)
-			*pMousepad += std::fabs(vMoved.y);
-		if (flT >= 1.f)
-			tMotion.m_flFlickDur = 0.f;
-		return;
-	}
-
-	Vec3 vGoalDelta = tMotion.m_vGoalPrev.IsZero() ? Vec3{} : vGoal.DeltaAngle(tMotion.m_vGoalPrev);
-	vGoalDelta.x *= flPitchScale;
-	tMotion.m_vGoalPrev = vGoal;
-
-	Vec3 vErr = vGoal.DeltaAngle(tMotion.m_vAngles);
-	const float flKCorr = std::clamp(flMinRate * 0.22f, 4.f, 14.f);
-	Vec3 vStep = vGoalDelta * 0.88f + vErr * std::clamp(flKCorr * flDt, 0.f, 1.f);
-	const float flStepCap = std::max(flMaxRate * 0.35f, flMinRate) * flDt;
-	const float flStepLen = vStep.Length();
-	if (flStepLen > flStepCap && flStepLen > 0.f)
-		vStep *= flStepCap / flStepLen;
-
-	Vec3 vNew = tMotion.m_vAngles + vStep;
-	vNew.x = std::clamp(vNew.x, -89.f, 89.f);
-	Math::ClampAngles(vNew);
-
-	const Vec3 vMoved = vNew.DeltaAngle(tMotion.m_vAngles);
-	tMotion.m_vAngles = vNew;
-	tMotion.m_vVelocity = vMoved / flDt;
-	if (pMousepad)
-		*pMousepad += std::fabs(vMoved.y);
+	Vec3 vAngles = tMotion.m_vAngles + (tMotion.m_vVelocity + vVelocityChange) * flDt;
+	Math::ClampAngles(vAngles);
+	tMotion.m_vVelocity = vAngles.DeltaAngle(tMotion.m_vAngles) / flDt;
+	tMotion.m_vAngles = vAngles;
 }
 
 float CBotUtils::GetLegitReactionTime()
@@ -1037,7 +793,7 @@ CBaseEntity* CBotUtils::FindLegitThreat(CTFPlayer* pLocal, const Vec3& vEye)
 	return pBest;
 }
 
-CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore)
+CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pHealingTarget, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore)
 {
 	if (!pLocal || !Vars::Aimbot::General::LegitForBots::ReactToEnemies.Value)
 		return nullptr;
@@ -1049,7 +805,7 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 	};
 
 	std::vector<Candidate_t> vCandidates;
-	const Vec3 vViewAngles = I::EngineClient->GetViewAngles();
+	const Vec3& vViewAngles = m_tLLAP.m_tMotion.m_vAngles;
 	const float flSinceDamage = I::GlobalVars->curtime - pLocal->m_flLastDamageTime();
 	auto AddCandidate = [&](CBaseEntity* pEntity, const Vec3& vPoint, float flBase)
 		{
@@ -1111,14 +867,8 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 		AddCandidate(pBuilding, GetLegitActorPoint(pBuilding), flThreat);
 	}
 
-	if (pWeapon)
-	{
-		if (auto pMedigun = pWeapon->As<CWeaponMedigun>())
-		{
-			if (auto pHealing = pMedigun->m_hHealingTarget().Get())
-				AddCandidate(pHealing, GetLegitActorPoint(pHealing), 4.f);
-		}
-	}
+	if (pHealingTarget)
+		AddCandidate(pHealingTarget, GetLegitActorPoint(pHealingTarget), 4.f);
 
 	std::sort(vCandidates.begin(), vCandidates.end(), [](const Candidate_t& a, const Candidate_t& b)
 		{
@@ -1162,9 +912,9 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 
 	if (iTick - tState.m_iPathScanTick < 6 && !tState.m_vPathGoal.IsZero())
 	{
-		float flGoalDist = 0.f;
-		if (TraceLegitLookPoint(pLocal, vEye, tState.m_vPathGoal, &flGoalDist) && flGoalDist > 60.f
-			&& IsPathTargetForward(vOrigin, tState.m_vPathGoal, vPathDirection, -0.25f))
+		if (tState.m_vPathGoal.DistTo2DSqr(vEye) > 60.f * 60.f
+			&& IsPathTargetForward(vOrigin, tState.m_vPathGoal, vPathDirection, -0.25f)
+			&& TraceLegitLookPoint(pLocal, vEye, tState.m_vPathGoal))
 			return tState.m_vPathGoal;
 		tState.m_vPathGoal = {};
 	}
@@ -1181,7 +931,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 	{
 		Vec3 vPoint = tCrumb.m_vPos;
 		vPoint.z += flEyeLift;
-		if (vPoint.DistToSqr(vEye) < 130.f * 130.f)
+		if (vPoint.DistTo2DSqr(vEye) < 130.f * 130.f || !IsPathTargetForward(vOrigin, vPoint, vPathDirection, -0.25f))
 			continue;
 		if (!bAllowSteep && std::fabs(vPoint.z - vEye.z) > 140.f)
 			continue;
@@ -1201,7 +951,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 	{
 		Vec3 vPoint = vDest;
 		vPoint.z += flEyeLift;
-		if (vPoint.DistToSqr(vEye) >= 110.f * 110.f && TraceLegitLookPoint(pLocal, vEye, vPoint))
+		if (vPoint.DistTo2DSqr(vEye) >= 110.f * 110.f && TraceLegitLookPoint(pLocal, vEye, vPoint))
 			vBest = vPoint;
 	}
 
@@ -1252,287 +1002,114 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 
 void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const Vec3& vToAngle)
 {
-	if (!pLocal || !pCmd)
+	auto& tState = m_tLegitAim;
+	if (!pLocal || !pCmd || tState.m_iLastCommand == pCmd->command_number || iTarget <= 0)
 		return;
 
-	auto& tState = m_tLegitAim;
+	auto pClientTarget = I::ClientEntityList->GetClientEntity(iTarget);
+	auto pTarget = pClientTarget ? pClientTarget->As<CBaseEntity>() : nullptr;
+	if (!pTarget || pTarget->IsDormant())
+		return;
+
 	const float flNow = I::GlobalVars->curtime;
-	const float flDt = std::clamp(flNow - tState.m_tMotion.m_flLastTime, 0.f, std::max(I::GlobalVars->interval_per_tick * 4.f, 0.05f));
-	tState.m_tMotion.m_flLastTime = flNow;
-	tState.m_iLastCommand = pCmd->command_number;
+	const float flDt = I::GlobalVars->interval_per_tick;
+	if (flDt <= 0.f)
+		return;
 
-	if (!tState.m_tMotion.m_bInitialized)
-	{
-		tState.m_tMotion.m_vAngles = I::EngineClient->GetViewAngles();
-		tState.m_tMotion.m_bInitialized = true;
-	}
-	else if (flNow - tState.m_flLastSeen > 0.25f)
-	{
-		tState.m_tMotion.m_vAngles = I::EngineClient->GetViewAngles();
-		tState.m_tMotion.m_vVelocity = {};
-		tState.m_tMotion.m_vGoalPrev = {};
-		tState.m_tMotion.m_flFlickDur = 0.f;
-		tState.m_vAimPoint = {};
-	}
-
-	auto pClientTarget = iTarget > 0 ? I::ClientEntityList->GetClientEntity(iTarget) : nullptr;
-	CBaseEntity* pTarget = pClientTarget ? pClientTarget->As<CBaseEntity>() : nullptr;
-
-	auto pWeaponEntity = pLocal->m_hActiveWeapon().Get();
-	auto pWeapon = pWeaponEntity ? pWeaponEntity->As<CTFWeaponBase>() : nullptr;
-	const bool bZoomed = pLocal->InCond(TF_COND_ZOOMED);
-	const bool bProjectile = pWeapon && SDK::GetWeaponType(pWeapon) == EWeaponType::PROJECTILE;
-
-	const Vec3 vEye = pLocal->GetEyePosition();
-	const Vec3 vShootPos = pLocal->GetShootPos();
-	float flDistance = 400.f;
-	if (pTarget)
-	{
-		const Vec3 vApprox = pTarget->IsPlayer() ? pTarget->As<CTFPlayer>()->GetEyePosition() : pTarget->GetCenter();
-		flDistance = std::max((vApprox - vShootPos).Length(), 40.f);
-	}
-
-	const Vec3 vTruePoint = [&]
-		{
-			Vec3 vDir;
-			Math::AngleVectors(vToAngle, &vDir);
-			return vShootPos + vDir * flDistance;
-		}();
-
+	const bool bSameTarget = iTarget == tState.m_iTarget;
+	const bool bCommitted = bSameTarget && flNow >= tState.m_flLastSeen && flNow < tState.m_flCommitUntil;
 	const float flSeen = m_mSeenTimes[iTarget];
+	if (!bSameTarget || flNow < tState.m_flLastSeen || flNow - tState.m_flLastSeen > 0.25f)
+	{
+		const bool bReacquire = flSeen > 0.f && flNow >= flSeen && flNow - flSeen < 3.5f;
+		const float flCommitUntil = bCommitted ? tState.m_flCommitUntil : 0.f;
+		tState = {};
+		tState.m_iTarget = iTarget;
+		tState.m_flCommitUntil = flCommitUntil;
+		tState.m_flReactUntil = bCommitted ? flNow : flNow + GetLegitReactionTime() * (bReacquire ? 0.55f : 1.f);
+	}
 	m_mSeenTimes[iTarget] = flNow;
 	if (m_mSeenTimes.size() > 96)
 		m_mSeenTimes.clear();
 
-	const bool bCommitted = flNow < tState.m_flCommitUntil;
-	const bool bNewEngagement = tState.m_iTarget != iTarget;
+	tState.m_flLastSeen = flNow;
+	tState.m_iLastCommand = pCmd->command_number;
+	tState.m_bSecondary = F::Aimbot.m_bRunningSecondary;
+	if (flNow < tState.m_flReactUntil)
+		return;
 
-	if (bNewEngagement && !bCommitted)
+	using namespace Vars::Aimbot::General::LegitForBots;
+	const float flSkill = GetLegitSkill();
+	const bool bZoomed = pLocal->InCond(TF_COND_ZOOMED);
+	const float flTrackRate = std::max(TrackingSpeed.Value, 10.f);
+	const float flCorrection = std::clamp(CorrectionRate.Value, 0.2f, 1.f);
+	const float flResponse = Math::Lerp(13.f, 25.f, flSkill) * std::sqrt(flTrackRate / 55.f) * Math::Lerp(0.65f, 1.25f, flCorrection);
+	const float flMaxRate = std::max(FlickSpeed.Value, 200.f) * (bZoomed ? 0.55f : 1.f) * (bCommitted ? 1.25f : 1.f);
+	const float flMaxAcceleration = flMaxRate * flResponse * 0.4f;
+	const Vec3 vFrom = pCmd->viewangles;
+	const Vec3 vError = vToAngle.DeltaAngle(vFrom);
+	const float flError = vError.Length2D();
+
+	if (!tState.m_bReacted)
 	{
-		const bool bReacquire = flSeen > 0.f && flNow - flSeen < 3.5f;
-		tState.m_flReactUntil = flNow + GetLegitReactionTime() * (bReacquire ? 0.55f : 1.f);
-		tState.m_vAimPoint = {};
-		tState.m_vAimVel = {};
-		tState.m_flPrevYaw = 0.f;
-		tState.m_flSteadySince = 0.f;
-		tState.m_flFireAt = 0.f;
-		tState.m_flPrevErr = FLT_MAX;
-		tState.m_flMousepad = 0.f;
-		tState.m_flResettleUntil = 0.f;
-	}
-	tState.m_iTarget = iTarget;
-	if (pTarget && !pTarget->IsDormant())
-		tState.m_flLastSeen = flNow;
-
-	if (tState.m_vAimPoint.IsZero())
-	{
-		Vec3 vForward;
-		Math::AngleVectors(tState.m_tMotion.m_vAngles, &vForward);
-		tState.m_vAimPoint = vEye + vForward * flDistance;
-		tState.m_vAimVel = pTarget ? pTarget->GetAbsVelocity() * 0.3f : Vec3{};
-	}
-
-	const Vec3 vSubjVel = pTarget ? pTarget->GetAbsVelocity() : Vec3{};
-	const Vec3 vSubjAccel = flDt > 0.f ? (vSubjVel - tState.m_vPrevSubjVel) / flDt : Vec3{};
-	tState.m_vPrevSubjVel = vSubjVel;
-	const float flInterval = GetLegitTrackInterval() * SDK::RandomFloat(0.85f, 1.15f);
-	if (flNow >= tState.m_flNextSample)
-	{
-		Vec3 vErr = vTruePoint + tState.m_vBias - tState.m_vAimPoint;
-		const float flErrLen = vErr.Normalize();
-
-		if (bNewEngagement && !bCommitted && flErrLen > 0.f)
-		{
-			const float flOvershoot = std::clamp(Vars::Aimbot::General::LegitForBots::Overshoot.Value / 100.f, 0.f, 1.f)
-				* Math::Lerp(1.35f, 0.55f, GetLegitSkill());
-			tState.m_vAimPoint += vErr * std::clamp(flErrLen * flOvershoot, 0.f, flDistance * 0.06f);
-			vErr = vTruePoint + tState.m_vBias - tState.m_vAimPoint;
-		}
-
-		const float flLeadTime = Math::Lerp(0.008f, 0.03f, GetLegitSkill());
-		Vec3 vLead = vSubjVel * flLeadTime + vSubjAccel * (0.35f * flLeadTime * flLeadTime);
-		const float flLeadLen = std::min(vLead.Length(), flDistance * 0.02f);
-		if (vLead.Normalize() > 0.f)
-			vLead *= flLeadLen;
-		const Vec3 vCatch = (vTruePoint + tState.m_vBias + vLead) - tState.m_vAimPoint;
-		Vec3 vNewVel = vCatch / std::max(flInterval, flDt) + vSubjVel;
-		const float flCatchCap = flDistance * Math::Lerp(2.0f, 4.5f, GetLegitSkill());
-		const float flNewLen = vNewVel.Normalize();
-		if (flNewLen > 0.f)
-			tState.m_vAimVel = vNewVel * std::min(flNewLen, flCatchCap);
-		else
-			tState.m_vAimVel = {};
-		tState.m_flNextSample = flNow + flInterval;
+		tState.m_bReacted = true;
+		tState.m_vLastGoal = vToAngle;
+		const float flOvershoot = std::clamp(Overshoot.Value / 100.f, 0.f, 1.f) * Math::Lerp(1.35f, 0.55f, flSkill);
+		if (flError > 8.f)
+			tState.m_vOvershoot = vError * (std::min(flError * 0.08f, 8.f) * flOvershoot / flError);
 	}
 
-	{
-		const float flSign = (vSubjVel.x * (vTruePoint - vEye).y - vSubjVel.y * (vTruePoint - vEye).x);
-		if (std::fabs(flSign) > 1.f && tState.m_flPrevYaw != 0.f && std::signbit(flSign) != std::signbit(tState.m_flPrevYaw)
-			&& vSubjVel.Length2D() > 60.f)
-			tState.m_flNextSample = std::max(tState.m_flNextSample, flNow + Math::Lerp(0.15f, 0.05f, GetLegitSkill()));
-		if (flSign != 0.f)
-			tState.m_flPrevYaw = flSign;
-	}
+	Vec3 vGoalVelocity = vToAngle.DeltaAngle(tState.m_vLastGoal) / flDt;
+	const float flGoalRate = vGoalVelocity.Length2D();
+	const float flTrackingLimit = std::min(flTrackRate * 2.5f, flMaxRate);
+	if (flGoalRate > flTrackingLimit)
+		vGoalVelocity *= flTrackingLimit / flGoalRate;
+	tState.m_vLastGoal = vToAngle;
+	const float flBlend = 1.f - expf(-flResponse * flDt);
+	tState.m_vGoalVelocity = tState.m_vGoalVelocity.Lerp(vGoalVelocity, flBlend);
 
 	if (flNow >= tState.m_flNextBias)
 	{
 		const float flMovePenalty = 1.f + std::min(pLocal->m_vecVelocity().Length2D() / 400.f, 1.f) * 0.35f;
-		const float flAmp = std::max(Vars::Aimbot::General::LegitForBots::AimError.Value, 0.f) * flDistance * 0.0175f * flMovePenalty;
-		tState.m_vBias = {
-			SDK::RandomFloat(-flAmp, flAmp),
-			SDK::RandomFloat(-flAmp, flAmp),
-			SDK::RandomFloat(-flAmp * 0.5f, flAmp * 0.35f)
-		};
-		tState.m_flNextBias = flNow + SDK::RandomFloat(0.9f, 1.8f);
+		const float flBias = std::max(AimError.Value, 0.f) * flMovePenalty;
+		tState.m_vBiasGoal = Vec3(SDK::StdRandomFloat(-flBias * 0.65f, flBias * 0.65f), SDK::StdRandomFloat(-flBias, flBias), 0.f);
+		tState.m_flNextBias = flNow + SDK::StdRandomFloat(0.9f, 1.8f);
 	}
-	tState.m_vBias *= expf(-flDt * Math::Lerp(0.35f, 0.9f, GetLegitSkill()));
+	tState.m_vBias = tState.m_vBias.Lerp(tState.m_vBiasGoal, flBlend);
+	tState.m_vOvershoot *= expf(-flResponse * flDt * 0.3f);
+	const float flBiasScale = std::clamp(flError / 14.f, 0.1f, 1.f) * (bZoomed ? 0.45f : 1.f);
+	Vec3 vDesired = vToAngle + tState.m_vOvershoot + tState.m_vBias * flBiasScale;
+	Math::ClampAngles(vDesired);
 
-	tState.m_vAimPoint += tState.m_vAimVel * flDt;
-	if (pTarget && !pTarget->IsDormant())
-	{
-		const Vec3 vPull = vTruePoint + tState.m_vBias - tState.m_vAimPoint;
-		tState.m_vAimPoint += vPull * std::clamp(flDt * Math::Lerp(2.f, 6.f, GetLegitSkill()), 0.f, 0.5f);
-	}
-	else
-		tState.m_vAimVel *= expf(-flDt * 2.5f);
+	auto& tMotion = tState.m_tMotion;
+	tMotion.m_vAngles = vFrom;
+	AdvanceLegitView(tMotion, vDesired, tState.m_vGoalVelocity, flDt, flResponse, flMaxRate, flMaxAcceleration);
+	Vec3 vWish = tMotion.m_vAngles;
 
-	const float flFlick = std::max(Vars::Aimbot::General::LegitForBots::FlickSpeed.Value, 200.f);
-	const float flTrack = std::max(Vars::Aimbot::General::LegitForBots::TrackingSpeed.Value, 10.f);
-	float flMaxRate = flFlick;
-	float flMinRate = flTrack * Math::Lerp(0.5f, 0.9f, GetLegitSkill());
-	float flPitchScale = 0.62f;
-	if (bZoomed)
-	{
-		flMaxRate *= 0.55f;
-		flMinRate *= 0.65f;
-		flPitchScale *= 0.7f;
-	}
-	if (bCommitted)
-	{
-		flMaxRate *= 1.4f;
-		flMinRate *= 1.5f;
-	}
-
-	const bool bReacting = flNow < tState.m_flReactUntil;
-	if (bReacting)
-	{
-		flMaxRate *= 0.16f;
-		flMinRate *= 0.2f;
-	}
-	else if (tState.m_flReactUntil > 0.f)
-	{
-		const float flEaseIn = std::clamp((flNow - tState.m_flReactUntil) / 0.12f, 0.55f, 1.f);
-		flMaxRate *= flEaseIn;
-	}
-
-	const float flTremorAmp = flDistance * 0.0038f * Math::Lerp(1.4f, 0.45f, GetLegitSkill());
-	tState.m_flPhase = std::fmod(tState.m_flPhase + flDt, 6.2831853f);
-	const float flPhase = tState.m_flPhase * 8.f;
-	const Vec3 vTremor = {
-		sinf(flPhase * 2.24f + 1.7f) * 0.6f + sinf(flPhase * 3.93f + 0.9f) * 0.4f,
-		sinf(flPhase * 1.91f + 3.9f) * 0.6f + sinf(flPhase * 3.46f + 2.1f) * 0.4f,
-		sinf(flPhase * 2.65f + 5.3f) * 0.5f
-	};
-	const Vec3 vDesired = Math::CalcAngle(vEye, tState.m_vAimPoint + vTremor * flTremorAmp);
-	AdvanceLegitView(tState.m_tMotion, vDesired, flDt, flMaxRate, flMinRate, flPitchScale,
-		&tState.m_flAnchorSince, &tState.m_flResettleUntil, &tState.m_flMousepad, !bReacting);
-
-	Vec3 vWish = tState.m_tMotion.m_vAngles;
-	{
-		const Vec3 vWrote = pCmd->viewangles;
-		const float flMaxStep = flMaxRate * flDt * 1.35f + 0.5f;
-		const Vec3 vStep = vWish.DeltaAngle(vWrote);
-		const float flStepLen = vStep.Length();
-		if (flStepLen > flMaxStep && flStepLen > 0.f)
-			vWish = vWrote + vStep * (flMaxStep / flStepLen);
-		tState.m_tMotion.m_vAngles = vWish;
-	}
-	if (bProjectile && !bReacting)
-	{
-		const float flReadyIn = std::max(pWeapon->m_flNextPrimaryAttack() - flNow, 0.f);
-		const auto pWeaponInfo = pWeapon->m_pWeaponInfo();
-		const float flFireDelay = pWeaponInfo ? pWeaponInfo->GetWeaponData(pWeapon->m_iWeaponMode()).m_flTimeFireDelay : 0.2f;
-		const float flSnapWindow = std::clamp(flFireDelay * 0.4f, 0.05f, 0.12f);
-		const bool bAngleValid = vToAngle.Length2D() > 0.01f;
-		if (flReadyIn > 0.f && flReadyIn <= flSnapWindow && bAngleValid)
-		{
-			if (tState.m_flSnapStart <= 0.f)
-			{
-				tState.m_flSnapStart = flNow;
-				tState.m_vSnapFrom = vWish;
-			}
-		}
-
-		if (tState.m_flSnapStart > 0.f && bAngleValid)
-		{
-			const float flT = std::clamp(1.f - flReadyIn / flSnapWindow, 0.f, 1.f);
-			const Vec3 vSnapDelta = vToAngle.DeltaAngle(tState.m_vSnapFrom);
-			if (vSnapDelta.Length() < 75.f)
-			{
-				vWish = tState.m_vSnapFrom + vSnapDelta * std::clamp(flDt / std::max(flReadyIn, 0.001f) * (0.55f + flT * 0.45f), 0.f, 1.f);
-				tState.m_tMotion.m_vAngles = vWish;
-				tState.m_tMotion.m_vVelocity = vWish.DeltaAngle(tState.m_vSnapFrom) / std::max(flDt, 0.001f);
-			}
-			if (flReadyIn > flSnapWindow || flNow - tState.m_flSnapStart > 0.15f)
-				tState.m_flSnapStart = 0.f;
-		}
-		else if (tState.m_flSnapStart > 0.f)
-			tState.m_flSnapStart = 0.f;
-	}
-	vWish.x = std::clamp(vWish.x, -89.f, 89.f);
-	Math::ClampAngles(vWish);
-
-	const float flGoalErrDeg = Math::CalcFov(tState.m_tMotion.m_vAngles, Math::CalcAngle(vEye, tState.m_vAimPoint));
-	const float flErrDeg = Math::CalcFov(vWish, vToAngle);
-	const float flAngularSize = std::atan2(24.f, std::max(flDistance, 40.f)) * 57.2958f;
-	const float flTolerance = std::max(
-		Vars::Aimbot::General::LegitForBots::FireTolerance.Value * Math::Lerp(1.5f, 0.7f, GetLegitSkill()),
-		flAngularSize * 0.45f);
-
-	bool bAligned = flErrDeg <= flTolerance && (bProjectile || flGoalErrDeg <= flTolerance * 1.6f);
-	const bool bCrossing = !bAligned && flErrDeg <= flTolerance * 2.2f && (bProjectile || flGoalErrDeg <= flTolerance * 1.6f)
-		&& tState.m_flPrevErr != FLT_MAX && tState.m_flPrevErr - flErrDeg > 0.03f;
-	tState.m_flPrevErr = flErrDeg;
-
-	const float flViewSpeed = tState.m_tMotion.m_vVelocity.Length();
-	if (flViewSpeed < 14.f)
-	{
-		if (tState.m_flSteadySince <= 0.f)
-			tState.m_flSteadySince = flNow;
-	}
-	else
-		tState.m_flSteadySince = 0.f;
-
-	bool bClear = IsLegitShotClear(pLocal, pTarget, vWish);
-	bool bRecentTarget = flNow - tState.m_flLastSeen < 0.25f;
-	bool bGate = (bAligned || bCrossing) && bClear && bRecentTarget && !bReacting;
-
-	if (bGate && bZoomed && pWeapon)
-	{
-		bool bSteadyGate = flViewSpeed < 18.f && tState.m_flSteadySince > 0.f && flNow - tState.m_flSteadySince > 0.08f;
-		bGate = flErrDeg <= std::max(flTolerance * 0.5f, flAngularSize * 0.4f) && bSteadyGate;
-	}
-
-	if (bGate)
+	const Vec3 vTarget = pTarget->IsPlayer() ? pTarget->As<CTFPlayer>()->GetEyePosition() : pTarget->GetCenter();
+	const float flDistance = std::max(vTarget.DistTo(pLocal->GetShootPos()), 40.f);
+	const float flAngularSize = Math::Rad2Deg(std::atan2(24.f, flDistance));
+	const float flTolerance = std::max(FireTolerance.Value * Math::Lerp(1.5f, 0.7f, flSkill), flAngularSize * 0.45f);
+	const float flFireTolerance = bZoomed ? std::max(flTolerance * 0.5f, flAngularSize * 0.4f) : flTolerance;
+	const bool bAligned = Math::CalcFov(vWish, vToAngle) <= flFireTolerance && IsLegitShotClear(pLocal, pTarget, vWish);
+	if (bAligned)
 	{
 		if (tState.m_flFireAt <= 0.f)
-		{
-			const float flDelay = std::max(Vars::Aimbot::General::LegitForBots::TriggerDelay.Value, 0.f);
-			tState.m_flFireAt = flNow + flDelay * SDK::RandomFloat(0.7f, 1.4f);
-		}
+			tState.m_flFireAt = flNow + std::max(TriggerDelay.Value, 0.f) * SDK::StdRandomFloat(0.7f, 1.4f);
 	}
 	else
 		tState.m_flFireAt = 0.f;
 
-	tState.m_bReady = bGate && flNow >= tState.m_flFireAt;
-
+	tState.m_bReady = bAligned && flNow >= tState.m_flFireAt;
+	if (vWish.DeltaAngle(vFrom).Length2DSqr() > 0.0001f)
+		G::AimbotSteering = true;
 	pCmd->viewangles = vWish;
 	I::EngineClient->SetViewAngles(vWish);
 }
 
 bool CBotUtils::IsLegitAimReady(int iTarget) const
 {
-	if (m_tLegitAim.m_iTarget != iTarget || !m_tLegitAim.m_bReady)
+	if (m_tLegitAim.m_iTarget != iTarget || !m_tLegitAim.m_bReady || m_tLegitAim.m_bSecondary != F::Aimbot.m_bRunningSecondary)
 		return false;
 	const int iCommand = G::CurrentUserCmd ? G::CurrentUserCmd->command_number : -1;
 	return m_tLegitAim.m_iLastCommand == iCommand;
@@ -1540,18 +1117,17 @@ bool CBotUtils::IsLegitAimReady(int iTarget) const
 
 bool CBotUtils::IsLegitAimActive() const
 {
-	return m_tLegitAim.m_iTarget > 0
-		&& I::GlobalVars->curtime - m_tLegitAim.m_flLastSeen < 0.35f
-		&& m_tLegitAim.m_tMotion.m_bInitialized;
+	const float flSinceSeen = I::GlobalVars->curtime - m_tLegitAim.m_flLastSeen;
+	return Vars::Aimbot::General::AimType.Value == Vars::Aimbot::General::AimTypeEnum::LegitForBots
+		&& m_tLegitAim.m_bReacted && flSinceSeen >= 0.f && flSinceSeen <= 0.25f;
 }
 
 void CBotUtils::LockLegitAim(int iTarget, int iTicks)
 {
-	m_tLegitAim.m_iTarget = iTarget;
+	if (m_tLegitAim.m_iTarget != iTarget || m_tLegitAim.m_bSecondary != F::Aimbot.m_bRunningSecondary)
+		return;
 	m_tLegitAim.m_flCommitUntil = I::GlobalVars->curtime + std::max(iTicks, 1) * I::GlobalVars->interval_per_tick;
 	m_tLegitAim.m_flReactUntil = 0.f;
-	m_tLegitAim.m_tMotion.m_flLastTime = I::GlobalVars->curtime;
-	m_tLegitAim.m_bReady = true;
 }
 
 void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, bool bSilent, bool bFocus)
@@ -1559,44 +1135,56 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	if (!pLocal || !pCmd)
 		return;
 	auto& tState = m_tLLAP;
-	const float flNow = I::GlobalVars->curtime;
-	if (SmoothAimHasPriority())
-	{
-		const Vec3 vCurrent = I::EngineClient->GetViewAngles();
-		tState.m_iLastCommand = pCmd->command_number;
-		tState.m_tMotion.m_vAngles = vCurrent;
-		tState.m_tMotion.m_vVelocity = {};
-		tState.m_tMotion.m_vGoalPrev = {};
-		tState.m_tMotion.m_flLastTime = flNow;
-		tState.m_tMotion.m_bInitialized = true;
-		m_vLastAngles = vCurrent;
-		return;
-	}
-
 	if (tState.m_iLastCommand == pCmd->command_number)
 		return;
-	const float flDt = std::clamp(flNow - tState.m_tMotion.m_flLastTime, 0.f, std::max(I::GlobalVars->interval_per_tick * 4.f, 0.05f));
-	if (flNow - tState.m_tMotion.m_flLastTime > 0.25f && tState.m_tMotion.m_bInitialized)
+
+	auto& tMotion = tState.m_tMotion;
+	const float flNow = I::GlobalVars->curtime;
+	const float flTick = I::GlobalVars->interval_per_tick;
+	const float flElapsed = flNow - tMotion.m_flLastTime;
+	const bool bAimPriority = SmoothAimHasPriority();
+	const bool bRestart = !tMotion.m_bInitialized || tState.m_bSilent != bSilent
+		|| tState.m_iLastCommand != pCmd->command_number - 1 || flElapsed < 0.f || flElapsed > 0.25f;
+	if (bRestart || bAimPriority)
 	{
-		tState.m_tMotion.m_vAngles = I::EngineClient->GetViewAngles();
-		tState.m_tMotion.m_vVelocity = {};
-		tState.m_tMotion.m_vGoalPrev = {};
+		tMotion.m_vAngles = bSilent ? pCmd->viewangles : I::EngineClient->GetViewAngles();
+		Math::ClampAngles(tMotion.m_vAngles);
+		tMotion.m_vVelocity = {};
+		tState.m_vIdleDirection = {};
+		tState.m_vGlanceGoal = {};
+		tState.m_bGlancing = false;
+		tState.m_flNextGlance = 0.f;
 	}
-	tState.m_tMotion.m_flLastTime = flNow;
+	tMotion.m_bInitialized = !bAimPriority;
+	tMotion.m_flLastTime = flNow;
 	tState.m_iLastCommand = pCmd->command_number;
+	tState.m_bSilent = bSilent;
+	if (bAimPriority)
+	{
+		m_vLastAngles = tMotion.m_vAngles;
+		return;
+	}
+	const float flDt = bRestart ? flTick : std::clamp(flElapsed, 0.f, std::max(flTick * 4.f, 0.05f));
 
 	const Vec3 vVelocity = pLocal->m_vecVelocity();
 	const Vec3 vOrigin = pLocal->GetAbsOrigin();
 	const Vec3 vEye = pLocal->GetEyePosition();
 	const Vec3 vPathDelta = vDest.IsZero() ? Vec3{} : vDest - vOrigin;
 	const bool bHasPathTarget = !vDest.IsZero() && vPathDelta.Length2D() > 24.f;
-	Vec3 vViewForward;
-	Math::AngleVectors(I::EngineClient->GetViewAngles(), &vViewForward);
-	const Vec3 vPathDirection = GetFlatDirection(vPathDelta, bHasPathTarget ? Vec3{} : vVelocity.Length2D() > 24.f ? vVelocity : vViewForward);
+	const bool bMoving = vVelocity.Length2D() > 24.f;
+	if (bHasPathTarget || bMoving)
+		tState.m_vIdleDirection = {};
+	else if (tState.m_vIdleDirection.IsZero())
+	{
+		Vec3 vViewForward;
+		Math::AngleVectors(tMotion.m_vAngles, &vViewForward);
+		tState.m_vIdleDirection = GetFlatDirection({}, vViewForward);
+	}
+	const Vec3 vPathDirection = GetFlatDirection(vPathDelta, bMoving ? vVelocity : tState.m_vIdleDirection);
 	const bool bAllowSteep = !pLocal->OnSolid() || (!vDest.IsZero() && std::fabs(vDest.z - vOrigin.z) > 48.f) || std::fabs(vVelocity.z) > 120.f;
 	auto pWeaponEntity = pLocal->m_hActiveWeapon().Get();
 	auto pWeapon = pWeaponEntity ? pWeaponEntity->As<CTFWeaponBase>() : nullptr;
-	auto pMedigun = pWeapon ? pWeapon->As<CWeaponMedigun>() : nullptr;
+	auto pMedigun = pWeapon && pWeapon->GetWeaponID() == TF_WEAPON_MEDIGUN ? pWeapon->As<CWeaponMedigun>() : nullptr;
 	CBaseEntity* pHealingTarget = pMedigun ? pMedigun->m_hHealingTarget().Get() : nullptr;
 	if (tState.m_flNextGlance <= 0.f)
 		tState.m_flNextGlance = flNow + SDK::RandomFloat(2.8f, 5.6f);
@@ -1645,7 +1233,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	if (flNow >= tState.m_flNextTargetScan)
 	{
 		float flCandidateScore = 0.f;
-		CBaseEntity* pCandidate = FindLegitAttention(pLocal, pWeapon, vEye, vOrigin, vPathDirection, bHasPathTarget, bAllowSteep, &flCandidateScore);
+		CBaseEntity* pCandidate = FindLegitAttention(pLocal, pWeapon, pHealingTarget, vEye, vOrigin, vPathDirection, bHasPathTarget, bAllowSteep, &flCandidateScore);
 		const bool bImportant = flCandidateScore > tState.m_flTargetScore + 1.5f;
 		if (pCandidate && pCandidate->entindex() == tState.m_iTarget)
 			tState.m_flTargetScore = flCandidateScore;
@@ -1717,10 +1305,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	Vec3 vLook = GetLegitLookPoint(pLocal, vEye, vOrigin, vDest, vPathDirection, bAllowSteep);
 
 	if (bThreatFocus)
-	{
 		vLook = tState.m_vThreatPoint;
-		tState.m_bGlancing = true;
-	}
 	else if (bFocus && !vDest.IsZero())
 		vLook = vDest;
 	else if (bActorFocus)
@@ -1767,9 +1352,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 		tState.m_bGlancing = false;
 		tState.m_vGlanceGoal = {};
 	}
-	tState.m_vGlanceCurrent = tState.m_vGlanceCurrent.LerpAngle(tState.m_vGlanceGoal, std::clamp(I::GlobalVars->interval_per_tick * (tState.m_bGlancing ? 12.f : 7.f), 0.f, 0.45f));
-
-	tState.m_flPhase += I::GlobalVars->interval_per_tick * std::clamp(0.7f + vVelocity.Length2D() / 360.f, 0.7f, 1.7f);
+	tState.m_flPhase += flDt * std::clamp(0.7f + vVelocity.Length2D() / 360.f, 0.7f, 1.7f);
 	if (tState.m_flPhase > 8192.f)
 		tState.m_flPhase = std::fmod(tState.m_flPhase, 8192.f);
 	const float flMicroScale = bActorFocus ? 0.12f : 0.35f;
@@ -1780,18 +1363,16 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	};
 
 	Vec3 vDesired = Math::CalcAngle(vEye, vLook);
-	vDesired += tState.m_vGlanceCurrent + vMicro;
+	vDesired += tState.m_vGlanceGoal + vMicro;
 	Math::ClampAngles(vDesired);
 	vDesired.x = std::clamp(vDesired.x, (bThreatFocus || bActorFocus) ? -70.f : -35.f, (bThreatFocus || bActorFocus) ? 70.f : 30.f);
 
 	const float flBaseSpeed = static_cast<float>(Vars::Misc::Movement::BotUtils::LookAtPathSpeed.Value);
 	const float flSpeedScale = bThreatFocus ? 1.7f : bActorFocus ? 1.3f : bFocus ? 1.45f : 1.f;
 	const float flMaxRate = std::max(flBaseSpeed * flSpeedScale * 14.f, 140.f);
-	const float flMinRate = std::max(flBaseSpeed * flSpeedScale * 1.5f, 30.f);
-	AdvanceLegitView(tState.m_tMotion, vDesired, flDt, flMaxRate, flMinRate, 0.7f,
-		&tState.m_flAnchorSince, &tState.m_flResettleUntil, &tState.m_flMousepad, true);
-	Vec3 vWish = tState.m_tMotion.m_vAngles;
-	Math::ClampAngles(vWish);
+	const float flResponse = std::clamp(12.f + flMaxRate / 70.f, 14.f, 22.f);
+	AdvanceLegitView(tMotion, vDesired, {}, flDt, flResponse, flMaxRate, flMaxRate * 8.f);
+	Vec3 vWish = tMotion.m_vAngles;
 
 	m_vDebugLook = vLook;
 	m_flDebugLookExpire = flNow + 0.1f;

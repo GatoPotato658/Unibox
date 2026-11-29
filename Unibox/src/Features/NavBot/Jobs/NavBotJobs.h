@@ -33,6 +33,8 @@ struct SupplyData_t
 	Vector m_vOrigin = {};
 
 	int m_iDispenserIdx = -1;
+	int m_iDispenserLevel = 1;
+	int m_iDispenserMetal = 0;
 	int m_iCacheIndex = -1;
 	bool m_bHealthCache = false;
 };
@@ -45,7 +47,8 @@ struct CoverCache_t
 
 Enum(EngineerTaskStage, None,
 	BuildSentry, BuildDispenser,
-	SmackSentry, SmackDispenser,
+	SmackSentry, SmackDispenser, SmackTeleporter,
+	DefendBuildings, HealBuildings,
 	HelpBuilding
 )
 
@@ -90,10 +93,7 @@ namespace NavJobUtils
 		return pLocal->m_iClass() == TF_CLASS_SCOUT || pLocal->m_iClass() == TF_CLASS_PYRO;
 	}
 
-	inline bool IsBeingHealed(CTFPlayer* pLocal)
-	{
-		return pLocal->InCond(TF_COND_HEALTH_BUFF);
-	}
+	bool IsBeingHealed(CTFPlayer* pLocal);
 
 	inline float GetHealthFraction(CTFPlayer* pPlayer)
 	{
@@ -121,9 +121,9 @@ namespace NavJobUtils
 namespace NavJobTuning
 {
 	inline constexpr float HEALTH_START = 0.64f;
-	inline constexpr float HEALTH_START_LOW_PRIO = 0.80f;
-	inline constexpr float HEALTH_RESUME = 0.90f;
-	inline constexpr float HEALTH_RESUME_LOW_PRIO = 0.92f;
+	inline constexpr float HEALTH_START_LOW_PRIO = 0.85f;
+	inline constexpr float HEALTH_RESUME = 1.f;
+	inline constexpr float HEALTH_RESUME_LOW_PRIO = 1.f;
 }
 
 namespace NavAreaUtils
@@ -227,6 +227,13 @@ private:
 	float m_flHelpSupplyRetryTime = 0.f;
 	std::vector<FailedHelp_t> m_vFailedHelpTargets;
 
+	int m_iLastSentryHealth = 0;
+	int m_iLastDispenserHealth = 0;
+	int m_iLastTeleEntranceHealth = 0;
+	int m_iLastTeleExitHealth = 0;
+	float m_flLastBuildingDamageTime = -FLT_MAX;
+	int m_iDamagedBuildingIdx = -1;
+
 	Timer m_tWaitUntilPath{};
 	Timer m_tBuildRotation{};
 	Timer m_tBuildAttempt{};
@@ -240,6 +247,8 @@ private:
 	bool NavToBuildingSpot();
 	bool BuildBuilding(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy, bool bDispenser);
 	bool SmackBuilding(CUserCmd* pCmd, CTFPlayer* pLocal, CBaseObject* pBuilding, bool bHelp = false);
+	bool RescueBuilding(CUserCmd* pCmd, CTFPlayer* pLocal, CBaseObject* pBuilding);
+	CBaseObject* SelectDefenseWork(CTFPlayer* pLocal, CTFPlayer** ppThreat, bool* pbNeedWrench, float* pflScore = nullptr);
 
 	bool IsHelpTargetFailed(int iEntIdx) const;
 	void MarkHelpTargetFailed(int iEntIdx, float flDuration);
@@ -257,6 +266,8 @@ private:
 public:
 	bool IsEngieMode(CTFPlayer* pLocal);
 	bool BuildingNeedsToBeSmacked(CBaseObject* pBuilding);
+	float GetDefenseScore(CTFPlayer* pLocal);
+	bool RunDefense(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy);
 	bool Run(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy);
 
 	void RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy, bool bForce = false);
@@ -272,6 +283,8 @@ public:
 	BuildingSpot_t m_tCurrentBuildingSpot = {};
 	CObjectSentrygun* m_pMySentryGun = nullptr;
 	CObjectDispenser* m_pMyDispenser = nullptr;
+	CObjectTeleporter* m_pMyTeleporterEntrance = nullptr;
+	CObjectTeleporter* m_pMyTeleporterExit = nullptr;
 	float m_flDistToSentry = FLT_MAX;
 	float m_flDistToDispenser = FLT_MAX;
 	float m_flDistToHelpTarget = FLT_MAX;
@@ -313,6 +326,15 @@ private:
 	bool m_bHasRememberedDispenser = false;
 	int m_iRememberedDispenserIdx = -1;
 	Vector m_vRememberedDispenser = {};
+	PriorityListEnum::PriorityListEnum m_eHeldSupplyPriority = PriorityListEnum::None;
+	PriorityListEnum::PriorityListEnum m_eActiveSupplyPriority = PriorityListEnum::None;
+	int m_iHeldDispenserIdx = -1;
+	int m_iHeldSupplyAmount = 0;
+	float m_flHeldSupplyUpdate = 0.f;
+	float m_flActiveSupplyUpdate = 0.f;
+	float m_flHeldSupplyProgress = 0.f;
+	int m_iFailedDispenserIdx = -1;
+	float m_flFailedDispenserUntil = 0.f;
 	Timer m_tRememberedDispenser{};
 	Timer m_tStickyLock{};
 	Timer m_tCooldown{};
@@ -329,7 +351,12 @@ private:
 	void UpdateTakenState();
 public:
 	bool Run(CUserCmd* pCmd, CTFPlayer* pLocal, int iFlags);
-	float GetAmmoNeed(bool bActive) const;
+	float GetAmmoNeed(bool bActive, CTFPlayer* pLocal = nullptr) const;
+	bool HasNearbyHealthPickup(CTFPlayer* pLocal) const;
+	bool HasNearbyAmmoPickup(CTFPlayer* pLocal) const;
+	bool IsResupplying(PriorityListEnum::PriorityListEnum ePriority) const;
+	bool IsSupplyActive(PriorityListEnum::PriorityListEnum ePriority) const;
+	bool IsRefillingMetal(CTFPlayer* pLocal) const;
 
 	void AddCachedSupplyOrigin(Vector vOrigin, bool bHealth);
 	void ResetCachedOrigins();

@@ -36,7 +36,7 @@ static inline bool AimFriendlyBuilding(CTFPlayer* pLocal, CBaseObject* pBuilding
 		break;
 	}
 
-	if (bShouldRepair && ((iCurrMetal && pBuilding->m_iHealth() != pBuilding->m_iMaxHealth()) || pBuilding->m_bHasSapper()))
+	if (bShouldRepair && ((iCurrMetal && pBuilding->m_iHealth() != pBuilding->m_iMaxHealth()) || pBuilding->m_bHasSapper() || pBuilding->m_bBuilding()))
 		return true;
 
 	if (iCurrMetal && Vars::Aimbot::AutoEngie::AutoUpgrade.Value && !pBuilding->m_bMiniBuilding())
@@ -766,12 +766,6 @@ void CAimbotMelee::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd
 
 	m_mRecordMap.clear(); m_mPaths.clear();
 	m_iDoubletapTicks = F::Ticks.GetTicks(pWeapon);
-	if (Vars::Aimbot::General::AimType.Value == Vars::Aimbot::General::AimTypeEnum::LegitForBots
-		&& pWeapon->m_flSmackTime() > 0.f && G::AimTarget.m_iEntIndex)
-	{
-		Vec3 vAngles = I::EngineClient->GetViewAngles();
-		Aim(pCmd, vAngles);
-	}
 
 	if (RunSapper(pLocal, pWeapon, pCmd))
 		return;
@@ -872,7 +866,7 @@ bool CAimbotMelee::FindNearestBuildPoint(CBaseObject* pBuilding, CTFPlayer* pLoc
 
 bool CAimbotMelee::RunSapper(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
-	if (pWeapon->GetWeaponID() != TF_WEAPON_BUILDER)
+	if (pWeapon->GetWeaponID() != TF_WEAPON_BUILDER || SDK::AttribHookValue(0, "set_dmg_apply_to_sapper", pWeapon) <= 0)
 		return false;
 
 	const Vec3 vLocalPos = F::Ticks.GetShootPos();

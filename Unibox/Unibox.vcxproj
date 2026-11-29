@@ -769,6 +769,7 @@
     <ClInclude Include="src\Features\NavBot\Map.h" />
     <ClInclude Include="src\Features\NavBot\NavArea.h" />
     <ClInclude Include="src\Features\NavBot\NavBotCore.h" />
+    <ClInclude Include="src\Features\NavBot\WeaponSelect.h" />
     <ClInclude Include="src\Features\NavBot\NavRender.h" />
     <ClInclude Include="src\Features\NavBot\NavBotConfig.h" />
     <ClInclude Include="src\Features\NavBot\NavHull.h" />

@@ -7,6 +7,41 @@
 
 namespace NavJobUtils
 {
+	bool IsBeingHealed(CTFPlayer* pLocal)
+	{
+		if (!pLocal)
+			return false;
+
+		for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerTeam))
+		{
+			auto pTeammate = pEntity ? pEntity->As<CTFPlayer>() : nullptr;
+			if (!pTeammate || pTeammate == pLocal || pTeammate->IsDormant() || !pTeammate->IsAlive()
+				|| pTeammate->m_iClass() != TF_CLASS_MEDIC)
+				continue;
+
+			auto pMedigunEntity = pTeammate->GetWeaponInSlot(SLOT_SECONDARY);
+			auto pMedigun = pMedigunEntity ? pMedigunEntity->As<CWeaponMedigun>() : nullptr;
+			if (pMedigun && pMedigun->m_hHealingTarget().Get() == pLocal)
+				return true;
+		}
+
+		if (!pLocal->InCond(TF_COND_HEALTH_BUFF))
+			return false;
+
+		const Vector vLocalOrigin = pLocal->GetAbsOrigin();
+		for (auto pEntity : H::Entities.GetGroup(EntityEnum::BuildingTeam))
+		{
+			if (!pEntity || pEntity->IsDormant() || pEntity->GetClassID() != ETFClassID::CObjectDispenser)
+				continue;
+
+			const Vector vDisp = pEntity->GetAbsOrigin();
+			if ((vLocalOrigin - vDisp).Length2D() <= 80.f && std::fabs(vLocalOrigin.z - vDisp.z) <= 68.f)
+				return false;
+		}
+
+		return true;
+	}
+
 	bool TryNavToAreaScores(std::vector<NavAreaScore_t>& vAreaScores, PriorityListEnum::PriorityListEnum ePriority, bool bLowestScoreFirst, size_t nMaxAttempts)
 	{
 		if (vAreaScores.empty())

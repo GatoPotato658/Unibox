@@ -452,11 +452,6 @@ NAMESPACE_BEGIN(Vars)
 			CVar(SplashRestrictDirect, "Splash restrict direct", 100, NOSAVE | DEBUGVAR | SLIDER_MIN | SLIDER_PRECISION, 1, 400, 5);
 			CVar(SplashRestrictArc, "Splash restrict arc", 25, NOSAVE | DEBUGVAR | SLIDER_MIN | SLIDER_PRECISION, 1, 400, 5);
 			CVar(SplashRestrictFirst, "Splash restrict first", 50, NOSAVE | DEBUGVAR | SLIDER_MIN | SLIDER_PRECISION, 1, 400, 5);
-			CVar(DirectTraceInterval, "Direct trace interval", 1, NOSAVE | DEBUGVAR | SLIDER_MIN, 1, 20);
-			CVar(SplashTraceInterval, "Splash trace interval", 5, NOSAVE | DEBUGVAR | SLIDER_MIN, 1, 20);
-			CVar(LobTraceInterval, "Lob trace interval", 10, NOSAVE | DEBUGVAR | SLIDER_MIN, 1, 20);
-			CVar(IntervalRetest, "Interval retest", true, NOSAVE | DEBUGVAR);
-
 			CVar(DeltaCount, "Delta count", 5, NOSAVE | DEBUGVAR, 1, 5);
 			CVarEnum(DeltaMode, "Delta mode", 0, NOSAVE | DEBUGVAR, nullptr,
 				VA_LIST("Average", "Max"),

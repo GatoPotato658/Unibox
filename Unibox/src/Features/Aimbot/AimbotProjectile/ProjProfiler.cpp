@@ -374,9 +374,8 @@ void CProjProfiler::Dump(const char* sReason, float flFrameTime, int iWindowFram
 		Vars::Aimbot::General::MaxTargets.Value, Vars::Aimbot::Projectile::SplashPrediction.Value, Vars::Aimbot::Projectile::SplashMode.Value,
 		Vars::Aimbot::Projectile::SplashPointsDirect.Value, Vars::Aimbot::Projectile::SplashPointsArc.Value,
 		Vars::Aimbot::Projectile::SplashRestrictDirect.Value, Vars::Aimbot::Projectile::SplashRestrictArc.Value, Vars::Aimbot::Projectile::SplashRestrictFirst.Value);
-	sOut += std::format("           trace_interval direct/splash/lob={}/{}/{} interval_retest={} modifiers={:#b} account_ping={} strafe_prediction={:#b} aim_type={} autoshoot={} nospread={}\n",
-		Vars::Aimbot::Projectile::DirectTraceInterval.Value, Vars::Aimbot::Projectile::SplashTraceInterval.Value, Vars::Aimbot::Projectile::LobTraceInterval.Value,
-		Vars::Aimbot::Projectile::IntervalRetest.Value, Vars::Aimbot::Projectile::Modifiers.Value, Vars::Aimbot::Projectile::AccountPing.Value,
+	sOut += std::format("           modifiers={:#b} account_ping={} strafe_prediction={:#b} aim_type={} autoshoot={} nospread={}\n",
+		Vars::Aimbot::Projectile::Modifiers.Value, Vars::Aimbot::Projectile::AccountPing.Value,
 		Vars::Aimbot::Projectile::StrafePrediction.Value, Vars::Aimbot::General::AimType.Value, Vars::Aimbot::General::AutoShoot.Value, Vars::Aimbot::General::NoSpread.Value);
 
 	sOut += std::format("\ntimeline (oldest -> newest, * = lag window, last {} entry points):\n", vRecords.size());

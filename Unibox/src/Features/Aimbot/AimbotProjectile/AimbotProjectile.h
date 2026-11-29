@@ -29,6 +29,7 @@ struct Info_t
 
 	float m_flLatency = 0.f;
 	Vec3 m_vHull = {};
+	Vec3 m_vProjectileHull = {};
 	Vec3 m_vOffset = {};
 	Vec3 m_vAngFix = {};
 	float m_flVelocity = 0.f;
@@ -82,12 +83,9 @@ struct Point_t
 	int m_iCachedSimTime = -1;
 	int m_iHitTick = -1;
 	int m_iImpactTick = -1;
-	int m_iPopCount = 0;
 	Vec3 m_vImpactPos = {};
 	Vec3 m_vImpactNormal = {};
 	Vec3 m_vLaunchAng = {};
-	Vec3 m_vCachedHull = {};
-	int m_nCachedMask = MASK_SOLID;
 };
 struct SplashCandidate_t
 {
@@ -191,7 +189,6 @@ private:
 
 	void CalculateAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iSimTime, Solution_t& tOut, uint8_t iFlags = CalculateFlagsEnum::Accuracy, int iTolerance = -1, float* pFirstTime = nullptr);
 	const FireSetup_t& GetFireSetup(uint8_t iFlags);
-	bool PrepareParallel(uint8_t iFlags);
 	bool TestAngle(const Vec3& vPoint, const Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSecondTest = false);
 	bool TestAngle(const Vec3& vPoint, const Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSecondTest, Point_t* pCache);
 

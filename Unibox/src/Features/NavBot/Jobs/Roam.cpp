@@ -25,6 +25,104 @@ static std::pair<CBaseEntity*, float> FindClosestThreatToArea(CTFPlayer* pLocal,
 	return { pClosestEnemy, flBestDist };
 }
 
+static constexpr float kEngineerRoamEnemyClearance = 600.f;
+static constexpr float kEngineerRoamEscapeTolerance = 16.f;
+
+static float GetEngineerRoamHazardCost(CNavArea* pArea)
+{
+	const auto pHazard = F::Hazards.GetHazard(pArea);
+	if (!pHazard)
+		return 0.f;
+
+	int iBlacklist = 0;
+	switch (pHazard->m_eKind)
+	{
+	case HazardKind::EnemyNormal:
+	case HazardKind::EnemyDormant:
+	case HazardKind::EnemyInvuln:
+	case HazardKind::Boss:
+		iBlacklist = Vars::Misc::Movement::NavBot::BlacklistEnum::Players;
+		break;
+	case HazardKind::Sentry:
+	case HazardKind::SentryMedium:
+	case HazardKind::SentryLow:
+		iBlacklist = Vars::Misc::Movement::NavBot::BlacklistEnum::Sentries;
+		break;
+	case HazardKind::Sticky:
+		iBlacklist = Vars::Misc::Movement::NavBot::BlacklistEnum::Stickies;
+		break;
+	default:
+		return 0.f;
+	}
+	if (!NavJobUtils::HasBlacklist(iBlacklist))
+		return 0.f;
+	if (pHazard->m_ePolicy != HazardPolicy::SoftCost)
+		return std::numeric_limits<float>::infinity();
+	return pHazard->m_flCost;
+}
+
+static float GetEngineerRoamEnemyDistance(CNavArea* pArea, const std::vector<Vector>& vEnemies)
+{
+	float flClosest = FLT_MAX;
+	for (const auto& vEnemy : vEnemies)
+		flClosest = std::min(flClosest, pArea->GetNearestPoint(Vector2D(vEnemy.x, vEnemy.y)).DistTo(vEnemy));
+	return flClosest;
+}
+
+static bool IsSafeEngineerRoamSegment(const Vector& vFrom, const Vector& vTo,
+	const Vector& vLocalOrigin, const std::vector<Vector>& vEnemies)
+{
+	const Vector vDelta = vTo - vFrom;
+	const float flLengthSqr = vDelta.LengthSqr();
+	for (const auto& vEnemy : vEnemies)
+	{
+		const float flT = flLengthSqr > 0.001f ? std::clamp((vEnemy - vFrom).Dot(vDelta) / flLengthSqr, 0.f, 1.f) : 0.f;
+		const float flMinDistance = std::min(kEngineerRoamEnemyClearance,
+			std::max(vLocalOrigin.DistTo(vEnemy) - kEngineerRoamEscapeTolerance, 0.f));
+		if ((vFrom + vDelta * flT).DistTo(vEnemy) < flMinDistance)
+			return false;
+	}
+	return true;
+}
+
+static bool IsSafeEngineerRoamPath(const std::vector<CNavArea*>& vPath, CNavArea* pLocalArea,
+	const Vector& vLocalOrigin, const std::vector<Vector>& vEnemies, bool bCheckInitialSegment)
+{
+	const float flStartingHazard = GetEngineerRoamHazardCost(pLocalArea);
+	bool bClearOfHazard = flStartingHazard <= 0.f;
+	bool bLeftLocalArea = false;
+	for (auto pArea : vPath)
+	{
+		if (!pArea)
+			return false;
+		if (pArea == pLocalArea)
+			continue;
+
+		if (!bLeftLocalArea && bCheckInitialSegment)
+		{
+			const auto tPoints = F::NavEngine.GetNavMap()->DeterminePoints(pLocalArea, pArea);
+			if (!IsSafeEngineerRoamSegment(vLocalOrigin, tPoints.m_vCenter, vLocalOrigin, vEnemies))
+				return false;
+		}
+		bLeftLocalArea = true;
+
+		const float flHazard = GetEngineerRoamHazardCost(pArea);
+		if (!std::isfinite(flHazard) || (flHazard > 0.f && (bClearOfHazard || flHazard > flStartingHazard)))
+			return false;
+		if (flHazard <= 0.f)
+			bClearOfHazard = true;
+
+		for (const auto& vEnemy : vEnemies)
+		{
+			const float flMinDistance = std::min(kEngineerRoamEnemyClearance,
+				std::max(vLocalOrigin.DistTo(vEnemy) - kEngineerRoamEscapeTolerance, 0.f));
+			if (pArea->GetNearestPoint(Vector2D(vEnemy.x, vEnemy.y)).DistTo(vEnemy) < flMinDistance)
+				return false;
+		}
+	}
+	return true;
+}
+
 bool CNavBotRoam::GetDefendTarget(CTFPlayer* pLocal, Vector& vOut)
 {
 	const int iEnemyTeam = NavRuntime::GetEnemyTeam(pLocal);
@@ -130,8 +228,9 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 	const Vector vLocalOrigin = pLocal->GetAbsOrigin();
 	Vector vObjectiveAnchor = {};
 	bool bHasObjectiveAnchor = false;
+	const bool bSafeEngineerRoam = F::NavBotEngineer.IsEngieMode(pLocal);
 
-	if (NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::DefendObjectives))
+	if (NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::DefendObjectives) && !bSafeEngineerRoam)
 	{
 		bHasObjectiveAnchor = GetDefendTarget(pLocal, vObjectiveAnchor);
 		if (F::NavBotCapture.m_bOverwriteCapture)
@@ -155,6 +254,27 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 	m_bDefending = false;
 	m_pDefendSpotArea = nullptr;
+	std::vector<Vector> vEnemies;
+	CNavArea* pLocalArea = nullptr;
+	if (bSafeEngineerRoam)
+	{
+		for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerEnemy))
+		{
+			if (!pEntity)
+				continue;
+			auto pEnemy = pEntity->As<CTFPlayer>();
+			if (pEnemy && pEnemy->IsAlive() && !pEnemy->IsDormant())
+				vEnemies.push_back(pEnemy->GetAbsOrigin());
+		}
+		pLocalArea = F::NavEngine.GetPathStartArea(pLocal, vLocalOrigin);
+		if (!pLocalArea)
+		{
+			F::NavEngine.CancelPathIf(PriorityListEnum::Patrol);
+			m_pCurrentTargetArea = nullptr;
+			return false;
+		}
+	}
+
 	if (m_pCurrentTargetArea && F::NavEngine.m_eCurrentPriority == PriorityListEnum::Patrol)
 	{
 		bool bBlacklisted = false;
@@ -164,22 +284,61 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 		}
 		const bool bReached = F::NavEngine.GetLocalNavArea() == m_pCurrentTargetArea;
 		const bool bPathTargetsArea = F::NavEngine.m_vLastDestination.DistToSqr(m_pCurrentTargetArea->m_vCenter) <= 128.f * 128.f;
-		if (!bBlacklisted && ((F::NavEngine.IsPathing() && bPathTargetsArea)
-			|| (!bReached && F::NavEngine.NavTo(m_pCurrentTargetArea->m_vCenter, PriorityListEnum::Patrol))))
-			return true;
+		if (bSafeEngineerRoam)
+		{
+			std::vector<CNavArea*> vPath;
+			Vector vPrevious = vLocalOrigin;
+			bool bSafeSegments = true;
+			for (const auto& tCrumb : F::NavEngine.GetCrumbs())
+			{
+				vPath.push_back(tCrumb.m_pNavArea);
+				if (!IsSafeEngineerRoamSegment(vPrevious, tCrumb.m_vPos, vLocalOrigin, vEnemies))
+					bSafeSegments = false;
+				vPrevious = tCrumb.m_vPos;
+			}
+			const bool bHaveCrumbs = !vPath.empty();
+			const bool bPathFound = bHaveCrumbs || bReached
+				|| F::NavEngine.GetPathAreas(pLocalArea, m_pCurrentTargetArea, vPath);
+			bool bSafeRequestedPath = true;
+			if (bHaveCrumbs && !bReached && !bPathTargetsArea)
+			{
+				std::vector<CNavArea*> vRequestedPath;
+				bSafeRequestedPath = F::NavEngine.GetPathAreas(pLocalArea, m_pCurrentTargetArea, vRequestedPath)
+					&& IsSafeEngineerRoamPath(vRequestedPath, pLocalArea, vLocalOrigin, vEnemies, true);
+			}
+			const float flTargetHazard = GetEngineerRoamHazardCost(m_pCurrentTargetArea);
+			const bool bUnsafe = bBlacklisted || !bPathFound || !bSafeSegments || !bSafeRequestedPath
+				|| !std::isfinite(flTargetHazard) || flTargetHazard > 0.f
+				|| GetEngineerRoamEnemyDistance(m_pCurrentTargetArea, vEnemies) < kEngineerRoamEnemyClearance
+				|| !IsSafeEngineerRoamPath(vPath, pLocalArea, vLocalOrigin, vEnemies, !bHaveCrumbs);
+			if (bUnsafe)
+			{
+				F::NavEngine.CancelPathIf(PriorityListEnum::Patrol);
+				m_pCurrentTargetArea = nullptr;
+			}
+		}
+		if (m_pCurrentTargetArea)
+		{
+			if (!bBlacklisted && ((F::NavEngine.IsPathing() && bPathTargetsArea)
+				|| (!bReached && F::NavEngine.NavTo(m_pCurrentTargetArea->m_vCenter, PriorityListEnum::Patrol))))
+				return true;
+		}
 	}
 	m_pCurrentTargetArea = nullptr;
+	if (bSafeEngineerRoam)
+		F::NavEngine.CancelPathIf(PriorityListEnum::Patrol);
 
-	auto pLocalArea = F::NavEngine.GetLocalNavArea(vLocalOrigin);
+	if (!pLocalArea)
+		pLocalArea = F::NavEngine.GetLocalNavArea(vLocalOrigin);
 	if (!pLocalArea)
 		pLocalArea = F::NavEngine.GetPathStartArea(pLocal, vLocalOrigin);
 	if (!pLocalArea)
 		return false;
 
-	constexpr float flPreferredPatrolDistance = 2200.f;
-	constexpr float flNearPenaltyStart = 800.f;
-	constexpr float flLongPenaltyStart = 4200.f;
-	constexpr float flLongPenaltyCap = 5600.f;
+	const float flPreferredPatrolDistance = bSafeEngineerRoam ? 1000.f : 2200.f;
+	const float flNearPenaltyStart = bSafeEngineerRoam ? 300.f : 800.f;
+	const float flLongPenaltyStart = bSafeEngineerRoam ? 2200.f : 4200.f;
+	const float flLongPenaltyCap = bSafeEngineerRoam ? 3000.f : 5600.f;
 
 	struct RoamCandidate_t
 	{
@@ -199,8 +358,10 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 			if (pMap->IsAreaBlocked(&tArea, iNowTick))
 				continue;
 
-			const float flDangerCost = F::Hazards.GetCost(&tArea);
-			if (std::isfinite(flDangerCost))
+			const float flDangerCost = bSafeEngineerRoam ? GetEngineerRoamHazardCost(&tArea) : F::Hazards.GetCost(&tArea);
+			if (std::isfinite(flDangerCost) && (!bSafeEngineerRoam
+				|| (&tArea != pLocalArea && flDangerCost <= 0.f
+					&& GetEngineerRoamEnemyDistance(&tArea, vEnemies) >= kEngineerRoamEnemyClearance)))
 				vCandidates.push_back({ &tArea, flDangerCost });
 		}
 	}
@@ -278,8 +439,16 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 	int iAttempts = 0;
 	for (const auto& tAreaScore : vScoredAreas)
 	{
-		if (iAttempts++ > 40)
+		if (iAttempts++ >= (bSafeEngineerRoam ? 8 : 41))
 			break;
+
+		if (bSafeEngineerRoam)
+		{
+			std::vector<CNavArea*> vPath;
+			if (!F::NavEngine.GetPathAreas(pLocalArea, tAreaScore.m_pArea, vPath)
+				|| !IsSafeEngineerRoamPath(vPath, pLocalArea, vLocalOrigin, vEnemies, true))
+				continue;
+		}
 
 		if (F::NavEngine.NavTo(tAreaScore.m_pArea->m_vCenter, PriorityListEnum::Patrol))
 		{

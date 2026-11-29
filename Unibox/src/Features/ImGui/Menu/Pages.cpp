@@ -297,12 +297,6 @@ static void AimbotWeapons()
 				FSlider(Vars::Aimbot::Projectile::SplashRestrictArc);
 				FSlider(Vars::Aimbot::Projectile::SplashRestrictFirst);
 
-				Subheader("Trace intervals");
-				FSlider(Vars::Aimbot::Projectile::DirectTraceInterval);
-				FSlider(Vars::Aimbot::Projectile::SplashTraceInterval);
-				FSlider(Vars::Aimbot::Projectile::LobTraceInterval);
-				FToggle(Vars::Aimbot::Projectile::IntervalRetest);
-
 				EndPopup();
 			}
 			if (DebugRow("Strafe"))

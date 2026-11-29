@@ -978,11 +978,11 @@ static float HazardAbandonThreshold(HazardKind eKind, bool bCapture, bool bSafeC
 
 void CNavEngine::CheckBlacklist(CTFPlayer* pLocal)
 {
-	if (!m_tBlacklistCheck.Run(0.5f) || m_bIgnoreTraces) return;
-
 	const bool bCapture = m_eCurrentPriority == PriorityListEnum::Capture;
 	const bool bSafeCapping = NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::SafeCapping);
 	F::Hazards.SetIgnoreSentries(m_eCurrentPriority == PriorityListEnum::SnipeSentry || (bCapture && !bSafeCapping));
+
+	if (!m_tBlacklistCheck.Run(0.5f) || m_bIgnoreTraces) return;
 
 	F::Hazards.UpdateBotStanding(m_pLocalArea);
 	if (F::Hazards.BotStandingOnHazard() || pLocal->IsInvulnerable())
@@ -1772,6 +1772,7 @@ void CNavEngine::CancelPath()
 	ClearPathState();
 	m_eCurrentPriority = PriorityListEnum::None;
 	m_bIgnoreTraces = false;
+	F::Hazards.SetIgnoreSentries(false);
 	m_iNextRepathTick = 0;
 	m_bRepathRequested = false;
 	m_bRepathOnFail = false;
@@ -2137,8 +2138,7 @@ void CNavEngine::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 	}
 
 	const bool bShouldCancelPath = (m_eCurrentPriority == PriorityListEnum::Engineer
-		&& ((!Vars::Aimbot::AutoEngie::AutoRepair.Value && !Vars::Aimbot::AutoEngie::AutoUpgrade.Value)
-		|| pLocal->m_iClass() != TF_CLASS_ENGINEER))
+		&& !F::NavBotEngineer.IsEngieMode(pLocal))
 		|| (m_eCurrentPriority == PriorityListEnum::Capture
 		&& !NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::CaptureObjectives))
 		|| (m_eCurrentPriority == PriorityListEnum::EscapeSpawn
@@ -2287,8 +2287,8 @@ void CNavEngine::DoLookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, const Vector& v
 	if (!bHaveTarget)
 	{
 		m_vLastLookTarget = {};
-		F::BotUtils.InvalidateLLAP();
 		if (bLegit) F::BotUtils.LookLegit(pLocal, pCmd, Vec3{}, bSilent);
+		else F::BotUtils.InvalidateLLAP();
 		return;
 	}
 

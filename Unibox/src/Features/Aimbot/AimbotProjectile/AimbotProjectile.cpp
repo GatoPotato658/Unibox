@@ -787,122 +787,153 @@ static inline void PlanFace(const Face_t& tFace, FacePlan_t& tPlan, float flDens
 	const float flRadius2Sqr = powf(flRadius, 2) * 4;
 	const int n = int(tFace.m_vVertices.size());
 
-	tPlan.m_iOffset = SDK::StdRandomInt(0, n - 1);
+	tPlan.m_iOffset = 0;
 	tPlan.m_vSamples.clear();
 	for (int i = 0, o = tPlan.m_iOffset; ++i < n - 1;)
 	{
 		const Vec3& vVertex1 = tFace.m_vVertices[o], &vVertex2 = tFace.m_vVertices[(o + i) % n], &vVertex3 = tFace.m_vVertices[(o + i + 1) % n];
-
-		float flArea = (vVertex2 - vVertex1).Cross(vVertex3 - vVertex1).Length() / 2;
-		float flSamples = flDensity * flArea / flRadius2Sqr;
-		tPlan.m_vSamples.push_back(flSamples > flCutoff ? int(ceilf(flSamples)) : fmodf(flTotal += flSamples, flCutoff) < flSamples);
+		const float flArea = (vVertex2 - vVertex1).Cross(vVertex3 - vVertex1).Length() / 2;
+		const float flSamples = flDensity * flArea / flRadius2Sqr;
+		tPlan.m_vSamples.push_back(std::max(1, flSamples > flCutoff ? int(ceilf(flSamples)) : int(fmodf(flTotal += flSamples, flCutoff) < flSamples)));
 	}
 }
 
-static inline void HandleFace(Face_t& tFace, const FacePlan_t& tPlan, std::vector<SplashTrace_t>& vPoints, float flRadius, const Vec3& vTargetEye, const Vec3& vTargetCenter, const Vec3& vTargetOrigin, const Info_t& tInfo, SplashRandom_t& tRandom, CGameTrace& trace, CTraceFilterWorldAndPropsOnly& filter)
+static inline float SplashHullSupport(const Vec3& vNormal, const Vec3& vHull)
 {
-	float flRadiusSqr = powf(flRadius, 2);
-	int nMask = F::ProjSim.m_bPhysics ? MASK_SHOT | CONTENTS_DISPSOLID : MASK_SHOT;
+	return fabsf(vNormal.x) * vHull.x + fabsf(vNormal.y) * vHull.y + fabsf(vNormal.z) * vHull.z;
+}
 
-	std::vector<Vec3> vExpanded, vEpsilon;
-	const std::vector<Vec3>* pVertices = &tFace.m_vVertices;
-	const std::vector<Vec3>* pTriVertices = &tFace.m_vVertices;
-	if (tFace.m_iType == FaceTypeEnum::Prop)
+class CTraceFilterProjectileClearance : public CTraceFilterCollideable
+{
+public:
+	CTraceFilterProjectileClearance(const CTraceFilterCollideable& tFilter, CBaseEntity* pTarget)
+		: CTraceFilterCollideable(tFilter), m_pTarget(pTarget) {}
+
+	bool ShouldHitEntity(IHandleEntity* pEntity, int nMask) override
 	{
-		Math::ExpandPolygonFrom(tFace.m_vVertices, vExpanded, tFace.m_vNormal, tRandom.Float(0.f, DIST_EPSILON), &vTargetEye);
-		pTriVertices = &vExpanded;
+		return pEntity != m_pTarget && CTraceFilterCollideable::ShouldHitEntity(pEntity, nMask);
 	}
 
-	for (int i = 0, n = int(pTriVertices->size()), o = tPlan.m_iOffset; ++i < n - 1;)
-	{
-		const Vec3& vVertex1 = (*pTriVertices)[o], &vVertex2 = (*pTriVertices)[(o + i) % n], &vVertex3 = (*pTriVertices)[(o + i + 1) % n];
+	CBaseEntity* m_pTarget;
+};
 
-		Vec3 vDir21 = vVertex2 - vVertex1, vDir31 = vVertex3 - vVertex1;
-		int iSamples = tPlan.m_vSamples[i - 1];
-		if (!iSamples)
+static bool TraceProjectileClearance(const Vec3& vStart, const Vec3& vEnd, const Vec3& vHull, int nMask,
+	CTraceFilterProjectileClearance& filter, const CGameTrace& impact, bool& bFinished)
+{
+	const Vec3 vMargin = Vec3::Get(0.125f);
+	const Vec3 vClearanceHull = vHull + vMargin;
+	CGameTrace trace = {};
+	SDK::TraceHull(vStart, vEnd, -vClearanceHull, vClearanceHull, nMask, &filter, &trace);
+	bFinished = trace.DidHit();
+	if (!bFinished)
+		return true;
+	if (!impact.DidHit() || trace.startsolid || trace.allsolid || impact.startsolid || impact.allsolid
+		|| trace.m_pEnt != impact.m_pEnt || trace.plane.normal.Dot(impact.plane.normal) < 0.999f)
+		return false;
+	const float flSeparation = (trace.endpos - impact.endpos).Dot(impact.plane.normal);
+	return fabsf(flSeparation - SplashHullSupport(impact.plane.normal, vMargin)) <= 2.f * DIST_EPSILON;
+}
+
+static bool IsSplashJar(const Info_t& tInfo)
+{
+	const int iWeapon = tInfo.m_pWeapon ? tInfo.m_pWeapon->GetWeaponID() : 0;
+	if (iWeapon == TF_WEAPON_JAR || iWeapon == TF_WEAPON_JAR_MILK || iWeapon == TF_WEAPON_JAR_GAS)
+		return true;
+	if (!tInfo.m_pProjectile)
+		return false;
+	const auto iClass = tInfo.m_pProjectile->GetClassID();
+	return iClass == ETFClassID::CTFProjectile_Jar || iClass == ETFClassID::CTFProjectile_JarMilk || iClass == ETFClassID::CTFProjectile_JarGas;
+}
+
+template <typename FCheckSurface>
+static inline void HandleFace(Face_t& tFace, const FacePlan_t& tPlan, std::vector<SplashTrace_t>& vPoints, float flRadius, const Vec3& vTargetSpot, const Vec3& vTargetCenter, const Vec3& vTargetOrigin, const Info_t& tInfo, FCheckSurface&& fCheckSurface, CGameTrace& trace, CTraceFilterWorldAndPropsOnly& filter)
+{
+	const float flRadiusSqr = powf(flRadius, 2);
+	int nMask = F::ProjSim.m_bPhysics ? MASK_SHOT | CONTENTS_DISPSOLID : MASK_SHOT;
+	const int iBudget = std::accumulate(tPlan.m_vSamples.begin(), tPlan.m_vSamples.end(), 0);
+
+	std::vector<Vec3> vExpanded;
+	const std::vector<Vec3>* pVertices = &tFace.m_vVertices;
+	if (tFace.m_iType == FaceTypeEnum::Prop)
+	{
+		Math::ExpandPolygonFrom(tFace.m_vVertices, vExpanded, tFace.m_vNormal, DIST_EPSILON * 0.5f, &vTargetSpot);
+		pVertices = &vExpanded;
+	}
+
+	std::vector<Vec3> vCandidates;
+	auto fCandidate = [&](const Vec3& vPoint)
+	{
+		if (int(vCandidates.size()) >= iBudget)
+			return;
+		for (const auto& vExisting : vCandidates)
+		{
+			if (vPoint.DistToSqr(vExisting) < 0.0625f)
+				return;
+		}
+		vCandidates.push_back(vPoint);
+	};
+
+	const Vec3 aGoals[] = { vTargetOrigin, vTargetSpot, vTargetCenter, tInfo.m_vLocalEye };
+	for (const auto& vGoal : aGoals)
+		fCandidate(Math::ClosestPointOnPolygon(vGoal, *pVertices, tFace.m_vNormal));
+
+	for (int i = 0, n = int(pVertices->size()); i < n && int(vCandidates.size()) < iBudget; i++)
+	{
+		const Vec3& vVertex1 = (*pVertices)[i], &vVertex2 = (*pVertices)[(i + 1) % n];
+		fCandidate(Math::ClosestPointOnLine(vTargetOrigin, vVertex1, vVertex2));
+		fCandidate(Math::ClosestPointOnLine(vTargetSpot, vVertex1, vVertex2));
+		fCandidate(vVertex1);
+	}
+
+	for (int i = 0, n = int(pVertices->size()); ++i < n - 1 && int(vCandidates.size()) < iBudget;)
+	{
+		const Vec3& vVertex1 = (*pVertices)[0], &vVertex2 = (*pVertices)[i], &vVertex3 = (*pVertices)[i + 1];
+		const Vec3 vDir21 = vVertex2 - vVertex1, vDir31 = vVertex3 - vVertex1;
+		const int iSamples = i - 1 < int(tPlan.m_vSamples.size()) ? tPlan.m_vSamples[i - 1] : 1;
+
+		for (int s = 0; s < iSamples && int(vCandidates.size()) < iBudget; s++)
+		{
+			float flU = fmodf((s + 0.5f) * 0.61803399f + i * 0.17320508f, 1.f);
+			float flV = fmodf((s + 0.5f) * 0.41421356f + i * 0.26794919f, 1.f);
+			if (flU + flV > 1.f)
+				flU = 1.f - flU, flV = 1.f - flV;
+			fCandidate(vVertex1 + vDir21 * flU + vDir31 * flV);
+		}
+	}
+
+	const float flSupport = SplashHullSupport(tFace.m_vNormal, tInfo.m_vProjectileHull) + CALC_EPSILON;
+	for (const auto& vSurface : vCandidates)
+	{
+		Vec3 vNormal = tFace.m_vNormal;
+		Vec3 vPoint = vSurface + vNormal * flSupport;
+		if (vPoint.DistToSqr(vTargetCenter) > flRadiusSqr)
+			continue;
+		if (!fCheckSurface(vNormal, vPoint))
 			continue;
 
-		int iFaceClosest = tRandom.Int(iSamples < 2 ? 0 : iSamples < 4 ? 1 : 2, iSamples < 2 ? 1 : 2);
-		int iEdgeRandom = tRandom.Int(iSamples < 8 ? 0 : iSamples < 16 ? 1 : 2, iSamples < 3 && iFaceClosest ? 0 : iSamples < 12 ? 1 : 2);
-		iEdgeRandom += iFaceClosest;
-#ifdef SPLASH_DEBUG2
-		Color_t tColor = { byte(tRandom.Int(0, 255)), byte(tRandom.Int(0, 255)), byte(tRandom.Int(0, 255)) };
-#ifdef WORLD_DEBUG
-		F::World.DrawFace({ { vVertex1, vVertex2, vVertex3 }, tFace.m_vNormal, tFace.m_iType }, DrawTypeEnum::Edges | DrawTypeEnum::Faces, tColor);
+#ifdef SPLASH_DEBUG5
+		s_mTraceCount[__FUNCTION__": point contents"]++;
 #endif
-#ifdef DEBUG_TEXT
-		F::Debug.AddText(std::format("{}:{}:{}", iFaceClosest, iEdgeRandom, iSamples), (vVertex1 + vVertex2 + vVertex3) / 3, tColor);
-#endif
-#endif
-		for (int s = 0; s < iSamples; s++)
+		if (I::EngineTrace->GetPointContents(vPoint) & MASK_SOLID)
+			continue;
+
+		CTraceFilterWorldAndPropsOnly filter2 = filter;
+		SDK::Trace(vPoint + vNormal * tInfo.m_flNormalOffset, vTargetSpot, nMask, &filter2, &trace);
+		if (trace.startsolid)
 		{
-			Vec3 vPoint, vNormal = tFace.m_vNormal; bool bInside = true;
-			if (s < iFaceClosest)
-			{
-				float flEpsilon = s == 0 && (tFace.m_iType == FaceTypeEnum::BoxBrush || iFaceClosest != 1 || tRandom.Bool()) ? CALC_EPSILON : DIST_EPSILON;
-				vPoint = Math::ClosestPointOnTriangle(vTargetOrigin, vVertex1, vVertex2, vVertex3, &bInside);
-				vPoint += { tRandom.Float(-flEpsilon, flEpsilon), tRandom.Float(-flEpsilon, flEpsilon), tRandom.Float(-flEpsilon, flEpsilon) };
-			}
-			else if (s < iEdgeRandom)
-			{
-				float flEpsilon = tRandom.Bool() ? CALC_EPSILON : DIST_EPSILON; bInside = false;
-				switch (tRandom.Int(0, 2))
-				{
-				case 0: vPoint = vVertex1.Lerp(vVertex2, tRandom.Float()); break;
-				case 1: vPoint = vVertex2.Lerp(vVertex3, tRandom.Float()); break;
-				case 2: vPoint = vVertex3.Lerp(vVertex1, tRandom.Float()); break;
-				}
-				vPoint += { tRandom.Float(-flEpsilon, flEpsilon), tRandom.Float(-flEpsilon, flEpsilon), tRandom.Float(-flEpsilon, flEpsilon) };
-			}
-			else
-			{
-				float flRandom1 = tRandom.Float(), flRandom2 = tRandom.Float();
-				if (flRandom1 + flRandom2 > 1)
-					flRandom1 = 1 - flRandom1, flRandom2 = 1 - flRandom2;
-				vPoint = vVertex1 + vDir21 * flRandom1 + vDir31 * flRandom2;
-			}
-			vPoint += vNormal * (tInfo.m_vHull + CALC_EPSILON);
-			if (vPoint.DistToSqr(vTargetCenter) > flRadiusSqr)
+			if (!trace.m_pEnt || trace.m_pEnt->entindex() == 0)
 				continue;
-
-			if (!bInside)
-			{
-				if (vEpsilon.empty())
-					Math::ExpandPolygonFrom(*pVertices, vEpsilon, tFace.m_vNormal, -DIST_EPSILON);
-				Math::ClosestPointOnPolygon(vPoint, vEpsilon, vNormal, &bInside);
-
-				if (tFace.m_iType == FaceTypeEnum::Prop && !bInside)
-					vPoint += tFace.m_vNormal * tRandom.Float(0.f, DIST_EPSILON);
-			}
-
+			filter2.m_pSkip = trace.m_pEnt;
+			SDK::Trace(vPoint + vNormal * tInfo.m_flNormalOffset, vTargetSpot, nMask, &filter2, &trace);
+		}
 #ifdef SPLASH_DEBUG5
-			if (bInside) s_mTraceCount[__FUNCTION__": point contents"]++;
-#endif
-			if (bInside && I::EngineTrace->GetPointContents(vPoint) & MASK_SOLID)
-				continue;
-
-			int nSubMask = nMask;
-			if (!bInside)
-			{
-				vNormal = (vTargetEye - vPoint).Normalized();
-				if (tFace.m_pEntity)
-					filter.m_pSkipEntity = tFace.m_pEntity;
-				else
-					nSubMask &= ~CONTENTS_MOVEABLE;
-			}
-
-			SDK::Trace(vPoint + vNormal * tInfo.m_flNormalOffset, vTargetEye, nSubMask, &filter, &trace);
-#ifdef SPLASH_DEBUG5
-			s_mTraceCount[__FUNCTION__": vispos"]++;
+		s_mTraceCount[__FUNCTION__": vispos"]++;
 #endif
 #ifdef SPLASH_DEBUG2
-			DrawTrace(trace.fraction == 1.f, Vars::Colors::IndicatorMisc.Value, trace);
+		DrawTrace(trace.fraction == 1.f, Vars::Colors::IndicatorMisc.Value, trace);
 #endif
-			if (trace.fraction != 1.f)
-				continue;
-
+		if (trace.fraction == 1.f || (IsSplashJar(tInfo) && trace.m_pEnt && trace.m_pEnt->entindex() != 0))
 			vPoints.push_back({ { vPoint } });
-		}
 	}
 }
 
@@ -913,12 +944,11 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 	vSplashPoints.clear();
 
 	m_tInfo.m_pTarget->m_vPos = vOrigin;
-	const Vec3 vTargetEye = vOrigin + m_tInfo.m_vTargetEye;
+	const Vec3 vTargetSpot = IsSplashJar(m_tInfo) ? vOrigin : vOrigin + m_tInfo.m_vTargetEye;
 	const Vec3 vTargetCenter = vOrigin + m_tInfo.m_pTarget->m_pEntity->GetOffset() / 2;
 	const float flRadius = m_tInfo.m_flRadius + m_tInfo.m_pTarget->m_pEntity->GetSize().Length() / 2;
 	const bool bAirSplash = AirSplash(m_tInfo.m_pWeapon, m_tInfo);
 	const bool bFace = Vars::Aimbot::Projectile::SplashMode.Value == Vars::Aimbot::Projectile::SplashModeEnum::Face;
-	const bool bParallel = PrepareParallel(iFlags);
 
 	auto fCheckNormal = [&](const Vec3& vNormal, const Vec3& vPoint, const Vec3& vAngle)
 		{
@@ -966,7 +996,7 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 #endif
 
 		vPlans.resize(vFaces.size());
-		float flCutoff = Vars::Aimbot::Projectile::SplashSamplesCutoff.Value * powf(vFaces.size(), 2), flTotal = SDK::StdRandomFloat();
+		float flCutoff = Vars::Aimbot::Projectile::SplashSamplesCutoff.Value * powf(vFaces.size(), 2), flTotal = 0.f;
 		int64_t iSamples = 0;
 		for (size_t i = 0; i < vFaces.size(); i++)
 		{
@@ -1001,21 +1031,18 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 
 	const int iSphere = int(vSphere.size()), iJobs = iSphere + int(vFaceJobs.size());
 	std::vector<std::vector<SplashTrace_t>> vOutputs(iJobs);
-	std::vector<unsigned> vSeeds(iJobs);
-	for (auto& uSeed : vSeeds)
-		uSeed = unsigned(SDK::Random());
 
 	auto fJob = [&](int iIndex, int)
 		{
 			auto& vOutput = vOutputs[iIndex];
-			SplashRandom_t tRandom = { std::default_random_engine(vSeeds[iIndex]) };
+			SplashRandom_t tRandom = { std::default_random_engine(0x9E3779B9u + uint32_t(iIndex)) };
 			CGameTrace trace = {};
 			CTraceFilterWorldAndPropsOnly filter = {};
 
 			if (iIndex >= iSphere)
 			{
 				const size_t iFace = vFaceJobs[iIndex - iSphere];
-				HandleFace(vFaces[iFace], vPlans[iFace], vOutput, flRadius, vTargetEye, vTargetCenter, vOrigin, m_tInfo, tRandom, trace, filter);
+				HandleFace(vFaces[iFace], vPlans[iFace], vOutput, flRadius, vTargetSpot, vTargetCenter, vOrigin, m_tInfo, fCheckSurface, trace, filter);
 				return;
 			}
 
@@ -1042,12 +1069,10 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 					return bFace && iIndex || !trace.DidHit();
 				};
 
-			HandleTrace(vPoint, vOutput, vTargetEye, m_tInfo, fCheckPointTrace, fCheckPointAir, trace, filter);
+			HandleTrace(vPoint, vOutput, IsSplashJar(m_tInfo) ? vTargetCenter : vTargetSpot, m_tInfo, fCheckPointTrace, fCheckPointAir, trace, filter);
 		};
 
-	if (bParallel && iJobs >= 32)
-		U::ThreadPool.Run(iJobs, fJob);
-	else for (int i = 0; i < iJobs; i++)
+	for (int i = 0; i < iJobs; i++)
 		fJob(i, 0);
 
 	for (auto& vOutput : vOutputs)
@@ -1095,8 +1120,7 @@ static bool ValidateSplashImpact(const Info_t& tInfo, const Vec3& vPosition, con
 	if (vShifted.DistToSqr(vNearest) > SplashRadiusSqr(tInfo, iType, iSimTime))
 		return false;
 
-	const auto iWeapon = tInfo.m_pWeapon ? tInfo.m_pWeapon->GetWeaponID() : 0;
-	const bool bJar = iWeapon == TF_WEAPON_JAR || iWeapon == TF_WEAPON_JAR_MILK || iWeapon == TF_WEAPON_JAR_GAS;
+	const bool bJar = IsSplashJar(tInfo);
 	if (bJar && tTarget.m_iTargetType != TargetEnum::Player)
 		return false;
 	const Vec3 vSpot = bJar ? vTargetOrigin : vTargetOrigin + tInfo.m_vTargetEye;
@@ -1105,7 +1129,16 @@ static bool ValidateSplashImpact(const Info_t& tInfo, const Vec3& vPosition, con
 	filter.m_iTeam = tInfo.m_pLocal->m_iTeamNum();
 	CGameTrace trace = {};
 	SDK::Trace(vExplosion, vSpot, MASK_SHOT & ~CONTENTS_HITBOX, &filter, &trace);
-	return !trace.startsolid && (trace.fraction == 1.f || (bJar && trace.m_pEnt && trace.m_pEnt->entindex() != 0));
+	if (trace.startsolid)
+	{
+		if (!trace.m_pEnt || trace.m_pEnt->entindex() == 0)
+			return false;
+		if (!bJar && trace.m_pEnt != pEntity && trace.m_pEnt->IsCombatItem() && trace.m_pEnt->m_iTeamNum() == pEntity->m_iTeamNum())
+			return false;
+		filter.m_pSkip = trace.m_pEnt;
+		SDK::Trace(vExplosion, vSpot, MASK_SHOT & ~CONTENTS_HITBOX, &filter, &trace);
+	}
+	return trace.fraction == 1.f || trace.m_pEnt == pEntity || (bJar && trace.m_pEnt && trace.m_pEnt->entindex() != 0);
 }
 
 static bool ValidSplashSurface(const Info_t& tInfo, const CGameTrace& trace)
@@ -1481,18 +1514,6 @@ const FireSetup_t& CAimbotProjectile::GetFireSetup(uint8_t iFlags)
 	return m_aFireSetup[iIndex];
 }
 
-bool CAimbotProjectile::PrepareParallel(uint8_t iFlags)
-{
-#if defined(SPLASH_DEBUG1) || defined(SPLASH_DEBUG2) || defined(SPLASH_DEBUG5)
-	return false;
-#else
-	if (U::ThreadPool.Concurrency() < 2)
-		return false;
-
-	return !(iFlags & CalculateFlagsEnum::TwoPass) || m_tInfo.m_vOffset.IsZero() || GetFireSetup(iFlags).m_bValid;
-#endif
-}
-
 void CAimbotProjectile::CalculateAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iSimTime, Solution_t& tOut, uint8_t iFlags, int iTolerance, float* pFirstTime)
 {
 	if (tOut.m_iCalculated != CalculateResultEnum::Pending)
@@ -1651,9 +1672,7 @@ std::vector<Point_t> CAimbotProjectile::SolveSplashPoints(Vec3 vOrigin, std::vec
 			vValid[i] = true;
 		};
 
-	if (iCount >= 128 && PrepareParallel(iFlags))
-		U::ThreadPool.Run(iCount, fSolve);
-	else for (int i = 0; i < iCount; i++)
+	for (int i = 0; i < iCount; i++)
 		fSolve(i, 0);
 
 	std::vector<Point_t> vPoints = {};
@@ -1689,12 +1708,7 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 	if (!bSecondTest)
 		m_iHeadContactTick = -1;
 
-	uint8_t iTraceInterval = iFlags == PointFlagsEnum::Lob ? Vars::Aimbot::Projectile::LobTraceInterval.Value
-		: iType != PointTypeEnum::Direct ? Vars::Aimbot::Projectile::SplashTraceInterval.Value
-		: Vars::Aimbot::Projectile::DirectTraceInterval.Value;
 	const bool bTargetPath = iType == PointTypeEnum::Direct && !m_vTargetPath.empty();
-	if (bTargetPath && tTarget.m_nAimedHitbox == HITBOX_HEAD)
-		iTraceInterval = 1;
 	const bool bWrangler = m_iWeaponID == TF_WEAPON_LASER_POINTER;
 	const bool bCanCache = pCache && !bSecondTest && iType != PointTypeEnum::Direct && tTarget.m_nAimedHitbox != HITBOX_HEAD;
 
@@ -1703,17 +1717,11 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 		const bool bCacheApplies = pCache->m_iCachedSimTime == iSimTime
 			|| (pCache->m_iFlightState == FlightCacheStateEnum::Failed && pCache->m_iHitTick == -1 && iSimTime <= pCache->m_iCachedSimTime)
 			|| (pCache->m_iFlightState == FlightCacheStateEnum::Failed && pCache->m_iHitTick > 0 && iSimTime >= pCache->m_iHitTick)
-			|| (iType != PointTypeEnum::Air && pCache->m_iHitTick > 0 && pCache->m_iHitTick <= iSimTime && (iTraceInterval == 1 || pCache->m_iHitTick % iTraceInterval == 0));
+			|| (iType != PointTypeEnum::Air && pCache->m_iHitTick > 0 && pCache->m_iHitTick <= iSimTime);
 		if (bCacheApplies)
 		{
 			if (pCache->m_iFlightState == FlightCacheStateEnum::Failed)
 				return false;
-
-			CTraceFilterCollideable filter(tTarget.m_pEntity);
-			filter.m_iPlayer = PLAYER_NONE;
-			filter.m_iObject = bWrangler ? OBJECT_NONE : OBJECT_ALL;
-			filter.m_bMisc = false;
-			int nMask = pCache->m_nCachedMask;
 
 			const int iTargetTick = pCache->m_iImpactTick + m_tInfo.m_iLaunchDelay;
 			const Vec3& vTargetOrigin = !m_tInfo.m_iArmTime && !(m_tInfo.m_bIgnoreTiming && iFlags == PointFlagsEnum::Lob) && iTargetTick >= 0 && iTargetTick < int(m_vTargetPath.size())
@@ -1721,35 +1729,7 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 			if (!ValidateSplashImpact(m_tInfo, pCache->m_vImpactPos, pCache->m_vImpactNormal, vTargetOrigin, iType, pCache->m_iHitTick))
 				return false;
 
-			if (pCache->m_iFlightState == FlightCacheStateEnum::ImpactHit)
-			{
-				if (Vars::Aimbot::Projectile::IntervalRetest.Value && iTraceInterval != 1)
-				{
-					CGameTrace trace3 = {};
-					int iTicks = int(pCache->m_vPath.size());
-					if (m_tInfo.m_flGravity)
-						iTicks -= TIME_TO_TICKS(m_tInfo.m_flBoundsTime);
-					int iInterval = pCache->m_iHitTick % iTraceInterval ? pCache->m_iHitTick % iTraceInterval : iTraceInterval;
-					const bool bCurved = m_tInfo.m_flGravity || F::ProjSim.m_bPhysics;
-					int iStart = (!bCurved || iTraceInterval <= 5) ? std::max(1, pCache->m_iHitTick - iInterval + 1) : 1;
-					int iStep = (bCurved && iTraceInterval > 5) ? 2 : 1;
-
-					for (int i = iTicks - 1; i >= iStart; i -= iStep)
-					{
-						const int iPrev = std::max(iStart - 1, i - iStep);
-						SDK::TraceHull(pCache->m_vPath[iPrev], pCache->m_vPath[i], -pCache->m_vCachedHull, pCache->m_vCachedHull, nMask, &filter, &trace3);
-						if (trace3.DidHit())
-						{
-							pCache->m_iFlightState = FlightCacheStateEnum::Failed;
-							return false;
-						}
-					}
-				}
-
-				for (int i = 0; i < pCache->m_iPopCount && !pCache->m_vPath.empty(); i++)
-					pCache->m_vPath.pop_back();
-				pCache->m_iFlightState = FlightCacheStateEnum::Verified;
-			}
+			pCache->m_iFlightState = FlightCacheStateEnum::Verified;
 
 			m_tProjInfo.m_vAng = pCache->m_vLaunchAng;
 			m_tProjInfo.m_vPath = pCache->m_vPath;
@@ -1886,6 +1866,11 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 		else
 			SDK::TraceHull(vStart, vEnd, -m_tProjInfo.m_vHull, m_tProjInfo.m_vHull, nMask, &filter, &trace);
 
+		CTraceFilterProjectileClearance clearanceFilter(filter, tTarget.m_pEntity);
+		bool bClearanceHit = false;
+		if (!TraceProjectileClearance(vStart, trace.DidHit() ? trace.endpos : vEnd, m_tProjInfo.m_vHull, nMask, clearanceFilter, trace, bClearanceHit))
+			return false;
+
 		const float flRadiusSqr = iType != PointTypeEnum::Direct ? powf(m_tProjInfo.m_flVelocity * TICK_INTERVAL + m_tProjInfo.m_vHull.z, 2) : std::numeric_limits<float>::max();
 		const int iTimingTolerance = TIME_TO_TICKS(m_tInfo.m_flBoundsTime);
 
@@ -1919,12 +1904,9 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 				pCache->m_iCachedSimTime = iSimTime;
 				pCache->m_iHitTick = iSimTime;
 				pCache->m_iImpactTick = iSimTime;
-				pCache->m_iPopCount = 0;
 				pCache->m_vImpactPos = trace.endpos;
 				pCache->m_vImpactNormal = trace.plane.normal;
 				pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
-				pCache->m_vCachedHull = m_tProjInfo.m_vHull;
-				pCache->m_nCachedMask = nMask;
 				pCache->m_vPath = m_tProjInfo.m_vPath;
 				pCache->m_bPathSet = true;
 			}
@@ -1980,12 +1962,9 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 					pCache->m_iCachedSimTime = iSimTime;
 					pCache->m_iHitTick = n;
 					pCache->m_iImpactTick = n;
-					pCache->m_iPopCount = 0;
 					pCache->m_vImpactPos = trace.endpos;
 					pCache->m_vImpactNormal = trace.plane.normal;
 					pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
-					pCache->m_vCachedHull = m_tProjInfo.m_vHull;
-					pCache->m_nCachedMask = nMask;
 					pCache->m_vPath = m_tProjInfo.m_vPath;
 					pCache->m_bPathSet = true;
 				}
@@ -2002,12 +1981,9 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 			pCache->m_iCachedSimTime = iSimTime;
 			pCache->m_iHitTick = n;
 			pCache->m_iImpactTick = n;
-			pCache->m_iPopCount = 0;
 			pCache->m_vImpactPos = trace.endpos;
 			pCache->m_vImpactNormal = trace.plane.normal;
 			pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
-			pCache->m_vCachedHull = m_tProjInfo.m_vHull;
-			pCache->m_nCachedMask = nMask;
 			pCache->m_vPath = m_tProjInfo.m_vPath;
 			pCache->m_bPathSet = true;
 		}
@@ -2053,9 +2029,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 	{
 		F::ProjSim.RunTick(m_tProjInfo);
 
-		if (iTraceInterval != 1 && n % iTraceInterval && n != iSimTime)
-			continue;
-
 		if (bTargetPath && n + m_tInfo.m_iLaunchDelay < int(m_vTargetPath.size()))
 		{
 			vTargetPos = m_vTargetPath[n + m_tInfo.m_iLaunchDelay];
@@ -2067,7 +2040,7 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 		Vec3 vOld = vNew; vNew = F::ProjSim.GetOrigin();
 		SDK::TraceHull(vOld, vNew, -m_tProjInfo.m_vHull, m_tProjInfo.m_vHull, nMask, &filter, &trace);
 #ifdef SPLASH_DEBUG5
-		s_mTraceCount[std::format(__FUNCTION__": trace ({})", iTraceInterval)]++;
+		s_mTraceCount[__FUNCTION__": trace"]++;
 #endif
 #ifdef SPLASH_DEBUG4
 		G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(vOld, trace.endpos), I::GlobalVars->curtime + 5.f, Color_t(255, 0, 0));
@@ -2096,8 +2069,7 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 				bValid = !trace.DidHit() && n == iSimTime; break;
 			}
 
-			int iPopCount = 0;
-			int iImpactTick = n;
+			const int iImpactTick = n;
 			if (!bValid && bCanCache)
 			{
 				pCache->m_iFlightState = FlightCacheStateEnum::Failed;
@@ -2106,16 +2078,32 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 				bCacheUpdated = true;
 			}
 
+			if (bValid)
+			{
+				CTraceFilterProjectileClearance clearanceFilter(filter, tTarget.m_pEntity);
+				for (size_t i = 0; i < m_tProjInfo.m_vPath.size(); i++)
+				{
+					if (bMovingCarts)
+						F::CartSim.PoseCarts(TICKS_TO_TIME(int(i) + 1 + m_tInfo.m_iLaunchDelay));
+					const Vec3& vEnd = i + 1 < m_tProjInfo.m_vPath.size() ? m_tProjInfo.m_vPath[i + 1] : trace.endpos;
+					bool bClearanceHit = false;
+					bValid = TraceProjectileClearance(m_tProjInfo.m_vPath[i], vEnd, m_tProjInfo.m_vHull, nMask, clearanceFilter, trace, bClearanceHit);
+					if (!bValid || bClearanceHit)
+						break;
+				}
+				if (bMovingCarts)
+					F::CartSim.PoseCarts(TICKS_TO_TIME(n + m_tInfo.m_iLaunchDelay));
+				if (!bValid && bCanCache)
+				{
+					pCache->m_iFlightState = FlightCacheStateEnum::Failed;
+					pCache->m_iCachedSimTime = iSimTime;
+					pCache->m_iHitTick = n;
+					bCacheUpdated = true;
+				}
+			}
+
 			if (bValid && iType != PointTypeEnum::Direct)
 			{
-				if (iTraceInterval != 1)
-				{
-					int iInterval = n % iTraceInterval ? n % iTraceInterval : iTraceInterval;
-					const float flRemaining = iInterval * (1.f - trace.fraction);
-					iPopCount = int(ceilf(flRemaining));
-					iImpactTick -= int(flRemaining);
-				}
-
 				const int iTargetTick = iImpactTick + m_tInfo.m_iLaunchDelay;
 				const Vec3& vTargetOrigin = !m_tInfo.m_iArmTime && !(m_tInfo.m_bIgnoreTiming && iFlags == PointFlagsEnum::Lob)
 					&& iTargetTick >= 0 && iTargetTick < int(m_vTargetPath.size()) ? m_vTargetPath[iTargetTick] : tTarget.m_vPos;
@@ -2133,12 +2121,9 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 					pCache->m_iCachedSimTime = iSimTime;
 					pCache->m_iHitTick = n;
 					pCache->m_iImpactTick = iImpactTick;
-					pCache->m_iPopCount = iPopCount;
 					pCache->m_vImpactPos = trace.endpos;
 					pCache->m_vImpactNormal = trace.plane.normal;
 					pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
-					pCache->m_vCachedHull = m_tProjInfo.m_vHull;
-					pCache->m_nCachedMask = nMask;
 					pCache->m_vPath = m_tProjInfo.m_vPath;
 					pCache->m_bPathSet = true;
 					bCacheUpdated = true;
@@ -2152,62 +2137,8 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 				G::BoxStorage.emplace_back(vPoint, -vHull, vHull, Vec3(), I::GlobalVars->curtime + 5.f, Color_t(255, 0, 0), Color_t(0, 0, 0, 0));
 #endif
 
-			if (bValid && Vars::Aimbot::Projectile::IntervalRetest.Value && iTraceInterval != 1)
-			{
-				CGameTrace trace2 = {}; Vec3 vOld, vNew;
-				int iTicks = int(m_tProjInfo.m_vPath.size());
-				if (m_tInfo.m_flGravity)
-					iTicks -= iTimingTolerance;
-				int iInterval = n % iTraceInterval ? n % iTraceInterval : iTraceInterval;
-				const bool bCurved = m_tProjInfo.m_flGravity || F::ProjSim.m_bPhysics;
-				int iStart = (!bCurved || iTraceInterval <= 5) ? std::max(1, n - iInterval + 1) : 1;
-				int iStep = (bCurved && iTraceInterval > 5) ? 2 : 1;
-
-				for (int i = iTicks - 1; i >= iStart; i -= iStep)
-				{
-					if (bTargetPath && bModifyTarget)
-					{
-						const int iIdx = i + m_tInfo.m_iLaunchDelay;
-						if (iIdx >= 0 && iIdx < int(m_vTargetPath.size()))
-							tTarget.m_pEntity->SetAbsOrigin(m_vTargetPath[iIdx]);
-					}
-					if (bMovingCarts)
-						F::CartSim.PoseCarts(TICKS_TO_TIME(i + m_tInfo.m_iLaunchDelay));
-					const int iPrev = std::max(iStart - 1, i - iStep);
-					vOld = m_tProjInfo.m_vPath[iPrev], vNew = m_tProjInfo.m_vPath[i];
-					SDK::TraceHull(vOld, vNew, -m_tProjInfo.m_vHull, m_tProjInfo.m_vHull, nMask, &filter, &trace2);
-					bValid = !trace2.DidHit() || (iType == PointTypeEnum::Direct && trace2.m_pEnt == tTarget.m_pEntity && iSimTime - i < iTimingTolerance);
-#ifdef SPLASH_DEBUG5
-					s_mTraceCount[__FUNCTION__": trace (retest)"]++;
-#endif
-#ifdef SPLASH_DEBUG4
-					G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(trace2.startpos, trace2.endpos), I::GlobalVars->curtime + 5.f, Color_t(255, 255, 0));
-					if (!bValid)
-						G::BoxStorage.emplace_back(trace2.endpos, -vHull, vHull, Vec3(), I::GlobalVars->curtime + 5.f, Color_t(255, 255, 0), Color_t(0, 0, 0, 0));
-#endif
-
-					if (!bValid)
-						break;
-				}
-				if (bTargetPath && bModifyTarget)
-					tTarget.m_pEntity->SetAbsOrigin(vTargetPos);
-				if (!bValid && bCanCache)
-				{
-					pCache->m_iFlightState = FlightCacheStateEnum::Failed;
-					pCache->m_iCachedSimTime = iSimTime;
-					pCache->m_iHitTick = n;
-					bCacheUpdated = true;
-				}
-			}
-
 			if (bValid)
 			{
-				if (iTraceInterval != 1 && iType != PointTypeEnum::Direct)
-				{
-					for (int i = 0; i < iPopCount && !m_tProjInfo.m_vPath.empty(); i++)
-						m_tProjInfo.m_vPath.pop_back();
-				}
-
 				if (tTarget.m_nAimedHitbox == HITBOX_HEAD)
 				{
 					if (bTarget && !bSecondTest)
@@ -2228,12 +2159,9 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 					pCache->m_iCachedSimTime = iSimTime;
 					pCache->m_iHitTick = n;
 					pCache->m_iImpactTick = iImpactTick;
-					pCache->m_iPopCount = 0;
 					pCache->m_vImpactPos = trace.endpos;
 					pCache->m_vImpactNormal = trace.plane.normal;
 					pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
-					pCache->m_vCachedHull = m_tProjInfo.m_vHull;
-					pCache->m_nCachedMask = nMask;
 					pCache->m_vPath = m_tProjInfo.m_vPath;
 					pCache->m_bPathSet = true;
 					bCacheUpdated = true;
@@ -2658,6 +2586,7 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 	m_tInfo.m_vAngFix = Math::VectorAngles(vVelocity);
 
 	m_tInfo.m_vHull = m_tProjInfo.m_vHull.Min(3);
+	m_tInfo.m_vProjectileHull = m_tProjInfo.m_vHull;
 	m_tInfo.m_vOffset = m_tProjInfo.m_vPos - m_tInfo.m_vLocalEye; m_tInfo.m_vOffset.y *= -1;
 	m_tInfo.m_flOffsetTime = m_tInfo.m_vOffset.Length() / m_tInfo.m_flVelocity;
 	if (auto pSpecial = F::ProjSim.m_pSpecial)
@@ -3538,7 +3467,8 @@ bool CAimbotProjectile::RunMain(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUser
 			case TF_WEAPON_BAT_WOOD:
 			case TF_WEAPON_BAT_GIFTWRAP:
 			case TF_WEAPON_LUNCHBOX:
-				pCmd->buttons |= IN_ATTACK2, pCmd->buttons &= ~IN_ATTACK;
+				if (bLegitReady)
+					pCmd->buttons |= IN_ATTACK2, pCmd->buttons &= ~IN_ATTACK;
 				break;
 			case TF_WEAPON_LASER_POINTER:
 				pCmd->buttons &= ~IN_ATTACK2; // We are not ready to fire yet
@@ -3589,6 +3519,10 @@ bool CAimbotProjectile::RunMain(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUser
 					pCmd->buttons |= IN_ATTACK;
 				else
 					pCmd->buttons &= ~IN_ATTACK;
+				break;
+			case TF_WEAPON_BAT_WOOD:
+			case TF_WEAPON_BAT_GIFTWRAP:
+			case TF_WEAPON_LUNCHBOX:
 				break;
 			default:
 				pCmd->buttons &= ~IN_ATTACK;
@@ -4212,10 +4146,6 @@ bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin,
 	Vec3 vNew = F::ProjSim.GetOrigin();
 	int iTimingTolerance = TIME_TO_TICKS(m_tInfo.m_flBoundsTime);
 	float flRadiusSqr = powf(m_tProjInfo.m_flVelocity * TICK_INTERVAL + m_tProjInfo.m_vHull.z, 2);
-	uint8_t iTraceInterval = iFlags == PointFlagsEnum::Lob ? Vars::Aimbot::Projectile::LobTraceInterval.Value
-		: iType != PointTypeEnum::Direct ? Vars::Aimbot::Projectile::SplashTraceInterval.Value
-		: Vars::Aimbot::Projectile::DirectTraceInterval.Value;
-
 	const RestoreInfo_t tOriginal = { tTarget.m_pEntity->GetAbsOrigin(), tTarget.m_pEntity->m_vecMins(), tTarget.m_pEntity->m_vecMaxs() };
 	tTarget.m_pEntity->SetAbsOrigin(tTarget.m_vPos);
 	tTarget.m_pEntity->m_vecMins() = { std::clamp(tTarget.m_pEntity->m_vecMins().x, -24.f, 0.f), std::clamp(tTarget.m_pEntity->m_vecMins().y, -24.f, 0.f), tTarget.m_pEntity->m_vecMins().z };
@@ -4223,9 +4153,6 @@ bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin,
 	for (int n = 1; n <= iSimTime; n++)
 	{
 		F::ProjSim.RunTick(m_tProjInfo);
-
-		if (iTraceInterval != 1 && n % iTraceInterval && n != iSimTime)
-			continue;
 
 		Vec3 vOld = vNew; vNew = F::ProjSim.GetOrigin();
 		SDK::TraceHull(vOld, vNew, -m_tProjInfo.m_vHull, m_tProjInfo.m_vHull, nMask, &filter, &trace);
@@ -4253,44 +4180,24 @@ bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin,
 				bValid = !trace.DidHit(); break;
 			}
 
-			if (bValid && iType != PointTypeEnum::Direct)
+			if (bValid)
 			{
-				bValid = ValidateSplashImpact(m_tInfo, trace.endpos, trace.plane.normal, tTarget.m_vPos, iType, n);
-			}
-
-			if (bValid && Vars::Aimbot::Projectile::IntervalRetest.Value && iTraceInterval != 1)
-			{
-				CGameTrace trace2 = {}; Vec3 vOld, vNew;
-				int iTicks = int(m_tProjInfo.m_vPath.size());
-				if (m_tInfo.m_flGravity)
-					iTicks -= iTimingTolerance;
-				int iInterval = n % iTraceInterval ? n % iTraceInterval : iTraceInterval;
-				const bool bCurved = m_tProjInfo.m_flGravity || F::ProjSim.m_bPhysics;
-				int iStart = (!bCurved || iTraceInterval <= 5) ? std::max(1, n - iInterval + 1) : 1;
-				int iStep = (bCurved && iTraceInterval > 5) ? 2 : 1;
-
-				for (int i = iTicks - 1; i >= iStart; i -= iStep)
+				CTraceFilterProjectileClearance clearanceFilter(filter, tTarget.m_pEntity);
+				for (size_t i = 0; i < m_tProjInfo.m_vPath.size(); i++)
 				{
-					const int iPrev = std::max(iStart - 1, i - iStep);
-					vOld = m_tProjInfo.m_vPath[iPrev], vNew = m_tProjInfo.m_vPath[i];
-					SDK::TraceHull(vOld, vNew, -m_tProjInfo.m_vHull, m_tProjInfo.m_vHull, nMask, &filter, &trace2);
-					bValid = !trace2.DidHit();
-
-					if (!bValid)
+					const Vec3& vEnd = i + 1 < m_tProjInfo.m_vPath.size() ? m_tProjInfo.m_vPath[i + 1] : trace.endpos;
+					bool bClearanceHit = false;
+					bValid = TraceProjectileClearance(m_tProjInfo.m_vPath[i], vEnd, m_tProjInfo.m_vHull, nMask, clearanceFilter, trace, bClearanceHit);
+					if (!bValid || bClearanceHit)
 						break;
 				}
 			}
 
+			if (bValid && iType != PointTypeEnum::Direct)
+				bValid = ValidateSplashImpact(m_tInfo, trace.endpos, trace.plane.normal, tTarget.m_vPos, iType, n);
+
 			if (bValid)
 			{
-				if (iTraceInterval != 1 && iType != PointTypeEnum::Direct)
-				{
-					int iInterval = n % iTraceInterval ? n % iTraceInterval : iTraceInterval;
-					int iPopCount = ceilf(iInterval - trace.fraction * iInterval);
-					for (int i = 0; i < iPopCount && !m_tProjInfo.m_vPath.empty(); i++)
-						m_tProjInfo.m_vPath.pop_back();
-				}
-
 				bDidHit = true;
 			}
 			else
@@ -4344,6 +4251,7 @@ bool CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBa
 	}
 	m_tInfo.m_flLatency = bAccountPing ? GetLatency() : 0.f;
 	m_tInfo.m_vHull = pProjectile->m_vecMaxs().Min(3);
+	m_tInfo.m_vProjectileHull = pProjectile->m_vecMaxs();
 	{
 		CGameTrace trace = {};
 		CTraceFilterWorldAndPropsOnly filter = {};

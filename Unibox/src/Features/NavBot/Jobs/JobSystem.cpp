@@ -14,6 +14,7 @@ enum class EJobKind
 	EscapeProjectiles,
 	EscapeDanger,
 	GetHealth,
+	DefendBuildings,
 	Engineer,
 	RunReload,
 	Melee,
@@ -198,7 +199,7 @@ static auto GetHealthScore(CTFPlayer* pLocal, bool bLowPrio) -> float
 		return GetActivePriorityScore(ePriority, 0.f);
 
 	const float flHealth = NavJobUtils::GetHealthFraction(pLocal);
-	const bool bActive = F::NavEngine.m_eCurrentPriority == ePriority;
+	const bool bActive = F::NavEngine.m_eCurrentPriority == ePriority || F::NavBotSupplies.IsSupplyActive(ePriority);
 	const bool bHealing = NavJobUtils::IsBeingHealed(pLocal);
 	float flScore = 0.f;
 
@@ -206,13 +207,14 @@ static auto GetHealthScore(CTFPlayer* pLocal, bool bLowPrio) -> float
 	{
 		if (bActive)
 			flScore = flHealth < NavJobTuning::HEALTH_RESUME_LOW_PRIO ? 340.f + (NavJobTuning::HEALTH_RESUME_LOW_PRIO - flHealth) * 400.f : 0.f;
-		else if (!bHealing && F::NavEngine.m_eCurrentPriority <= PriorityListEnum::Patrol && flHealth <= NavJobTuning::HEALTH_START_LOW_PRIO)
+		else if (!bHealing && F::NavEngine.m_eCurrentPriority <= PriorityListEnum::Patrol
+			&& (flHealth <= NavJobTuning::HEALTH_START_LOW_PRIO || flHealth < 1.f && F::NavBotSupplies.HasNearbyHealthPickup(pLocal)))
 			flScore = 260.f + (NavJobTuning::HEALTH_START_LOW_PRIO - flHealth) * 350.f;
 	}
 	else
 	{
 		if (bActive)
-			flScore = flHealth < NavJobTuning::HEALTH_RESUME ? 900.f + (NavJobTuning::HEALTH_RESUME - flHealth) * 500.f : 0.f;
+			flScore = flHealth < NavJobTuning::HEALTH_RESUME ? 1100.f + (NavJobTuning::HEALTH_RESUME - flHealth) * 500.f : 0.f;
 		else if (!bHealing)
 		{
 			if (flHealth < 0.25f)
@@ -235,7 +237,17 @@ static auto GetAmmoScore(CTFPlayer* pLocal) -> float
 	if (!pLocal || F::VSHController.IsBossLocal() || !NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::SearchAmmo))
 		return GetActivePriorityScore(PriorityListEnum::GetAmmo, 0.f);
 
-	return GetActivePriorityScore(PriorityListEnum::GetAmmo, F::NavBotSupplies.GetAmmoNeed(F::NavEngine.m_eCurrentPriority == PriorityListEnum::GetAmmo));
+	return GetActivePriorityScore(PriorityListEnum::GetAmmo, F::NavBotSupplies.GetAmmoNeed(
+		F::NavEngine.m_eCurrentPriority == PriorityListEnum::GetAmmo || F::NavBotSupplies.IsSupplyActive(PriorityListEnum::GetAmmo), pLocal));
+}
+
+static auto GetDefendBuildingsScore(CTFPlayer* pLocal) -> float
+{
+	if (!pLocal || !F::NavBotEngineer.IsEngieMode(pLocal))
+		return 0.f;
+
+	const float flScore = F::NavBotEngineer.GetDefenseScore(pLocal);
+	return flScore > 0.f ? GetActivePriorityScore(PriorityListEnum::Engineer, flScore) : 0.f;
 }
 
 static auto GetEngineerScore(CTFPlayer* pLocal) -> float
@@ -246,18 +258,23 @@ static auto GetEngineerScore(CTFPlayer* pLocal) -> float
 	const auto pSentry = F::NavBotEngineer.m_pMySentryGun;
 	const auto pDispenser = F::NavBotEngineer.m_pMyDispenser;
 	float flScore = 0.f;
-	if (!pSentry || pSentry->m_bPlacing())
+	if (pLocal->m_bCarryingObject())
+		flScore = 1050.f;
+	else if (!pSentry || pSentry->m_bPlacing())
 		flScore = 960.f;
 	else if (G::SavedDefIndexes[SLOT_MELEE] == Engi_t_TheGunslinger)
-		flScore = F::NavBotEngineer.m_flDistToSentry >= 1800.f ? 900.f : 0.f;
+		flScore = F::NavBotEngineer.m_flDistToSentry >= 1800.f ? 900.f
+			: F::NavBotEngineer.m_flDistToSentry <= 800.f && (!pDispenser || pDispenser->m_bPlacing()) ? 860.f : 0.f;
 	else if (F::NavBotEngineer.BuildingNeedsToBeSmacked(pSentry))
-		flScore = 1050.f;
+		flScore = 1010.f;
 	else if (!pDispenser || pDispenser->m_bPlacing())
 		flScore = 860.f;
 	else if (F::NavBotEngineer.BuildingNeedsToBeSmacked(pDispenser))
-		flScore = 980.f;
+		flScore = 960.f;
 	else if (F::NavBotEngineer.HasHelpTarget())
 		flScore = 780.f - std::min(F::NavBotEngineer.m_flDistToHelpTarget, 1500.f) * 0.04f;
+	else
+		flScore = 780.f;
 
 	return GetActivePriorityScore(PriorityListEnum::Engineer, flScore);
 }
@@ -424,13 +441,16 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 		return tResult;
 
 	const bool bZombie = F::ZIController.IsZombie();
+	const float flDefendScore = bZombie ? 0.f : GetDefendBuildingsScore(pLocal);
+	const float flEngineerScore = bZombie ? 0.f : GetEngineerScore(pLocal);
 	std::array aCandidates =
 	{
 		JobCandidate_t{ EJobKind::EscapeSpawn, GetEscapeSpawnScore(pLocal) },
 		JobCandidate_t{ EJobKind::EscapeProjectiles, GetProjectileEscapeScore(pLocal) },
 		JobCandidate_t{ EJobKind::EscapeDanger, GetEscapeDangerScore(pLocal) },
 		JobCandidate_t{ EJobKind::GetHealth, bZombie ? 0.f : GetHealthScore(pLocal, false) },
-		JobCandidate_t{ EJobKind::Engineer, bZombie ? 0.f : GetEngineerScore(pLocal) },
+		JobCandidate_t{ EJobKind::DefendBuildings, flDefendScore },
+		JobCandidate_t{ EJobKind::Engineer, flEngineerScore },
 		JobCandidate_t{ EJobKind::RunReload, bZombie ? 0.f : GetRunReloadScore(pLocal) },
 		JobCandidate_t{ EJobKind::Melee, GetMeleeScore(pLocal) },
 		JobCandidate_t{ EJobKind::GetAmmo, bZombie ? 0.f : GetAmmoScore(pLocal) },
@@ -442,6 +462,17 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 		JobCandidate_t{ EJobKind::GroupWithOthers, GetGroupWithOthersScore() },
 		JobCandidate_t{ EJobKind::Roam, GetRoamScore() }
 	};
+
+	const float flEngieFloor = std::max(flDefendScore, flEngineerScore);
+	if (flEngieFloor > 0.f && F::NavBotEngineer.IsEngieMode(pLocal))
+	{
+		for (auto& tCandidate : aCandidates)
+			if (tCandidate.m_eKind == EJobKind::Capture || tCandidate.m_eKind == EJobKind::Melee
+				|| tCandidate.m_eKind == EJobKind::RunReload || tCandidate.m_eKind == EJobKind::SafeReload
+				|| tCandidate.m_eKind == EJobKind::SnipeSentry || tCandidate.m_eKind == EJobKind::StayNear
+				|| tCandidate.m_eKind == EJobKind::GroupWithOthers)
+				tCandidate.m_flScore = std::min(tCandidate.m_flScore, flEngieFloor - 1.f);
+	}
 
 	while (auto pCandidate = FindBestCandidate(aCandidates))
 	{
@@ -459,6 +490,9 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 			break;
 		case EJobKind::GetHealth:
 			bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Health);
+			break;
+		case EJobKind::DefendBuildings:
+			bHasJob = F::NavBotEngineer.RunDefense(pCmd, pLocal, F::BotUtils.m_tClosestEnemy);
 			break;
 		case EJobKind::Engineer:
 			bHasJob = F::NavBotEngineer.Run(pCmd, pLocal, F::BotUtils.m_tClosestEnemy);
@@ -497,13 +531,15 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 
 		if (bHasJob)
 		{
-			if (pCandidate->m_eKind != EJobKind::Engineer)
+			if (pCandidate->m_eKind != EJobKind::Engineer && pCandidate->m_eKind != EJobKind::DefendBuildings)
 				F::NavBotEngineer.m_eTaskStage = EngineerTaskStageEnum::None;
 
 			tResult.m_bHasJob = true;
 			return tResult;
 		}
 
+		if (pCandidate->m_eKind == EJobKind::Engineer || pCandidate->m_eKind == EJobKind::DefendBuildings)
+			F::NavEngine.CancelPathIf(PriorityListEnum::Engineer);
 		pCandidate->m_flScore = 0.f;
 	}
 

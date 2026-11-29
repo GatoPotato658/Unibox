@@ -30,6 +30,8 @@ private:
 	bool m_bScopeKeep = false;
 	bool m_bScopeClearCache = false;
 	Timer m_tScopeTimer = {};
+	int m_iRequestedSlot = -1;
+	bool m_bRequestedForce = false;
 	bool m_bRevKeep = false;
 	bool m_bRevClearCache = false;
 	Timer m_tRevTimer = {};
@@ -50,11 +52,6 @@ private:
 	{
 		Vec3 m_vAngles = {};
 		Vec3 m_vVelocity = {};
-		Vec3 m_vGoalPrev = {};
-		Vec3 m_vFlickFrom = {};
-		Vec3 m_vFlickTotal = {};
-		float m_flFlickStart = 0.f;
-		float m_flFlickDur = 0.f;
 		float m_flLastTime = 0.f;
 		bool m_bInitialized = false;
 	};
@@ -63,26 +60,19 @@ private:
 	{
 		int m_iTarget = 0;
 		int m_iLastCommand = -1;
-		Vec3 m_vAimPoint = {};
-		Vec3 m_vAimVel = {};
+		Vec3 m_vLastGoal = {};
+		Vec3 m_vGoalVelocity = {};
 		Vec3 m_vBias = {};
-		Vec3 m_vPrevSubjVel = {};
-		float m_flNextSample = 0.f;
+		Vec3 m_vBiasGoal = {};
+		Vec3 m_vOvershoot = {};
 		float m_flNextBias = 0.f;
 		float m_flReactUntil = 0.f;
 		float m_flLastSeen = 0.f;
-		float m_flPrevErr = 0.f;
-		float m_flPrevYaw = 0.f;
-		float m_flSteadySince = 0.f;
 		float m_flFireAt = 0.f;
-		float m_flAnchorSince = 0.f;
-		float m_flResettleUntil = 0.f;
 		float m_flCommitUntil = 0.f;
-		float m_flMousepad = 0.f;
-		float m_flPhase = 0.f;
-		Vec3 m_vSnapFrom = {};
-		float m_flSnapStart = 0.f;
 		LegitMotion_t m_tMotion = {};
+		bool m_bSecondary = false;
+		bool m_bReacted = false;
 		bool m_bReady = false;
 	};
 
@@ -96,9 +86,9 @@ private:
 		Vec3 m_vPathGoal = {};
 		Vec3 m_vPathDest = {};
 		Vec3 m_vPathDirection = {};
+		Vec3 m_vIdleDirection = {};
 		Vec3 m_vThreatPoint = {};
 		Vec3 m_vGlanceGoal = {};
-		Vec3 m_vGlanceCurrent = {};
 		Vec3 m_vOpening = {};
 		int m_iThreat = -1;
 		float m_flTargetSeen = 0.f;
@@ -112,11 +102,9 @@ private:
 		float m_flNextTargetScan = 0.f;
 		float m_flNextThreatScan = 0.f;
 		float m_flOpeningUntil = 0.f;
-		float m_flAnchorSince = 0.f;
-		float m_flResettleUntil = 0.f;
-		float m_flMousepad = 0.f;
 		bool m_bTargetValid = false;
 		bool m_bGlancing = false;
+		bool m_bSilent = false;
 		LegitMotion_t m_tMotion = {};
 	};
 
@@ -125,12 +113,11 @@ private:
 	std::unordered_map<int, float> m_mSeenTimes;
 
 	float GetLegitSkill();
-	float GetLegitTrackInterval();
-	void AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, float flDt, float flMaxRate, float flMinRate, float flPitchScale, float* pAnchorSince, float* pResettleUntil, float* pMousepad, bool bAllowFlick = true);
+	void AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, const Vec3& vGoalVelocity, float flDt, float flResponse, float flMaxRate, float flMaxAcceleration);
 	float GetLegitReactionTime();
 	bool IsLegitShotClear(CTFPlayer* pLocal, CBaseEntity* pTarget, const Vec3& vAngles);
 	CBaseEntity* FindLegitThreat(CTFPlayer* pLocal, const Vec3& vEye);
-	CBaseEntity* FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore = nullptr);
+	CBaseEntity* FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pHealingTarget, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore = nullptr);
 	Vec3 GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vDest, const Vec3& vPathDirection, bool bAllowSteep);
 	Vec3 GetLegitActorPoint(CBaseEntity* pActor);
 
@@ -151,7 +138,8 @@ public:
 
 	bool GetDormantOrigin(int iIndex, Vector* pOut = nullptr);
 
-	void SetSlot(CTFPlayer* pLocal, int iSlot);
+	void SetSlot(CTFPlayer* pLocal, int iSlot, bool bForce = false);
+	void ApplySlot(CTFPlayer* pLocal, CUserCmd* pCmd);
 
 	void LookAtPath(CUserCmd* pCmd, Vec2 vDest, Vec3 vLocalEyePos, bool bSilent);
 	void LookAtPath(CUserCmd* pCmd, Vec3 vWishAngles, Vec3 vLocalEyePos, bool bSilent, bool bSmooth = true);
