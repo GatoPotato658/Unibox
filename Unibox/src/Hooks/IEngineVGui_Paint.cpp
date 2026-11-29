@@ -13,6 +13,7 @@
 #include "../Features/Misc/AutoTranslate/AutoTranslate.h"
 #include "../Features/Visuals/Materials/Materials.h"
 #include "../Features/Debug/Debug.h"
+#include "../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 #ifndef TEXTMODE
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
 #endif
@@ -46,7 +47,10 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 
 		{
 			CTFPlayer* pCacheFor = SDK::TakingScreenshot() ? nullptr : pLocal;
-			F::ESP.CacheDrawInfo(pCacheFor);
+			{
+				PROJ_FRAME("ESP CacheDrawInfo", -1);
+				F::ESP.CacheDrawInfo(pCacheFor);
+			}
 			F::Aimbot.CacheDrawInfo(pCacheFor);
 			F::Visuals.CacheBestAimPos(pCacheFor);
 			F::Hitmarker.CacheDrawInfo(pCacheFor);

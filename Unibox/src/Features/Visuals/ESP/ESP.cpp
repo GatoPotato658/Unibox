@@ -8,6 +8,7 @@
 #include "../../Simulation/ProjectileSimulation/ProjectileSimulation.h"
 #include "../../ImGui/IndicatorPanel.h"
 #include "../../ImGui/Render.h"
+#include "../../Aimbot/AimbotProjectile/ProjProfiler.h"
 #include <cstdarg>
 #ifndef TEXTMODE
 #include <wrl/client.h>
@@ -1162,8 +1163,11 @@ void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 
 void CESP::CacheBones(CTFPlayer* pPlayer, const Vec3& vOffset, ESPDrawEntity_t& tOut)
 {
-	if (!pPlayer->SetupBones(s_aBones, MAXSTUDIOBONES, BONE_USED_BY_ANYTHING, I::GlobalVars->curtime))
-		return;
+	{
+		PROJ_ZONE(ESPSkeletonBones);
+		if (!pPlayer->SetupBones(s_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, I::GlobalVars->curtime))
+			return;
+	}
 
 	static constexpr int aHitboxes[] = {
 		HITBOX_HEAD, HITBOX_SPINE2, HITBOX_PELVIS,

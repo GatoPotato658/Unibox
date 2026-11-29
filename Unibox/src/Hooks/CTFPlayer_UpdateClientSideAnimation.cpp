@@ -8,7 +8,7 @@ MAKE_HOOK(CTFPlayer_UpdateClientSideAnimation, S::CTFPlayer_UpdateClientSideAnim
 	DEBUG_RETURN(CTFPlayer_UpdateClientSideAnimation, rcx);
 
 	auto pPlayer = reinterpret_cast<CTFPlayer*>(rcx);
-	if ((!Vars::Visuals::Removals::Interpolation.Value && !F::Resolver.GetAngles(pPlayer) || G::UpdatingAnims)
+	if ((G::UpdatingAnims || (!Vars::Visuals::Removals::Interpolation.Value && !F::Resolver.GetAngles(pPlayer)))
 		&& (pPlayer->entindex() != I::EngineClient->GetLocalPlayer() || I::EngineClient->IsPlayingDemo()))
 		CALL_ORIGINAL(rcx);
 }

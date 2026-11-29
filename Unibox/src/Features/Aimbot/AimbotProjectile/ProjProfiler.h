@@ -4,7 +4,7 @@
 #include <array>
 #include <vector>
 
-Enum(ProjZone, Root, TargetSelect, CanHit, MoveInit, MoveStrafe, MoveTick, MoveRestore, ProjGetInfo, ProjInit, ProjTick, TickLoop, CalcAngle, SplashSetup, SplashPoints, HandleDirect, HandleSplash, HandlePoint, TestAngle, Trace, TraceHull, FrameStageEngine, EntityStore, PlayerStore, BacktrackStore, MoveStore, CartStore, CritStore, DetonateStore, VisualStore, DetectionStore, RenderCache, Count)
+Enum(ProjZone, Root, TargetSelect, CanHit, MoveInit, MoveStrafe, MoveTick, MoveRestore, ProjGetInfo, ProjInit, ProjTick, TickLoop, CalcAngle, SplashSetup, SplashPoints, HandleDirect, HandleSplash, HandlePoint, TestAngle, Trace, TraceHull, FrameStageEngine, EntityStore, PlayerStore, BacktrackStore, MoveStore, CartStore, CritStore, DetonateStore, VisualStore, DetectionStore, RenderCache, BacktrackBones, BacktrackAimBones, ESPSkeletonBones, EntityAnimationReplay, EntityAnimationReplayTick, EngineBuildTransformations, HitboxOnlySetupBones, Count)
 Enum(ProjCounter, CanHits, MoveTicks, MoveTicksCached, ProjTicksSimple, ProjTicksPhysics, CalcAngles, CalcAnglesTwoPass, TestAngles, TestAnglesHit, SecondTests, HandlePoints, DirectPoints, SplashHistory, SplashSetupPoints, SplashPointsGenerated, Count)
 
 struct ProjZone_t

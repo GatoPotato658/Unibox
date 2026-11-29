@@ -7,6 +7,7 @@
 #include "../ImGui/IndicatorPanel.h"
 #include "../Visuals/Groups/Groups.h"
 #include "../Resolver/Resolver.h"
+#include "../Aimbot/AimbotProjectile/ProjProfiler.h"
 
 void CBacktrack::Reset()
 {
@@ -421,10 +422,13 @@ static bool SetupFallbackHitboxBones(CBaseEntity* pEntity, TickRecord& tRecord)
 	const Vec3 vOldAbsAngles = pPlayer->GetAbsAngles();
 	pPlayer->SetAbsOrigin(pPlayer->m_vecOrigin());
 	pPlayer->SetAbsAngles(pPlayer->m_angRotation());
-	pPlayer->InvalidateBoneCache();
 
 	F::Backtrack.SetSettingUpBones(true);
-	const bool bSetup = pPlayer->SetupBones(tRecord.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, pPlayer->m_flSimulationTime());
+	bool bSetup = false;
+	{
+		PROJ_ZONE(BacktrackBones);
+		bSetup = pPlayer->SetupHitboxBones(tRecord.m_aBones, MAXSTUDIOBONES, pPlayer->m_flSimulationTime());
+	}
 	F::Backtrack.SetSettingUpBones(false);
 
 	pPlayer->SetAbsOrigin(vOldAbsOrigin);
@@ -517,16 +521,29 @@ void CBacktrack::MakeRecords(bool bBacktrackVisuals, bool bTeamBacktrackVisuals)
 			pPlayer->SetAbsOrigin(vOrigin);
 		if (bAnglesDiff)
 			pPlayer->SetAbsAngles(vAngles);
-		pPlayer->InvalidateBoneCache();
+		if (iBoneMask != BONE_USED_BY_HITBOX)
+			pPlayer->InvalidateBoneCache();
 
 		m_bSettingUpBones = true;
-		bool bSetup = pPlayer->SetupBones(tCurRecord.m_aBones, MAXSTUDIOBONES, iBoneMask, flSimTime);
+		bool bSetup = false;
+		{
+			PROJ_ZONE(BacktrackBones);
+			bSetup = iBoneMask == BONE_USED_BY_HITBOX
+				? pPlayer->SetupHitboxBones(tCurRecord.m_aBones, MAXSTUDIOBONES, flSimTime)
+				: pPlayer->SetupBones(tCurRecord.m_aBones, MAXSTUDIOBONES, iBoneMask, flSimTime);
+		}
 		if (bSetup && pPlayer->UsesAimStudio())
 		{
-			if (!tCurRecord.m_pRenderBones || tCurRecord.m_pRenderBones.use_count() != 1)
-				tCurRecord.m_pRenderBones = std::make_shared<std::array<matrix3x4, MAXSTUDIOBONES>>();
-			memcpy(tCurRecord.m_pRenderBones->data(), tCurRecord.m_aBones, sizeof(tCurRecord.m_aBones));
-			bSetup = pPlayer->SetupAimBones(tCurRecord.m_aBones, MAXSTUDIOBONES, iBoneMask, flSimTime);
+			if (bBacktrackVisuals)
+			{
+				if (!tCurRecord.m_pRenderBones || tCurRecord.m_pRenderBones.use_count() != 1)
+					tCurRecord.m_pRenderBones = std::make_shared<std::array<matrix3x4, MAXSTUDIOBONES>>();
+				memcpy(tCurRecord.m_pRenderBones->data(), tCurRecord.m_aBones, sizeof(tCurRecord.m_aBones));
+			}
+			else
+				tCurRecord.m_pRenderBones.reset();
+			PROJ_ZONE(BacktrackAimBones);
+			bSetup = pPlayer->SetupAimBones(tCurRecord.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, flSimTime);
 		}
 		else
 			tCurRecord.m_pRenderBones.reset();
@@ -714,13 +731,18 @@ void CBacktrack::ResolverUpdate(CBaseEntity* pEntity)
 
 	const int iBoneMask = BONE_USED_BY_HITBOX | BONE_USED_BY_VERTEX_MASK;
 	m_bSettingUpBones = true;
-	bool bSetup = pPlayer->SetupBones(tFront.m_aBones, MAXSTUDIOBONES, iBoneMask, tFront.m_flSimTime);
+	bool bSetup = false;
+	{
+		PROJ_ZONE(BacktrackBones);
+		bSetup = pPlayer->SetupBones(tFront.m_aBones, MAXSTUDIOBONES, iBoneMask, tFront.m_flSimTime);
+	}
 	if (bSetup && pPlayer->UsesAimStudio())
 	{
 		if (!tFront.m_pRenderBones || tFront.m_pRenderBones.use_count() != 1)
 			tFront.m_pRenderBones = std::make_shared<std::array<matrix3x4, MAXSTUDIOBONES>>();
 		memcpy(tFront.m_pRenderBones->data(), tFront.m_aBones, sizeof(tFront.m_aBones));
-		bSetup = pPlayer->SetupAimBones(tFront.m_aBones, MAXSTUDIOBONES, iBoneMask, tFront.m_flSimTime);
+		PROJ_ZONE(BacktrackAimBones);
+		bSetup = pPlayer->SetupAimBones(tFront.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, tFront.m_flSimTime);
 	}
 	m_bSettingUpBones = false;
 

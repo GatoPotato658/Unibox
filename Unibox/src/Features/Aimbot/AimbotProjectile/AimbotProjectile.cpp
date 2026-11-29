@@ -2577,7 +2577,7 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 
 	if (!m_tInfo.m_pProjectile
 		? TestAngle(vPoint, vAngles, iSimTime, iType, iFlags, false, pCache)
-		: TestAngle(m_tInfo.m_pProjectile, m_tInfo.m_vLocalEye, vPoint, vAngles, iSimTime, iType, iFlags))
+		: TestAngle(m_tInfo.m_pProjectile, m_tInfo.m_vLocalEye, vPoint, vAngles, iSimTime, iType, iFlags, pCache && pCache->m_bSeam))
 	{
 		bReturn = bTested = true;
 		m_iResult = 1;
@@ -4414,7 +4414,7 @@ void CAimbotProjectile::RunGrapplingHook(CTFPlayer* pLocal, CTFWeaponBase* pWeap
 
 // TestAngle and CanHit shares a bunch of code, possibly merge somehow
 
-bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin, const Vec3& vPoint, Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags)
+bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin, const Vec3& vPoint, Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSeam)
 {
 	PROJ_ZONE(TestAngle);
 	PROJ_COUNT(TestAngles);
@@ -4459,7 +4459,7 @@ bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin,
 	int nMask = MASK_SOLID;
 	F::ProjSim.SetupTrace(filter, nMask, pProjectile);
 
-	if (!m_tProjInfo.m_flGravity)
+	if (!m_tProjInfo.m_flGravity && !bSeam)
 	{
 		SDK::TraceHull(m_tProjInfo.m_vPos, vPoint, -m_tProjInfo.m_vHull, m_tProjInfo.m_vHull, nMask, &filter, &trace);
 		if (Math::FullFraction(m_tProjInfo.m_vPos, vPoint, trace) < 0.999f && trace.m_pEnt != tTarget.m_pEntity)
@@ -4504,7 +4504,7 @@ bool CAimbotProjectile::TestAngle(CBaseEntity* pProjectile, const Vec3& vOrigin,
 				bValid = !trace.DidHit(); break;
 			}
 
-			if (bValid)
+			if (bValid && !bSeam)
 			{
 				CTraceFilterProjectileClearance clearanceFilter(filter, tTarget.m_pEntity);
 				for (size_t i = 0; i < m_tProjInfo.m_vPath.size(); i++)

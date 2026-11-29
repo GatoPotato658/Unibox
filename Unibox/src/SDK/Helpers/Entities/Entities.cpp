@@ -7,6 +7,7 @@
 #include "../../../Features/Resolver/Resolver.h"
 #include "../../../Features/Misc/AutoVote/AutoVote.h"
 #include "../../../Features/Configs/Configs.h"
+#include "../../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 
 static std::array<DormantData, MAX_EDICTS> s_aDormancy = {};
 static std::array<bool, MAX_EDICTS> s_aDormancyValid = {};
@@ -256,6 +257,7 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 
 void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 {
+	PROJ_ZONE(EntityAnimationReplay);
 	F::Resolver.FrameStageNotify();
 
 	const auto& vPlayers = m_aGroups[EntityEnum::PlayerAll];
@@ -274,12 +276,14 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 		if (pPlayer->entindex() == nLocalIndex && !bPlayingDemo) // local player managed in CreateMove
 			continue;
 
-		bool bResolved = F::Resolver.GetAngles(pPlayer);
+		int iDeltaTicks = TIME_TO_TICKS(GetDeltaTime(pPlayer->entindex()));
+		float flYaw = 0.f, flPitch = 0.f;
+		bool bResolved = iDeltaTicks > 0
+			? F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch)
+			: F::Resolver.GetAngles(pPlayer);
+		if (iDeltaTicks <= 0) continue;
 		if (!bDisableinterpolation && !bResolved)
 			continue;
-
-		int iDeltaTicks = TIME_TO_TICKS(GetDeltaTime(pPlayer->entindex()));
-		if (iDeltaTicks <= 0) continue;
 
 		float flOldFrameTime = I::GlobalVars->frametime;
 		float flOldCurTime = I::GlobalVars->curtime;
@@ -292,18 +296,23 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 			I::GlobalVars->curtime = flSimTime - TICKS_TO_TIME(iDeltaTicks - 1 - i);
 			if (bResolved)
 			{
-				float flYaw, flPitch;
-				F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch, nullptr, i + 1 < iDeltaTicks);
-
 				float flOriginalYaw = pPlayer->m_angEyeAnglesY();
 				float flOriginalPitch = pPlayer->m_angEyeAnglesX();
 
-				pPlayer->m_angEyeAnglesY() = flYaw, pPlayer->m_angEyeAnglesX() = flPitch;
-				pPlayer->UpdateClientSideAnimation();
+				if (i + 1 == iDeltaTicks)
+					pPlayer->m_angEyeAnglesY() = flYaw;
+				pPlayer->m_angEyeAnglesX() = flPitch;
+					{
+						PROJ_ZONE(EntityAnimationReplayTick);
+						pPlayer->UpdateClientSideAnimation();
+					}
 				pPlayer->m_angEyeAnglesY() = flOriginalYaw, pPlayer->m_angEyeAnglesX() = flOriginalPitch;
 			}
 			else
-				pPlayer->UpdateClientSideAnimation();
+				{
+					PROJ_ZONE(EntityAnimationReplayTick);
+					pPlayer->UpdateClientSideAnimation();
+				}
 		}
 		G::UpdatingAnims = false;
 		I::GlobalVars->curtime = flOldCurTime;

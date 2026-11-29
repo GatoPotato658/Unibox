@@ -83,6 +83,8 @@ public:
 
 	NETVAR_OFF(m_pStudioHdr, CStudioHdr*, "CBaseAnimating", "m_nMuzzleFlashParity", 16);
 	OFFSET_SIG(m_AnimOverlay, AimAnimationOverlay, CBaseAnimating_AnimOverlayOffset, int, 15);
+	OFFSET_SIG(m_iAccumulatedBoneMask, int, CBaseAnimating_AccumulatedBoneMaskOffset, int, 9);
+	OFFSET_SIG_ADD(m_iPrevBoneMask, int, CBaseAnimating_AccumulatedBoneMaskOffset, int, 9, -4);
 	NETVAR_OFF(m_CachedBoneData, CUtlVector<matrix3x4>, "CBaseAnimating", "m_hLightingOrigin", -88);
 	NETVAR_OFF(m_bSequenceLoops, bool, "CBaseAnimating", "m_flFadeScale", 13);
 
@@ -110,6 +112,7 @@ public:
 	bool SetupAimBones(matrix3x4* pBoneToWorldOut, int nMaxBones, int boneMask, float currentTime);
 	int GetHitboxGroup(int nHitbox);
 	int GetNumOfHitboxes();
+	bool SetupHitboxBones(matrix3x4* pBoneToWorldOut, int nMaxBones, float currentTime);
 	Vec3 GetHitboxOrigin(matrix3x4* aBones, int nHitbox, Vec3 vOffset = {});
 	Vec3 GetHitboxCenter(matrix3x4* aBones, int nHitbox, Vec3 vOffset = {});
 	void GetHitboxInfo(matrix3x4* aBones, int nHitbox, Vec3* pCenter = nullptr, Vec3* pMins = nullptr, Vec3* pMaxs = nullptr, matrix3x4* pMatrix = nullptr, Vec3 vOffset = {});

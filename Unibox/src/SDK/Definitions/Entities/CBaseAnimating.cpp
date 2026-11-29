@@ -1,6 +1,7 @@
 #include "CBaseAnimating.h"
 
 #include "../../SDK.h"
+#include "../../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 
 struct AimStudioHdr
 {
@@ -338,10 +339,38 @@ static void MapAimPoseParameters(CStudioHdr* pSource, int iSourceSequence, CStud
 		pTargetValues[i] = GetAimPoseNormalized(pTarget, i, aTargetValues[i]);
 }
 
+bool CBaseAnimating::SetupHitboxBones(matrix3x4* pBoneToWorldOut, int nMaxBones, float currentTime)
+{
+	// backtrack doesnt need previous render mask there
+	const int iOldPreviousBoneMask = m_iPrevBoneMask();
+	const int iOldAccumulatedBoneMask = m_iAccumulatedBoneMask();
+	InvalidateBoneCache();
+	m_iAccumulatedBoneMask() = 0;
+
+	bool bSetup = false;
+	{
+		PROJ_ZONE(HitboxOnlySetupBones);
+		bSetup = SetupBones(pBoneToWorldOut, nMaxBones, BONE_USED_BY_HITBOX, currentTime);
+	}
+
+	const int iNewAccumulatedBoneMask = m_iAccumulatedBoneMask();
+	if (iNewAccumulatedBoneMask)
+		m_iPrevBoneMask() = iOldAccumulatedBoneMask;
+	else
+	{
+		m_iPrevBoneMask() = iOldPreviousBoneMask;
+		m_iAccumulatedBoneMask() = iOldAccumulatedBoneMask;
+	}
+
+	return bSetup;
+}
+
 bool CBaseAnimating::SetupAimBones(matrix3x4* pBoneToWorldOut, int nMaxBones, int boneMask, float currentTime)
 {
 	if (!UsesAimStudio())
-		return SetupBones(pBoneToWorldOut, nMaxBones, boneMask, currentTime);
+		return boneMask == BONE_USED_BY_HITBOX
+			? SetupHitboxBones(pBoneToWorldOut, nMaxBones, currentTime)
+			: SetupBones(pBoneToWorldOut, nMaxBones, boneMask, currentTime);
 
 	CMDLCacheCriticalSection tLock(I::MDLCache);
 

@@ -326,6 +326,46 @@ static std::vector<Vec3> SplashTrace(Vec3 vOrigin, float flRadius, Vec3 vNormal 
 	return vPoints;
 }
 
+static bool IsBoundsInView(const Vec3& vMins, const Vec3& vMaxs, const VMatrix& mWorldToProjection)
+{
+	float flWScale = 0.f;
+	for (int i = 0; i < 4; i++)
+	{
+		for (int j = 0; j < 4; j++)
+			if (!std::isfinite(mWorldToProjection[i][j]))
+				return true;
+		flWScale += std::fabs(mWorldToProjection[3][i]);
+	}
+	if (flWScale < 1e-6f)
+		return true;
+
+	auto fMaxPlane = [&](float a, float b, float c, float d)
+	{
+		const float x = a >= 0.f ? vMaxs.x : vMins.x;
+		const float y = b >= 0.f ? vMaxs.y : vMins.y;
+		const float z = c >= 0.f ? vMaxs.z : vMins.z;
+		return a * x + b * y + c * z + d;
+	};
+
+	auto fOutsidePlane = [&](int iRow, float flSign)
+	{
+		const float a = mWorldToProjection[3][0] + mWorldToProjection[iRow][0] * flSign;
+		const float b = mWorldToProjection[3][1] + mWorldToProjection[iRow][1] * flSign;
+		const float c = mWorldToProjection[3][2] + mWorldToProjection[iRow][2] * flSign;
+		const float d = mWorldToProjection[3][3] + mWorldToProjection[iRow][3] * flSign;
+		const float flMax = fMaxPlane(a, b, c, d);
+		return std::isfinite(flMax) && flMax < 0.f;
+	};
+
+	if (fOutsidePlane(0, 1.f) || fOutsidePlane(0, -1.f)
+		|| fOutsidePlane(1, 1.f) || fOutsidePlane(1, -1.f))
+		return false;
+
+	const float flMaxW = fMaxPlane(mWorldToProjection[3][0], mWorldToProjection[3][1],
+		mWorldToProjection[3][2], mWorldToProjection[3][3] - 0.001f);
+	return !std::isfinite(flMaxW) || flMaxW >= 0.f;
+}
+
 void CVisuals::ProjectileTrace(CTFPlayer* pPlayer, CTFWeaponBase* pWeapon, const bool bInterp)
 {
 	if (bInterp)
@@ -884,8 +924,28 @@ void CVisuals::DrawEffects()
 	for (auto& tSightline : m_vSightLines)
 		H::Draw.RenderLine(tSightline.m_vStart, tSightline.m_vEnd, tSightline.m_tColor, tSightline.m_bZBuffer);
 
+	VMatrix mWorldToProjection = {};
+	const bool bHasSplashRadius = std::ranges::any_of(m_mProjectiles, [](const auto& tEntry)
+		{
+			return (tEntry.second.m_iFlags & TrajectoryEnum::Radius) && !(tEntry.second.m_iFlags & TrajectoryEnum::Sphere);
+		});
+	bool bHasView = false;
+	if (bHasSplashRadius)
+	{
+		CViewSetup tViewSetup = {};
+		if (I::Client && I::RenderView && I::Client->GetPlayerView(tViewSetup))
+		{
+			VMatrix mWorldToView = {}, mViewToProjection = {}, mWorldToPixels = {};
+			I::RenderView->GetMatricesForView(tViewSetup, &mWorldToView, &mViewToProjection, &mWorldToProjection, &mWorldToPixels);
+			bHasView = true;
+		}
+	}
+
 	for (auto& [pEntity, tProjectile] : m_mProjectiles)
 	{
+		if (!tProjectile.m_tColor.a)
+			continue;
+
 		bool bZBuffer = !(tProjectile.m_iFlags & TrajectoryEnum::IgnoreZ);
 		bool bPredict = tProjectile.m_iFlags & TrajectoryEnum::Predict && tProjectile.m_vPath.size() && tProjectile.m_flTime;
 
@@ -899,6 +959,13 @@ void CVisuals::DrawEffects()
 
 			if (!(tProjectile.m_iFlags & TrajectoryEnum::Sphere))
 			{
+					if (bHasView)
+					{
+						const Vec3 vRadius = Vec3::Get(std::fabs(tProjectile.m_flRadius));
+						if (!IsBoundsInView(vOrigin - vRadius, vOrigin + vRadius, mWorldToProjection))
+							continue;
+					}
+
 				auto vPoints = SplashTrace(vOrigin, tProjectile.m_flRadius, vNormal, tProjectile.m_iFlags & TrajectoryEnum::Trace);
 				H::Draw.RenderPath(vPoints, tProjectile.m_tColor, bZBuffer, Vars::Visuals::Path::StyleEnum::Line);
 			}
@@ -963,7 +1030,7 @@ void CVisuals::DrawHitboxes(int iStore)
 			break;
 
 		auto pLocal = H::Entities.GetLocal();
-		if (!pLocal || !pLocal->SetupBones(F::Backtrack.m_tRecord.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_ANYTHING, pLocal->m_flSimulationTime()))
+			if (!pLocal || !pLocal->SetupBones(F::Backtrack.m_tRecord.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, pLocal->m_flSimulationTime()))
 			break;
 
 		auto vBoxes = GetHitboxes(F::Backtrack.m_tRecord.m_aBones, pLocal);

@@ -43,6 +43,13 @@ static constexpr const char* s_aZoneNames[ProjZoneEnum::Count] = {
 	"Visual caches (net update)",
 	"CheatDetection::Run",
 	"Visual caches (render start)",
+	"Backtrack::SetupBones",
+	"Backtrack::SetupAimBones",
+	"ESP::SkeletonSetupBones",
+	"Entities::UpdatePlayerAnimations",
+	"Remote UpdateClientSideAnimation tick",
+	"CTFPlayer::BuildTransformations",
+	"Hitbox-only SetupBones",
 };
 
 static constexpr const char* s_aCounterNames[ProjCounterEnum::Count] = {

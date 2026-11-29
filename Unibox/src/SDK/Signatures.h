@@ -22,6 +22,7 @@ MAKE_SIGNATURE(BoneSetup_CalcAutoplaySequences, "client.dll", "40 56 57 41 54 41
 MAKE_SIGNATURE(BoneSetup_CalcBoneAdj, "client.dll", "4C 8B DC 4D 89 43 ? 55 57 41 55 41 56 41 57 49 8D 6B ? 48 81 EC ? ? ? ? 48 8B 01 33 FF", 0x0);
 MAKE_SIGNATURE(BoneSetup_InitPose, "client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 57 48 83 EC ? 4C 8B 19 45 33 D2 41 8B F1 49 8B F8", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_AnimOverlayOffset, "client.dll", "41 B9 2C 00 00 00 48 8D 15 ?? ?? ?? ?? 41 B8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 0F 10 00 0F 10 48 10 0F 29 44 24 40", 0x0);
+MAKE_SIGNATURE(CBaseAnimating_AccumulatedBoneMaskOffset, "client.dll", "8B 05 ? ? ? ? 41 09 B6 ? ? ? ? 89 03", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_FrameAdvance, "client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 57 48 81 EC ? ? ? ? 44 0F 29 54 24", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_GetBonePosition, "client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 57 48 83 EC ? 8B DA 49 8B F1", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_GetModelPtr, "client.dll", "48 89 7C 24 ? 55 48 8B EC 48 83 EC 70 80 B9", 0x0);

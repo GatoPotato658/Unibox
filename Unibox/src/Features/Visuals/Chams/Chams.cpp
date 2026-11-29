@@ -459,8 +459,8 @@ void CChams::RenderMain()
 		m_flCurrentDistance = tInfo.m_flDistance;
 		const auto& tChams = *tInfo.m_pChams;
 
-		PreparedEntity_t tPrepared;
-		tPrepared.m_tInfo = tInfo;
+			PreparedEntity_t tPrepared;
+			tPrepared.m_tInfo = tInfo;
 		fCollectLayers(tChams.GetVisible(), tPrepared.m_vVisible);
 		if (!tChams.Occluded.empty())
 			fCollectLayers(tChams.GetOccluded(), tPrepared.m_vOccluded);
@@ -494,13 +494,13 @@ void CChams::RenderMain()
 
 		tPrepared.m_bPureD3D = bPureD3D;
 		bUseStencil |= !tPrepared.m_vOccluded.empty();
-		vPrepared.push_back(std::move(tPrepared));
+			vPrepared.push_back(std::move(tPrepared));
 	}
 
-	if (vPrepared.empty())
+		if (vPrepared.empty())
 		return;
 
-	std::ranges::stable_partition(vPrepared, [](const PreparedEntity_t& tEntry) { return !tEntry.m_tInfo.m_iFlags; });
+		std::ranges::stable_partition(vPrepared, [](const PreparedEntity_t& tEntry) { return !tEntry.m_tInfo.m_iFlags; });
 
 	if (bUseStencil)
 		pRenderContext->ClearBuffers(false, false, true);
@@ -578,7 +578,7 @@ void CChams::RenderMain()
 	{
 		F::D3DMaterials.FlushBatch(pRenderContext);
 
-		for (auto& tPrepared : vPrepared)
+			for (auto& tPrepared : vPrepared)
 		{
 			if (tPrepared.m_vOccluded.empty())
 				continue;

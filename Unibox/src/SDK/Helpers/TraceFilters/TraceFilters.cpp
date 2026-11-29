@@ -168,9 +168,6 @@ bool CTraceFilterWorldAndPropsOnly::ShouldHitEntity(IHandleEntity* pHandleEntity
 {
 	if (!pHandleEntity || pHandleEntity == m_pSkip || pHandleEntity == m_pSkipEntity)
 		return false;
-	if (pHandleEntity->GetRefEHandle().GetSerialNumber() == (1 << 15))
-		return nContentsMask & CONTENTS_SOLID;
-
 	auto pEntity = reinterpret_cast<CBaseEntity*>(pHandleEntity);
 	
 	switch (pEntity->GetClassID())
@@ -179,6 +176,7 @@ bool CTraceFilterWorldAndPropsOnly::ShouldHitEntity(IHandleEntity* pHandleEntity
 		return nContentsMask & CONTENTS_SOLID;
 	case ETFClassID::CFunc_LOD:
 	case ETFClassID::CBaseDoor:
+	case ETFClassID::CBasePropDoor:
 	case ETFClassID::CDynamicProp:
 	case ETFClassID::CPhysicsProp:
 	case ETFClassID::CPhysicsPropMultiplayer:

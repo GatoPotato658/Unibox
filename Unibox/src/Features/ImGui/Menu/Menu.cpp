@@ -210,7 +210,6 @@ void CMenu::MenuESP()
 
 				const ImVec2 vPos = { flPad + (iGroup % iColumns) * (flChipWidth + flGap), flGridY + (iGroup / iColumns) * (flChipHeight + flGap) };
 				const ImVec2 vMin = GetDrawPos() + vPos, vMax = vMin + ImVec2(flChipWidth, flChipHeight);
-				const float flDeleteX = flChipWidth - H::Draw.Scale(28);
 				const bool bSelected = iCurrentGroup == iGroup, bEnabled = Vars::ESP::ActiveGroups.Value & 1 << iGroup;
 				const bool bWithin = IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && IsMouseWithin(vMin.x, vMin.y, flChipWidth, flChipHeight);
 				const float flHover = Anim(GetID(std::format("##Group{}", iGroup).c_str()), 0, bWithin ? 1.f : 0.f);
@@ -219,12 +218,13 @@ void CMenu::MenuESP()
 
 				PushID(iGroup);
 				SetCursorPos(vPos);
-				const bool bClicked = InvisibleButton("##Group", { flDeleteX, flChipHeight });
+				SetNextItemAllowOverlap();
+				const bool bClicked = InvisibleButton("##Group", { flChipWidth, flChipHeight });
 				const bool bChipHovered = IsItemHovered();
 				bool bDelete = false, bDuplicate = false;
 				if (bWithin)
 				{
-					SetCursorPos(vPos + ImVec2(flDeleteX, H::Draw.Scale(4)));
+					SetCursorPos(vPos + ImVec2(flChipWidth - H::Draw.Scale(28), H::Draw.Scale(4)));
 					bDelete = FIconButton(ICON_MD_DELETE, "Delete", H::Draw.Scale(24));
 				}
 				if (bWithin)
