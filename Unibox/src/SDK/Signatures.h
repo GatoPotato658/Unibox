@@ -29,7 +29,6 @@ MAKE_SIGNATURE(CBaseAnimating_InternalDrawModel, "client.dll", "48 8B C4 55 56 4
 MAKE_SIGNATURE(CBaseAnimating_Interpolate, "client.dll", "48 8B C4 48 89 70 ? F3 0F 11 48", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_SequenceDuration, "client.dll", "48 89 5C 24 ? 57 48 83 EC ? 80 B9 ? ? ? ? ? 48 8B D9 8B B9", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_SetSequence, "client.dll", "40 53 48 83 EC ? 48 8B D9 39 91 ? ? ? ? 74 ? 89 91", 0x0);
-MAKE_SIGNATURE(CBaseAnimating_SetupBones, "client.dll", "48 8B C4 44 89 40 ? 48 89 50 ? 55 53", 0x0);
 MAKE_SIGNATURE(CStudioHdr_Constructor, "client.dll", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 33 ED 48 8B F1 48 89 69 10", 0x0);
 MAKE_SIGNATURE(CStudioHdr_Destructor, "client.dll", "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 E8 ? ? ? ? 48 8B 8B 90 00 00 00 48 85 C9 74 1A 48 8B 49 08", 0x0);
 MAKE_SIGNATURE(CStudioHdr_GetNumPoseParameters, "client.dll", "48 8B 41 08 48 85 C0 75 10 48 8B 01 48 85 C0 74 07 8B 80 2C 01 00 00 C3", 0x0);

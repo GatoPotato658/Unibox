@@ -1324,7 +1324,6 @@ NAMESPACE_BEGIN(Vars)
 
 		NAMESPACE_BEGIN(Game)
 			CVar(NetworkFix, "Network fix", false);
-			CVar(SetupBonesOptimization, "Bones optimization", false);
 			CVar(InsecureBypass, "-insecure bypass", false);
 			CVar(AntiCheatCompatibility, "Anti-cheat compatibility", false);
 			CVar(AntiCheatCritHack, "Anti-cheat crit hack", false, NOSAVE | DEBUGVAR);

@@ -1163,7 +1163,6 @@ static void MiscMain()
 	if (Section("Game"))
 	{
 		FToggle(Vars::Misc::Game::NetworkFix);
-		FToggle(Vars::Misc::Game::SetupBonesOptimization);
 		FToggle(Vars::Misc::Game::InsecureBypass);
 		FToggle(Vars::Misc::Game::AntiCheatCompatibility);
 		if (Vars::Debug::Options.Value)

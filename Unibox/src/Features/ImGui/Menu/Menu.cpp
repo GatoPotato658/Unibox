@@ -29,6 +29,8 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <tuple>
 #include <unordered_set>
@@ -1904,6 +1906,205 @@ namespace
 		return TryCreate(D3DPOOL_DEFAULT, D3DUSAGE_DYNAMIC);
 	}
 
+	uint64_t HashIconBytes(uint64_t uHash, const void* pData, size_t nSize)
+	{
+		const auto* pBytes = static_cast<const uint8_t*>(pData);
+		for (size_t i = 0; i < nSize; i++)
+		{
+			uHash ^= pBytes[i];
+			uHash *= 1099511628211ull;
+		}
+		uHash ^= 0xFFu;
+		uHash *= 1099511628211ull;
+		return uHash;
+	}
+
+	uint64_t HashItemIconKey(const ItemInfo_t& tItem)
+	{
+		uint64_t uHash = 14695981039346656037ull;
+		uHash = HashIconBytes(uHash, tItem.sImage.data(), tItem.sImage.size());
+		uHash = HashIconBytes(uHash, tItem.sImageOverlay.data(), tItem.sImageOverlay.size());
+		uHash = HashIconBytes(uHash, tItem.sToolTargetImage.data(), tItem.sToolTargetImage.size());
+		uHash = HashIconBytes(uHash, &tItem.iPaintColor, sizeof(tItem.iPaintColor));
+		uHash = HashIconBytes(uHash, &tItem.iPaintColor2, sizeof(tItem.iPaintColor2));
+		uHash = HashIconBytes(uHash, &tItem.flToolIconX, sizeof(tItem.flToolIconX));
+		uHash = HashIconBytes(uHash, &tItem.flToolIconY, sizeof(tItem.flToolIconY));
+		uHash = HashIconBytes(uHash, &tItem.flToolIconScale, sizeof(tItem.flToolIconScale));
+		return uHash;
+	}
+
+	struct DiskIconHeader_t
+	{
+		uint32_t uMagic = 0;
+		uint32_t uVersion = 0;
+		uint64_t uKey = 0;
+		uint32_t uWidth = 0;
+		uint32_t uHeight = 0;
+		uint32_t uRawSize = 0;
+		uint32_t uEncodedSize = 0;
+	};
+
+	static_assert(sizeof(DiskIconHeader_t) == 32);
+	constexpr uint32_t DISK_ICON_MAGIC = 0x42434955u;
+	constexpr uint32_t DISK_ICON_VERSION = 1u;
+
+	std::vector<uint8_t> EncodeIconRle(const uint8_t* pData, size_t nSize)
+	{
+		std::vector<uint8_t> vOut = {};
+		vOut.reserve(nSize + nSize / 128 + 16);
+		size_t nPos = 0;
+		while (nPos < nSize)
+		{
+			if (!pData[nPos])
+			{
+				size_t nRun = 1;
+				while (nPos + nRun < nSize && !pData[nPos + nRun] && nRun < 128)
+					nRun++;
+				vOut.push_back(uint8_t(0x80u | (nRun - 1)));
+				nPos += nRun;
+				continue;
+			}
+
+			const size_t nStart = nPos;
+			size_t nLength = 0;
+			while (nPos < nSize && pData[nPos] && nLength < 128)
+			{
+				nPos++;
+				nLength++;
+			}
+			vOut.push_back(uint8_t(nLength - 1));
+			vOut.insert(vOut.end(), pData + nStart, pData + nStart + nLength);
+		}
+		return vOut;
+	}
+
+	bool DecodeIconRle(const uint8_t* pData, size_t nSize, uint8_t* pOut, size_t nOutSize)
+	{
+		size_t nPos = 0, nWritten = 0;
+		while (nPos < nSize)
+		{
+			const uint8_t uControl = pData[nPos++];
+			const size_t nLength = size_t(uControl & 0x7Fu) + 1;
+			if (nLength > nOutSize - nWritten)
+				return false;
+			if (uControl & 0x80u)
+			{
+				std::memset(pOut + nWritten, 0, nLength);
+			}
+			else
+			{
+				if (nLength > nSize - nPos)
+					return false;
+				std::memcpy(pOut + nWritten, pData + nPos, nLength);
+				nPos += nLength;
+			}
+			nWritten += nLength;
+		}
+		return nWritten == nOutSize;
+	}
+
+	const std::filesystem::path& ItemIconCacheDir()
+	{
+		static const std::filesystem::path s_tDirectory = std::filesystem::path(F::Configs.m_sConfigPath) / "IconCacheV1";
+		return s_tDirectory;
+	}
+
+	std::filesystem::path ItemIconCachePath(uint64_t uKey, bool bTemporary = false)
+	{
+		std::filesystem::path tPath = ItemIconCacheDir() / std::format("{:x}.uibc", uKey);
+		if (bTemporary)
+			tPath += ".tmp";
+		return tPath;
+	}
+
+	bool ReadDiskIcon(uint64_t uKey, ItemIcon_t& tIcon)
+	{
+		std::ifstream fStream(ItemIconCachePath(uKey), std::ios::binary | std::ios::ate);
+		if (!fStream)
+			return false;
+
+		const std::streamoff nEnd = fStream.tellg();
+		if (nEnd < std::streamoff(sizeof(DiskIconHeader_t)) || nEnd > std::streamoff(sizeof(DiskIconHeader_t) + 65536))
+			return false;
+
+		const size_t nSize = size_t(nEnd);
+		std::vector<uint8_t> vFile(nSize);
+		fStream.seekg(0, std::ios::beg);
+		fStream.read(reinterpret_cast<char*>(vFile.data()), std::streamsize(nSize));
+		if (fStream.gcount() != std::streamsize(nSize))
+			return false;
+
+		DiskIconHeader_t tHeader = {};
+		std::memcpy(&tHeader, vFile.data(), sizeof(tHeader));
+		if (tHeader.uMagic != DISK_ICON_MAGIC || tHeader.uVersion != DISK_ICON_VERSION || tHeader.uKey != uKey ||
+			!tHeader.uWidth || !tHeader.uHeight || tHeader.uWidth > 128 || tHeader.uHeight > 96)
+			return false;
+
+		const size_t nRawSize = size_t(tHeader.uWidth) * tHeader.uHeight * 4;
+		if (tHeader.uRawSize != nRawSize || sizeof(tHeader) + size_t(tHeader.uEncodedSize) != nSize)
+			return false;
+
+		std::vector<uint8_t> vPixels(nRawSize);
+		if (!DecodeIconRle(vFile.data() + sizeof(tHeader), tHeader.uEncodedSize, vPixels.data(), nRawSize))
+			return false;
+
+		auto pTexture = CreateItemTexture(vPixels.data(), tHeader.uWidth, tHeader.uHeight);
+		if (!pTexture)
+			return false;
+
+		tIcon.pTexture = std::move(pTexture);
+		tIcon.iWidth = int(tHeader.uWidth);
+		tIcon.iHeight = int(tHeader.uHeight);
+		return true;
+	}
+
+	bool WriteDiskIcon(uint64_t uKey, const uint8_t* pPixels, int iWidth, int iHeight)
+	{
+		if (!pPixels || iWidth <= 0 || iHeight <= 0 || iWidth > 128 || iHeight > 96)
+			return false;
+
+		const size_t nRawSize = size_t(iWidth) * iHeight * 4;
+		const std::vector<uint8_t> vEncoded = EncodeIconRle(pPixels, nRawSize);
+		if (vEncoded.empty() || vEncoded.size() > 0xffffffffu)
+			return false;
+
+		std::error_code tError;
+		std::filesystem::create_directories(ItemIconCacheDir(), tError);
+		if (tError)
+			return false;
+
+		DiskIconHeader_t tHeader = {};
+		tHeader.uMagic = DISK_ICON_MAGIC;
+		tHeader.uVersion = DISK_ICON_VERSION;
+		tHeader.uKey = uKey;
+		tHeader.uWidth = uint32_t(iWidth);
+		tHeader.uHeight = uint32_t(iHeight);
+		tHeader.uRawSize = uint32_t(nRawSize);
+		tHeader.uEncodedSize = uint32_t(vEncoded.size());
+
+		std::vector<uint8_t> vFile(sizeof(tHeader) + vEncoded.size());
+		std::memcpy(vFile.data(), &tHeader, sizeof(tHeader));
+		std::memcpy(vFile.data() + sizeof(tHeader), vEncoded.data(), vEncoded.size());
+
+		const std::filesystem::path tPath = ItemIconCachePath(uKey);
+		const std::filesystem::path tTemporary = ItemIconCachePath(uKey, true);
+		{
+			std::ofstream fStream(tTemporary, std::ios::binary | std::ios::trunc);
+			if (!fStream)
+				return false;
+			fStream.write(reinterpret_cast<const char*>(vFile.data()), std::streamsize(vFile.size()));
+			if (!fStream.good())
+				return false;
+		}
+
+		if (!MoveFileExW(tTemporary.c_str(), tPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+		{
+			std::filesystem::remove(tTemporary, tError);
+			return false;
+		}
+		return true;
+	}
+
 	void CompositePaintOverlay(std::vector<uint8_t>& vBase, int iWidth, int iHeight, const uint8_t* pOverlay, int iOverlayWidth, int iOverlayHeight, int iColor, int iColor2)
 	{
 		for (int y = 0; y < iHeight; y++)
@@ -1968,8 +2169,12 @@ namespace
 		if (tItem.sImage.empty() || !I::FileSystem)
 			return {};
 
+		const uint64_t uDiskKey = HashItemIconKey(tItem);
 		ItemIcon_t tIcon;
-		auto CreateScaled = [&tIcon](const uint8_t* pData, int iWidth, int iHeight) -> Microsoft::WRL::ComPtr<IDirect3DTexture9>
+		if (ReadDiskIcon(uDiskKey, tIcon))
+			return tIcon;
+
+		auto CreateScaled = [&tIcon, uDiskKey](const uint8_t* pData, int iWidth, int iHeight) -> Microsoft::WRL::ComPtr<IDirect3DTexture9>
 		{
 			constexpr int iIconWidth = 128, iIconHeight = 96;
 			if (!pData || iWidth <= 0 || iHeight <= 0)
@@ -1986,6 +2191,7 @@ namespace
 			const int iTargetHeight = std::max(1, int(iSourceHeight * flScale));
 
 			const auto vScaled = ResizeItemPixels(pData, iWidth, iHeight, iLeft, iTop, iSourceWidth, iSourceHeight, iTargetWidth, iTargetHeight);
+			WriteDiskIcon(uDiskKey, vScaled.data(), iTargetWidth, iTargetHeight);
 			auto pTexture = CreateItemTexture(vScaled.data(), uint32_t(iTargetWidth), uint32_t(iTargetHeight));
 			if (pTexture)
 			{

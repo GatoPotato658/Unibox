@@ -473,7 +473,7 @@ void CBacktrack::MakeRecords(bool bBacktrackVisuals, bool bTeamBacktrackVisuals)
 		|| (Vars::Aimbot::Melee::WhipTeam.Value && (G::PrimaryWeaponType == EWeaponType::MELEE || G::SecondaryWeaponType == EWeaponType::MELEE))
 		|| (Vars::Aimbot::Hitscan::Modifiers.Value & Vars::Aimbot::Hitscan::ModifiersEnum::ExtinguishTeam);
 
-	const int iBoneMask = (bBacktrackVisuals || Vars::Misc::Game::SetupBonesOptimization.Value) ? (BONE_USED_BY_HITBOX | BONE_USED_BY_VERTEX_MASK) : BONE_USED_BY_HITBOX;
+	const int iBoneMask = bBacktrackVisuals ? (BONE_USED_BY_HITBOX | BONE_USED_BY_VERTEX_MASK) : BONE_USED_BY_HITBOX;
 	const int iDesiredCap = std::max(TIME_TO_TICKS(m_flKeepWindow) + 4, 4);
 
 	static auto sv_lagcompensation_teleport_dist = H::ConVars.FindVar("sv_lagcompensation_teleport_dist");
@@ -537,21 +537,7 @@ void CBacktrack::MakeRecords(bool bBacktrackVisuals, bool bTeamBacktrackVisuals)
 		if (bAnglesDiff)
 			pPlayer->SetAbsAngles(vOldAbsAngles);
 
-		if (bSetup && !bOriginDiff && !bAnglesDiff)
-		{
-		}
-		else if (bSetup && Vars::Misc::Game::SetupBonesOptimization.Value && !bAnglesDiff)
-		{
-			const Vec3 vShift = vOldAbsOrigin - vOrigin;
-			auto& aCachedBones = pPlayer->m_CachedBoneData();
-			for (int i = 0; i < aCachedBones.Count(); i++)
-			{
-				aCachedBones[i][0][3] += vShift.x;
-				aCachedBones[i][1][3] += vShift.y;
-				aCachedBones[i][2][3] += vShift.z;
-			}
-		}
-		else
+		if (!bSetup || bOriginDiff || bAnglesDiff)
 			pPlayer->InvalidateBoneCache();
 
 		if (!bSetup)
