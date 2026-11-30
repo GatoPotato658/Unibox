@@ -2,6 +2,13 @@
 
 #include <numeric>
 
+namespace
+{
+constexpr size_t MAX_SEAM_BRUSHES = 128;
+constexpr size_t MAX_SEAM_FACES = 1024;
+constexpr int MAX_SEAM_BRUSH_SIDES = 1024;
+}
+
 class CEntityEnumerator : public IPartitionEnumerator
 {
 public:
@@ -36,7 +43,7 @@ bool CWorld::FaceValid(const std::vector<Vec3>& vVertices, const Vec3* pNormal, 
 
 
 static CPhysConvex* s_aConvexes[1024];
-static inline void GetFacesForConvex(CPhysConvex* pConvex, std::vector<Face_t>& vFaces, float flResize = 0.f, int8_t iType = FaceTypeEnum::None)
+static inline void GetFacesForConvex(CPhysConvex* pConvex, std::vector<Face_t>& vFaces, float flResize = 0.f, int8_t iType = FaceTypeEnum::None, float flNormalTolerance = CALC_EPSILON)
 {
 	CPolyhedron* pPolyhedron = I::PhysicsCollision->PolyhedronFromConvex(pConvex, true);
 	if (!pPolyhedron)
@@ -52,7 +59,7 @@ static inline void GetFacesForConvex(CPhysConvex* pConvex, std::vector<Face_t>& 
 			std::vector<int>* pVertices = nullptr;
 			for (auto& [vVertices, vNormal] : vTemp)
 			{
-				if (pPolygon->polyNormal.Dot(vNormal) > 1 - CALC_EPSILON)
+					if (pPolygon->polyNormal.Dot(vNormal) > 1 - flNormalTolerance)
 				{
 					pVertices = &vVertices;
 					break;
@@ -160,7 +167,10 @@ void CWorld::CacheBoxBrushes()
 
 	SDK::Output(__FUNCTION__, "Cache start", {}, OUTPUT_DEBUG);
 
-	if (!I::BSPData || I::BSPData->numbrushes <= 0 || I::BSPData->numboxbrushes <= 0)
+	if (!I::BSPData || I::BSPData->numbrushes <= 0 || I::BSPData->numboxbrushes <= 0
+		|| !I::BSPData->map_brushes.Base() || I::BSPData->map_brushes.Count() != I::BSPData->numbrushes
+		|| !I::BSPData->map_boxbrushes.Base() || I::BSPData->map_boxbrushes.Count() != I::BSPData->numboxbrushes
+		|| !I::BSPData->map_surfaces.Base() || I::BSPData->map_surfaces.Count() <= 0)
 	{
 		SDK::Output(__FUNCTION__, "BSP not ready, skipping", {}, OUTPUT_DEBUG);
 		return;
@@ -201,7 +211,11 @@ void CWorld::CacheBoxBrushes()
 			const int iSurfIdx = pBoxBrush->surfaceIndex[i];
 			if (iSurfIdx == 0xFFFF)
 				continue;
-			if (I::BSPData->map_surfaces[iSurfIdx].flags & SURF_SKY)
+			const auto pSurfaces = I::BSPData->map_surfaces.Base();
+			const int iSurfaceCount = I::BSPData->map_surfaces.Count();
+			if (!pSurfaces || iSurfIdx < 0 || iSurfIdx >= iSurfaceCount)
+				continue;
+			if (pSurfaces[iSurfIdx].flags & SURF_SKY)
 				continue;
 
 			std::vector<Vec3> vVertices;
@@ -230,7 +244,10 @@ void CWorld::CachePlaneBrushes()
 
 	SDK::Output(__FUNCTION__, "Cache start", {}, OUTPUT_DEBUG);
 
-	if (!I::BSPData || I::BSPData->numbrushes <= 0 || I::BSPData->numbrushsides <= 0)
+	if (!I::BSPData || I::BSPData->numbrushes <= 0 || I::BSPData->numbrushsides <= 0
+		|| !I::BSPData->map_brushes.Base() || I::BSPData->map_brushes.Count() != I::BSPData->numbrushes
+		|| !I::BSPData->map_brushsides.Base() || I::BSPData->map_brushsides.Count() != I::BSPData->numbrushsides
+		|| !I::BSPData->map_surfaces.Base() || I::BSPData->map_surfaces.Count() <= 0)
 	{
 		SDK::Output(__FUNCTION__, "BSP not ready, skipping", {}, OUTPUT_DEBUG);
 		return;
@@ -255,7 +272,11 @@ void CWorld::CachePlaneBrushes()
 			const int iSurfIdx = pBrushSide->surfaceIndex;
 			if (iSurfIdx == 0xFFFF)
 				continue;
-			if (I::BSPData->map_surfaces[iSurfIdx].flags & SURF_SKY)
+			const auto pSurfaces = I::BSPData->map_surfaces.Base();
+			const int iSurfaceCount = I::BSPData->map_surfaces.Count();
+			if (!pSurfaces || iSurfIdx < 0 || iSurfIdx >= iSurfaceCount)
+				continue;
+			if (pSurfaces[iSurfIdx].flags & SURF_SKY)
 				continue;
 
 			cplane_t* pPlane = pBrushSide->plane;
@@ -364,10 +385,11 @@ void CWorld::Uncache()
 	for (auto& tEntry : m_aQueryCache)
 		tEntry.m_vRawFaces.clear();
 
-	if (m_iNeedsCache == FaceTypeEnum::Cache)
+	if (m_iNeedsCache == FaceTypeEnum::Cache && m_mPointFaceCache.empty())
 		return;
 
 	m_mFaceCache.clear();
+	m_mPointFaceCache.clear();
 
 	m_iNeedsCache = FaceTypeEnum::Cache;
 }
@@ -502,39 +524,201 @@ void CWorld::CollectFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask,
 	}
 }
 
-void CWorld::GetBrushFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, std::vector<int>& vBrushIds, std::vector<BrushFace_t>& vOut)
+bool CWorld::GetBrushFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, std::vector<int>& vBrushIds, std::vector<BrushFace_t>& vOut)
 {
-	CacheBoxBrushes();
-	CachePlaneBrushes();
 	vBrushIds.clear();
 	vOut.clear();
-	if (!I::BSPData || I::BSPData->numbrushes <= 0)
-		return;
+	const auto pBSP = I::BSPData;
+	auto fFail = [&]()
+	{
+		vBrushIds.clear();
+		vOut.clear();
+		return false;
+	};
+	if (!pBSP || pBSP->numbrushes < 0 || pBSP->numboxbrushes < 0 || pBSP->numbrushsides < 0)
+		return fFail();
+	if (!pBSP->numbrushes)
+		return true;
+	const auto pBrushArray = pBSP->map_brushes.Base();
+	if (!pBrushArray || pBSP->map_brushes.Count() != pBSP->numbrushes || !I::EngineTrace)
+		return fFail();
+	if (pBSP->numboxbrushes && (!pBSP->map_boxbrushes.Base() || pBSP->map_boxbrushes.Count() != pBSP->numboxbrushes))
+		return fFail();
+	if (pBSP->numbrushsides && (!pBSP->map_brushsides.Base() || pBSP->map_brushsides.Count() != pBSP->numbrushsides))
+		return fFail();
 
-	m_vBrushStorage.resize(I::BSPData->numbrushes);
+	CacheBoxBrushes();
+	m_vBrushStorage.resize(pBSP->numbrushes);
 	CUtlVector<int> vBrushes(m_vBrushStorage.data(), static_cast<int>(m_vBrushStorage.size()));
 	I::EngineTrace->GetBrushesInAABB(vMins, vMaxs, &vBrushes, iMask);
-	vBrushIds.reserve(vBrushes.Count());
-	for (int i = 0; i < vBrushes.Count(); i++)
+	const int iFound = vBrushes.Count();
+	if (iFound < 0 || iFound > pBSP->numbrushes || iFound > static_cast<int>(MAX_SEAM_BRUSHES))
+		return fFail();
+
+	const auto pSides = pBSP->map_brushsides.Base();
+	const auto pBoxes = pBSP->map_boxbrushes.Base();
+	const auto pSurfaces = pBSP->map_surfaces.Base();
+	const int iSurfaceCount = pBSP->map_surfaces.Count();
+	vBrushIds.reserve(static_cast<size_t>(iFound));
+	for (int i = 0; i < iFound; i++)
 	{
 		const int iBrush = vBrushes[i];
-		if (iBrush < 0 || iBrush >= I::BSPData->numbrushes)
-			continue;
-		vBrushIds.push_back(iBrush);
+		if (iBrush < 0 || iBrush >= pBSP->numbrushes || std::find(vBrushIds.begin(), vBrushIds.end(), iBrush) != vBrushIds.end())
+			return fFail();
 
-		cbrush_t* pBrush = &I::BSPData->map_brushes[iBrush];
-		auto it = m_mFaceCache.find(pBrush);
-		if (it == m_mFaceCache.end())
-			continue;
-
-		for (const auto& tFace : it->second)
+		cbrush_t* pBrush = const_cast<cbrush_t*>(&pBrushArray[iBrush]);
+		std::vector<Face_t>* pFaces = nullptr;
+		bool bHasSurface = false;
+		if (pBrush->IsBox())
 		{
-			if ((tFace.m_iType != FaceTypeEnum::BoxBrush && tFace.m_iType != FaceTypeEnum::PlaneBrush)
-				|| !FaceValid(tFace.m_vVertices, nullptr, &vMins, &vMaxs))
+			const int iBox = pBrush->GetBox();
+			if (!pBoxes || iBox < 0 || iBox >= pBSP->numboxbrushes || pBSP->map_boxbrushes.Count() != pBSP->numboxbrushes)
+				return fFail();
+			const cboxbrush_t& tBox = pBoxes[iBox];
+			for (const unsigned short iSurface : tBox.surfaceIndex)
+			{
+				if (iSurface == 0xFFFF)
+					continue;
+				if (!pSurfaces || iSurface >= iSurfaceCount)
+					return fFail();
+				if (!(pSurfaces[iSurface].flags & SURF_SKY))
+					bHasSurface = true;
+			}
+			if (bHasSurface)
+			{
+				auto it = m_mFaceCache.find(pBrush);
+				if (it == m_mFaceCache.end() || it->second.empty())
+					return fFail();
+				pFaces = &it->second;
+			}
+		}
+		else
+		{
+			const int iFirstSide = pBrush->firstbrushside;
+			const int iSideCount = pBrush->numsides;
+			if (!pSides || pBSP->map_brushsides.Count() != pBSP->numbrushsides || iSideCount < 4
+				|| iSideCount > MAX_SEAM_BRUSH_SIDES || iFirstSide < 0 || iFirstSide >= pBSP->numbrushsides
+				|| iSideCount > pBSP->numbrushsides - iFirstSide)
+				return fFail();
+			for (int iSide = 0; iSide < iSideCount; iSide++)
+			{
+				const cbrushside_t& tSide = pSides[iFirstSide + iSide];
+				if (tSide.bBevel)
+					continue;
+				if (!tSide.plane)
+					return fFail();
+				if (tSide.surfaceIndex == 0xFFFF)
+					continue;
+				if (!pSurfaces || tSide.surfaceIndex >= iSurfaceCount)
+					return fFail();
+				if (!(pSurfaces[tSide.surfaceIndex].flags & SURF_SKY))
+					bHasSurface = true;
+			}
+			if (!CachePointBrushFaces(pBrush))
+				return fFail();
+			auto it = m_mPointFaceCache.find(pBrush);
+			if (it == m_mPointFaceCache.end() || (bHasSurface && it->second.empty()))
+				return fFail();
+			pFaces = &it->second;
+		}
+
+		vBrushIds.push_back(iBrush);
+		if (!pFaces)
+			continue;
+		for (const auto& tFace : *pFaces)
+		{
+			const int8_t iExpectedType = pBrush->IsBox() ? FaceTypeEnum::BoxBrush : FaceTypeEnum::PlaneBrush;
+			if (tFace.m_iType != iExpectedType)
+				return fFail();
+			if (!FaceValid(tFace.m_vVertices, nullptr, &vMins, &vMaxs))
 				continue;
+			if (vOut.size() >= MAX_SEAM_FACES)
+				return fFail();
 			vOut.push_back({ iBrush, tFace });
 		}
 	}
+	return true;
+}
+
+bool CWorld::CachePointBrushFaces(cbrush_t* pBrush)
+{
+	if (!pBrush || pBrush->IsBox() || !I::BSPData)
+		return false;
+	if (m_mPointFaceCache.contains(pBrush))
+		return true;
+
+	const auto pBSP = I::BSPData;
+	const auto pSides = pBSP->map_brushsides.Base();
+	const auto pSurfaces = pBSP->map_surfaces.Base();
+	const int iSideCount = pBrush->numsides;
+	const int iSurfaceCount = pBSP->map_surfaces.Count();
+	const int iFirstSide = pBrush->firstbrushside;
+	if (!pSides || pBSP->numbrushsides <= 0 || pBSP->map_brushsides.Count() != pBSP->numbrushsides
+		|| iSideCount < 4 || iSideCount > MAX_SEAM_BRUSH_SIDES || iFirstSide < 0 || iFirstSide >= pBSP->numbrushsides
+		|| iSideCount > pBSP->numbrushsides - iFirstSide)
+		return false;
+
+	std::vector<Plane_t> vPlanes = {}, vSurfacePlanes = {};
+	vPlanes.reserve(iSideCount);
+	vSurfacePlanes.reserve(iSideCount);
+	for (int iSide = 0; iSide < iSideCount; iSide++)
+	{
+		const cbrushside_t& tSide = pSides[iFirstSide + iSide];
+		if (tSide.bBevel)
+			continue;
+		if (!tSide.plane)
+			return false;
+
+		const Plane_t tPlane = { tSide.plane->normal, tSide.plane->dist };
+		vPlanes.push_back(tPlane);
+		if (tSide.surfaceIndex == 0xFFFF)
+			continue;
+		if (!pSurfaces || tSide.surfaceIndex >= iSurfaceCount)
+			return false;
+		if (pSurfaces[tSide.surfaceIndex].flags & SURF_SKY)
+			continue;
+		vSurfacePlanes.push_back(tPlane);
+	}
+	if (vPlanes.size() < 4)
+		return false;
+	if (vSurfacePlanes.empty())
+	{
+		m_mPointFaceCache.emplace(pBrush, std::vector<Face_t>{});
+		return true;
+	}
+
+	if (!I::PhysicsCollision)
+		return false;
+	CPhysConvex* pConvex = I::PhysicsCollision->ConvexFromPlanes(reinterpret_cast<float*>(vPlanes.data()), int(vPlanes.size()), 0.f);
+	if (!pConvex)
+		return false;
+
+	std::vector<Face_t> vFaces;
+	GetFacesForConvex(pConvex, vFaces, 0.f, FaceTypeEnum::PlaneBrush, 1e-6f);
+	I::PhysicsCollision->ConvexFree(pConvex);
+	if (vFaces.empty())
+		return false;
+
+	vFaces.erase(std::remove_if(vFaces.begin(), vFaces.end(), [&](const Face_t& tFace)
+		{
+			if (tFace.m_vVertices.size() < 3)
+				return true;
+
+			return std::none_of(vSurfacePlanes.begin(), vSurfacePlanes.end(), [&](const Plane_t& tPlane)
+				{
+					if (tPlane.m_vNormal.Dot(tFace.m_vNormal) <= 1.f - 1e-5f)
+						return false;
+					return std::all_of(tFace.m_vVertices.begin(), tFace.m_vVertices.end(), [&](const Vec3& vVertex)
+							{
+								return fabsf(tPlane.m_vNormal.Dot(vVertex) - tPlane.m_flDist) <= 0.01f;
+							});
+				});
+		}), vFaces.end());
+	if (vFaces.empty())
+		return false;
+
+	m_mPointFaceCache.emplace(pBrush, std::move(vFaces));
+	return true;
 }
 
 void CWorld::GetFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, ITraceFilter* pFilter, int iFlags, bool bCacheQuery, std::vector<Face_t>& vFaces)

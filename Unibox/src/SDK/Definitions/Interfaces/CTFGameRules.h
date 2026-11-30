@@ -94,6 +94,7 @@ public:
 	NETVAR(m_nForceEscortPushLogic, int, "CTFGameRulesProxy", "m_nForceEscortPushLogic");
 	NETVAR(m_bRopesHolidayLightsAllowed, bool, "CTFGameRulesProxy", "m_bRopesHolidayLightsAllowed");
 
+	VIRTUAL_ARGS(ShouldCollide, bool, 29, (int collisionGroup0, int collisionGroup1), this, collisionGroup0, collisionGroup1);
 	VIRTUAL(DefaultFOV, int, 30, this);
 	VIRTUAL(GetViewVectors, CViewVectors*, 31, this);
 

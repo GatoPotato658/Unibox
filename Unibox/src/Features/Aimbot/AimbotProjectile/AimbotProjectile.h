@@ -68,6 +68,7 @@ struct Setup_t
 	Vec3 m_vPoint = {};
 	uint8_t m_iType = PointTypeEnum::Geometry;
 	bool m_bSeam = false;
+	bool m_bSeamBlocked = false;
 	Vec3 m_vSeamNormal = {};
 };
 struct Point_t
@@ -89,6 +90,7 @@ struct Point_t
 	Vec3 m_vImpactNormal = {};
 	Vec3 m_vLaunchAng = {};
 	bool m_bSeam = false;
+	bool m_bSeamBlocked = false;
 	Vec3 m_vSeamNormal = {};
 };
 struct SplashCandidate_t

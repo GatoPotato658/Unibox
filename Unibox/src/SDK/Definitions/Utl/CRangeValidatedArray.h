@@ -13,6 +13,8 @@ public:
 	const T& operator[](int i) const;
 
 	T* Base();
+	const T* Base() const;
+	int Count() const;
 
 private:
 	T* m_pArray;
@@ -60,4 +62,16 @@ template <class T>
 inline T* CRangeValidatedArray<T>::Base()
 {
 	return m_pArray;
+}
+
+template <class T>
+inline const T* CRangeValidatedArray<T>::Base() const
+{
+	return m_pArray;
+}
+
+template <class T>
+inline int CRangeValidatedArray<T>::Count() const
+{
+	return m_nCount;
 }

@@ -80,6 +80,7 @@ class CWorld
 private:
 	bool FaceValid(const std::vector<Vec3>& vVertices, const Vec3* pNormal, const Vec3* pMins = nullptr, const Vec3* pMaxs = nullptr);
 	void CollectFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, ITraceFilter* pFilter, int iFlags, bool bCheckNormal, std::vector<Face_t>& vOut);
+	bool CachePointBrushFaces(cbrush_t* pBrush);
 
 	VerticesValidCallback* m_pVerticesValidCallback = &s_fVerticesValid;
 	BoundsValidCallback* m_pBoundsValidCallback = &s_fBoundsValid;
@@ -87,6 +88,7 @@ private:
 
 	int m_iNeedsCache = FaceTypeEnum::Cache;
 	std::unordered_map<void*, std::vector<Face_t>> m_mFaceCache = {};
+	std::unordered_map<void*, std::vector<Face_t>> m_mPointFaceCache = {};
 	std::vector<int> m_vBrushStorage = {};
 	std::vector<Vec3> m_vDispVertices = std::vector<Vec3>(3);
 	std::vector<Vec3> m_vTempVertices = {};
@@ -115,7 +117,7 @@ public:
 
 	std::vector<Face_t> GetFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask = MASK_SOLID, ITraceFilter* pFilter = nullptr, int iFlags = FaceTypeEnum::All, bool bCacheQuery = false);
 	void GetFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, ITraceFilter* pFilter, int iFlags, bool bCacheQuery, std::vector<Face_t>& vOut);
-	void GetBrushFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, std::vector<int>& vBrushIds, std::vector<BrushFace_t>& vOut);
+	bool GetBrushFacesInAABB(const Vec3& vMins, const Vec3& vMaxs, int iMask, std::vector<int>& vBrushIds, std::vector<BrushFace_t>& vOut);
 	void ProbePlayerGeometry(const Vec3& vOrigin, float flEyeYawDeg, bool bDucked, ITraceFilter* pFilter, float& flGroundDist, Vec3& vGroundNormal, float& flCeilingDist, float aWallDists[8], float aLedgeDepths[8], bool& bWallContact);
 
 	void SetNormalValidCallback(NormalValidCallback* pCallback = nullptr);
