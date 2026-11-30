@@ -5,6 +5,25 @@
 #include <vector>
 #include <string>
 
+inline std::vector<std::string> SplitModuleList(const char* sModules)
+{
+	std::vector<std::string> vModules;
+	const char* pCurrent = sModules;
+	while (pCurrent && *pCurrent)
+	{
+		while (*pCurrent == ',' || *pCurrent == ' ')
+			++pCurrent;
+
+		const char* pBegin = pCurrent;
+		while (*pCurrent && *pCurrent != ',' && *pCurrent != ' ')
+			++pCurrent;
+
+		if (pCurrent != pBegin)
+			vModules.emplace_back(pBegin, pCurrent);
+	}
+	return vModules;
+}
+
 class CMemory
 {
 public:
@@ -13,12 +32,11 @@ public:
 	uintptr_t FindSignature(const char* szModule, const char* szPattern);
 	uintptr_t FindOptionalSignature(const char* szModule, const char* szPattern);
 	uintptr_t FindSignatureAtAddress(uintptr_t uAddress, const char* szPattern, uintptr_t uSkipAddress = 0x0, bool* bRetFound = nullptr);
-	uintptr_t FindSignatureAtAddress(uintptr_t uAddress, std::vector<int> vPattern, uintptr_t uSkipAddress = 0x0, bool* bRetFound = nullptr);
+	uintptr_t FindSignatureAtAddress(uintptr_t uAddress, const std::vector<int>& vPattern, uintptr_t uSkipAddress = 0x0, bool* bRetFound = nullptr);
 	PVOID FindInterface(const char* szModule, const char* szObject);
 	std::string GetModuleOffset(void* pAddress) { return GetModuleOffset(uintptr_t(pAddress)); };
 	std::string GetModuleOffset(uintptr_t uAddress);
 	std::string GetModuleName(uintptr_t uAddress);
-	std::string GenerateSignatureAtAddress(uintptr_t address, size_t maxLength = 120);
 
 	inline void* GetVirtual(void* p, size_t i)
 	{
@@ -50,6 +68,26 @@ public:
 	inline uintptr_t RelToAbs(uintptr_t uAddress, uintptr_t uOffset = 3)
 	{
 		return *reinterpret_cast<int32_t*>(uAddress + uOffset) + uAddress + sizeof(int32_t) + uOffset;
+	}
+
+	inline bool ApplySignedOffset(uintptr_t& uAddress, int64_t iOffset) const
+	{
+		if (iOffset < 0)
+		{
+			const uintptr_t uOffset = static_cast<uintptr_t>(-(iOffset + 1)) + 1;
+			if (uOffset > uAddress)
+				return false;
+
+			uAddress -= uOffset;
+			return true;
+		}
+
+		const uintptr_t uOffset = static_cast<uintptr_t>(iOffset);
+		if (uOffset > UINTPTR_MAX - uAddress)
+			return false;
+
+		uAddress += uOffset;
+		return true;
 	}
 
 	template <typename T>

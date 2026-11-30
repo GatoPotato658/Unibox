@@ -2,8 +2,6 @@
 #include "../../../SDK/SDK.h"
 #include "../../ImGui/IndicatorCache.h"
 
-//#define SEEDPRED_DEBUG
-
 class CNoSpreadHitscan
 {
 private:

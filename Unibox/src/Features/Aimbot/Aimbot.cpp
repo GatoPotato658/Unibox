@@ -71,9 +71,9 @@ void CAimbot::RunAimbot(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCm
 	m_bRunningSecondary = bSecondaryType;
 	EWeaponType eWeaponType = !m_bRunningSecondary ? G::PrimaryWeaponType : G::SecondaryWeaponType;
 
-	bool bOriginal;
+	bool bOriginal = G::CanPrimaryAttack;
 	if (m_bRunningSecondary)
-		bOriginal = G::CanPrimaryAttack, G::CanPrimaryAttack = G::CanSecondaryAttack;
+		G::CanPrimaryAttack = G::CanSecondaryAttack;
 
 	switch (eWeaponType)
 	{
@@ -220,33 +220,44 @@ void CAimbot::Store(bool bFrameStageNotify)
 	int iLag = 1;
 	if (bFrameStageNotify)
 	{
-		static int iStaticTickcout = I::GlobalVars->tickcount;
-		iLag = I::GlobalVars->tickcount - iStaticTickcout;
-		iStaticTickcout = I::GlobalVars->tickcount;
+		static int iStaticTickcount = I::GlobalVars->tickcount;
+		iLag = I::GlobalVars->tickcount - iStaticTickcount;
+		iStaticTickcount = I::GlobalVars->tickcount;
 	}
 	
 	int iLocalIndex = I::EngineClient->GetLocalPlayer();
-	for (auto& [iUserID, tPath] : m_mRealPaths)
+	for (auto itPath = m_mRealPaths.begin(); itPath != m_mRealPaths.end();)
 	{
+		auto& [iUserID, tPath] = *itPath;
 		if (tPath.m_tPath.m_vPath.size() >= tPath.m_iSize || tPath.m_tPath.m_flTime < I::GlobalVars->curtime)
 		{
-			if (tPath.m_tPath.m_tColor = Vars::Colors::RealPath.Value, tPath.m_tPath.m_bZBuffer = true; tPath.m_tPath.m_tColor.a)
+			tPath.m_tPath.m_tColor = Vars::Colors::RealPath.Value;
+			tPath.m_tPath.m_bZBuffer = true;
+			if (tPath.m_tPath.m_tColor.a)
 				G::PathStorage.push_back(tPath.m_tPath);
-			if (tPath.m_tPath.m_tColor = Vars::Colors::RealPathIgnoreZ.Value, tPath.m_tPath.m_bZBuffer = false; tPath.m_tPath.m_tColor.a)
+
+			tPath.m_tPath.m_tColor = Vars::Colors::RealPathIgnoreZ.Value;
+			tPath.m_tPath.m_bZBuffer = false;
+			if (tPath.m_tPath.m_tColor.a)
 				G::PathStorage.push_back(tPath.m_tPath);
-			m_mRealPaths.erase(iUserID);
+
+			itPath = m_mRealPaths.erase(itPath);
 			continue;
 		}
 
 		int iIndex = I::EngineClient->GetPlayerForUserID(iUserID);
 		if (bFrameStageNotify ? iIndex == iLocalIndex : iIndex != iLocalIndex)
+		{
+			++itPath;
 			continue;
+		}
 
 		auto pPlayer = I::ClientEntityList->GetClientEntity(iIndex)->As<CTFPlayer>();
-		if (!pPlayer)
-			continue;
-
-		for (int i = 0; i < iLag; i++)
-			tPath.m_tPath.m_vPath.push_back(pPlayer->m_vecOrigin());
+		if (pPlayer)
+		{
+			for (int i = 0; i < iLag; i++)
+				tPath.m_tPath.m_vPath.push_back(pPlayer->m_vecOrigin());
+		}
+		++itPath;
 	}
 }

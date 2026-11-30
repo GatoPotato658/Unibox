@@ -66,7 +66,8 @@ void CSpectate::CreateMove(CUserCmd* pCmd)
 
 	static bool bStaticView = false;
 	const bool bLastView = bStaticView;
-	const bool bCurrView = bStaticView = HasTarget();
+	const bool bCurrView = HasTarget();
+	bStaticView = bCurrView;
 	if (!bCurrView && !bLastView)
 		m_vOldView = pCmd->viewangles;
 	else

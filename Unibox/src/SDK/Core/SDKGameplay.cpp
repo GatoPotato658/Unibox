@@ -460,7 +460,6 @@ void SDK::ApplyProjectileFireSetup(CTFPlayer* pPlayer, const FireSetup_t& tSetup
 	vPosOut.z += tSetup.m_flHeight;
 }
 
-//Pasted from somewhere in the valves tf2 server code
 float SDK::CalculateSplashRadiusDamageFalloff(CTFWeaponBase* pWeapon, CTFPlayer* pAttacker, CTFWeaponBaseGrenadeProj* pProjectile, float flRadius)
 {
 	float flFalloff{ 0.0f };
@@ -596,7 +595,7 @@ void SDK::CanAttack(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const CUserCmd* p
 	bPrimary = bSecondary = bReloading = false;
 
 	if (pWeapon->GetMaxClip1() != WEAPON_NOCLIP && !pWeapon->m_bReloadsSingly())
-	{	// dumb fix
+	{
 		float flOldCurtime = I::GlobalVars->curtime;
 		I::GlobalVars->curtime = TICKS_TO_TIME(pLocal->m_nTickBase());
 		pWeapon->CheckReload();
@@ -650,8 +649,9 @@ void SDK::CanAttack(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const CUserCmd* p
 	bool bCanAttack = pLocal->CanAttack();
 	{
 		static int iStaticItemDefinitionIndex = 0;
-		int iOldItemDefinitionIndex = iStaticItemDefinitionIndex;
-		int iNewItemDefinitionIndex = iStaticItemDefinitionIndex = pWeapon->m_iItemDefinitionIndex();
+		const int iOldItemDefinitionIndex = iStaticItemDefinitionIndex;
+		const int iNewItemDefinitionIndex = pWeapon->m_iItemDefinitionIndex();
+		iStaticItemDefinitionIndex = iNewItemDefinitionIndex;
 
 		if (iNewItemDefinitionIndex != iOldItemDefinitionIndex || !bCanAttack || !pWeapon->m_iClip1())
 			F::Ticks.m_iWait = -1;

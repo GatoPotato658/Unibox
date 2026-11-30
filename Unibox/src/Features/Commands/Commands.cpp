@@ -18,14 +18,6 @@
 		__VA_ARGS__ \
 },
 
-//struct ConVarValues_t
-//{
-//	int m_iValue;
-//	float m_flValue;
-//	const char* m_sValue;
-//};
-//static std::unordered_map<ConVar*, ConVarValues_t> s_mConVarValues = {};
-
 static uint32_t s_uChatCommander = 0;
 
 static std::unordered_map<uint32_t, CommandCallback> s_mCommands = {
@@ -170,24 +162,13 @@ static std::unordered_map<uint32_t, CommandCallback> s_mCommands = {
 	})
 	AddCommand("cat_path_to", 
 	{
-		// Check if the user provided at least 3 args
 		if (vArgs.size() < 3)
 		{
 			SDK::Output("Usage:\n\tcat_path_to <x> <y> <z>");
 			return;
 		}
 
-		Vector vDest;
-		try
-		{	
-			// Get the Vec3
-			vDest = Vec3(atoi(vArgs[0]), atoi(vArgs[1]), atoi(vArgs[2]));
-		}
-		catch (...)
-		{
-			SDK::Output("Usage:\n\tcat_path_to <x> <y> <z>");
-			return;
-		}
+			const Vector vDest = Vec3(atoi(vArgs[0]), atoi(vArgs[1]), atoi(vArgs[2]));
 
 		auto pLocal = H::Entities.GetLocal();
 		if (!pLocal || !pLocal->IsAlive())
@@ -447,29 +428,6 @@ static std::unordered_map<uint32_t, CommandCallback> s_mCommands = {
 	{
 		F::AutoItem.MvmRent();
 	})
-	//AddCommand("recordcvars",
-	//{
-	//	for (ConCommandBase* pBase = I::CVar->GetCommands(); pBase; pBase = pBase->m_pNext)
-	//	{
-	//		if (pBase->IsCommand())
-	//			continue;
-
-	//		auto pCVar = reinterpret_cast<ConVar*>(pBase);
-	//		s_mConVarValues[pCVar] = { pCVar->GetInt(), pCVar->GetFloat(), pCVar->GetString() };
-	//	}
-	//})
-	//AddCommand("diffcvars",
-	//{
-	//	for (auto& [pCVar, tValues] : s_mConVarValues)
-	//	{
-	//		if (auto iOld = tValues.m_iValue, iNew = pCVar->GetInt(); iOld != iNew)
-	//			SDK::Output(pCVar->GetName(), std::format("int: {} -> {}", iOld, iNew).c_str());
-	//		else if (auto flOld = tValues.m_flValue, flNew = pCVar->GetFloat(); flOld != flNew)
-	//			SDK::Output(pCVar->GetName(), std::format("float: {} -> {}", flOld, flNew).c_str());
-	//		else if (auto sOld = tValues.m_sValue, sNew = pCVar->GetString(); sOld != sNew || FNV1A::Hash32(sOld) != FNV1A::Hash32(sNew))
-	//			SDK::Output(pCVar->GetName(), std::format("string: {} -> {}", sOld, sNew).c_str());
-	//	}
-	//})
 };
 
 bool CCommands::Run(const char* sCmd, std::deque<const char*>& vArgs)

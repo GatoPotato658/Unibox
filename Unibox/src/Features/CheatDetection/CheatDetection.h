@@ -78,7 +78,7 @@ private:
 	void ResolvePerf();
 	void OnPerf(int iIndex, const PerfDump_t& tDump);
 
-	std::array<DetectionRecord_t, MAX_PLAYERS> m_aRecords = {};
+	std::array<DetectionRecord_t, MAX_PLAYERS_ARRAY_SAFE> m_aRecords = {};
 	double m_dNextProbe = 0.0;
 
 	PerfDump_t m_tPerf = {};

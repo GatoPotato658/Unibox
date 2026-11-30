@@ -29,15 +29,13 @@ public:
 		return m_bValid(iIndex);
 	}
 
-	inline bool IsFakePlayer(int iIndex, bool bPlayerInfo = false)
+	inline bool IsFakePlayer(int iIndex)
 	{
-		if (!bPlayerInfo)
-			return !m_iPing(iIndex);
+		if (iIndex < 1 || iIndex > MAX_PLAYERS || !I::EngineClient)
+			return false;
 
-		player_info_t tInfo;
-		if (I::EngineClient->GetPlayerInfo(iIndex, &tInfo))
-			return tInfo.fakeplayer;
-		return false;
+		player_info_t tInfo = {};
+		return I::EngineClient->GetPlayerInfo(iIndex, &tInfo) && tInfo.fakeplayer;
 	}
 
 	inline const char* GetName(int iIndex)

@@ -7,7 +7,7 @@
 Enum(Entity,
 	PlayerAll, PlayerEnemy, PlayerTeam,
 	BuildingAll, BuildingEnemy, BuildingTeam,
-	PickupHealth, PickupAmmo, PickupMoney, /*PickupPowerup, PickupSpellbook, PickupGargoyle,*/
+	PickupHealth, PickupAmmo, PickupMoney,
 	WorldProjectile,  WorldNPC, WorldBomb, WorldObjective,
 	LocalStickies, LocalFlares, SniperDots,
 	Invalid, GroupsMax
@@ -44,25 +44,26 @@ private:
 
 	std::array<std::vector<CBaseEntity*>, EntityEnum::GroupsMax> m_aGroups = {};
 
-	std::array<float, MAX_PLAYERS> m_aSimTimes = {}, m_aDeltaTimes = {}, m_aLagTimes = {};
-	std::array<int, MAX_PLAYERS> m_aChokes = {}, m_aSetTicks = {};
-	std::array<Vec3, MAX_PLAYERS> m_aOldAngles = {}, m_aEyeAngles = {};
-	std::array<bool, MAX_PLAYERS> m_aLagCompensation = {};
-	std::array<Vec3, MAX_PLAYERS> m_aAvgVelocities = {};
-	std::array<std::deque<VelFixRecord>, MAX_PLAYERS> m_aOrigins = {};
+	std::array<float, MAX_PLAYERS_ARRAY_SAFE> m_aSimTimes = {}, m_aDeltaTimes = {}, m_aLagTimes = {};
+	std::array<int, MAX_PLAYERS_ARRAY_SAFE> m_aChokes = {}, m_aSetTicks = {};
+	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aOldAngles = {}, m_aEyeAngles = {};
+	std::array<bool, MAX_PLAYERS_ARRAY_SAFE> m_aLagCompensation = {};
+	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aAvgVelocities = {};
+	std::array<std::deque<VelFixRecord>, MAX_PLAYERS_ARRAY_SAFE> m_aOrigins = {};
 	std::array<uint32_t, MAX_EDICTS> m_aModels = {};
 	std::array<const model_t*, MAX_EDICTS> m_aModelPtrs = {};
 
-	std::array<std::unordered_map<int, int>, PriorityTypeEnum::Count> m_aIPriorities = {};
-	std::array<std::unordered_map<uint32_t, int>, PriorityTypeEnum::Count> m_aUPriorities = {};
-	std::unordered_map<int, bool> m_mIFriends = {};
-	std::unordered_map<uint32_t, bool> m_mUFriends = {};
-	std::unordered_map<int, int> m_mIParty = {};
-	std::unordered_map<uint32_t, int> m_mUParty = {};
-	std::unordered_map<int, bool> m_mIF2P = {};
-	std::unordered_map<uint32_t, bool> m_mUF2P = {};
-	std::unordered_map<int, int> m_mILevels = {};
-	std::unordered_map<uint32_t, int> m_mULevels = {};
+	struct PlayerRelationship_t
+	{
+		std::array<int, PriorityTypeEnum::Count> m_aPriorities = {};
+		bool m_bFriend = false;
+		int m_iParty = 0;
+		bool m_bF2P = false;
+		int m_iLevel = -2;
+	};
+
+	std::array<PlayerRelationship_t, MAX_PLAYERS_ARRAY_SAFE> m_aPlayerRelationships = {};
+	std::unordered_map<uint32_t, int> m_mAccountSlots = {};
 	uint32_t m_uAccountID = 0;
 	int m_iPartyCount = 0;
 	int m_iPrecipitationType = -1;

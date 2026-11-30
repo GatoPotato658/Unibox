@@ -5,8 +5,6 @@
 #include <string>
 #include <format>
 #include <vector>
-#include <boost/algorithm/string/split.hpp>
-#include <boost/algorithm/string/classification.hpp>
 
 #pragma warning (disable: 4172)
 
@@ -42,13 +40,12 @@ bool CInterfaces::Initialize()
 
 		*Interface->m_pPtr = nullptr;
 		const char* sModule = nullptr;
-		std::vector<std::string> vModules;
-		boost::split(vModules, Interface->m_sDLL, boost::is_any_of(", "));
+		const auto vModules = SplitModuleList(Interface->m_sDLL);
 		if (vModules.size() == 1)
 			sModule = vModules.front().c_str();
 		else
 		{
-			for (auto& sName : vModules)
+			for (const auto& sName : vModules)
 			{
 				if (GetModuleHandle(sName.c_str()))
 				{
@@ -58,11 +55,15 @@ bool CInterfaces::Initialize()
 			}
 			if (!sModule)
 			{
-				std::stringstream ssModuleStream;
-				for (auto& sName : vModules)
-					ssModuleStream << std::format("{}{}", !ssModuleStream.str().empty() ? ", " : "", sName);
+				std::string sModuleList;
+				for (const auto& sName : vModules)
+				{
+					if (!sModuleList.empty())
+						sModuleList += ", ";
+					sModuleList += sName;
+				}
 
-				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to find module:\n  {}\n  {}", ssModuleStream.str(), Interface->m_sName).c_str());
+				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to find module:\n  {}\n  {}", sModuleList, Interface->m_sName).c_str());
 				m_bFailed = true;
 				continue;
 			}

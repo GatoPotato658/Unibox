@@ -584,37 +584,8 @@ int CAimbotMelee::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBase* pW
 
 bool CAimbotMelee::Aim(const Vec3& vCurAngle, const Vec3& vToAngle, Vec3& vOut, int iMethod)
 {
-
-	bool bReturn = false;
-	switch (iMethod)
-	{
-	case Vars::Aimbot::General::AimTypeEnum::Plain:
-	case Vars::Aimbot::General::AimTypeEnum::Silent:
-	case Vars::Aimbot::General::AimTypeEnum::Locking:
-		vOut = vToAngle;
-		break;
-	case Vars::Aimbot::General::AimTypeEnum::LegitForBots:
-		vOut = vToAngle;
-		bReturn = true;
-		break;
-	case Vars::Aimbot::General::AimTypeEnum::Smooth:
-	case Vars::Aimbot::General::AimTypeEnum::SmoothVelocity:
-		vOut = vCurAngle.LerpAngle(vToAngle, F::Aimbot.GetSmoothStrength(vCurAngle, vToAngle));
-		bReturn = true;
-		break;
-	case Vars::Aimbot::General::AimTypeEnum::Assistive:
-		Vec3 vMouseDelta = G::CurrentUserCmd->viewangles.DeltaAngle(G::LastUserCmd->viewangles);
-		Vec3 vTargetDelta = vToAngle.DeltaAngle(G::LastUserCmd->viewangles);
-		float flMouseDelta = vMouseDelta.Length2DSqr(), flTargetDelta = vTargetDelta.Length2DSqr();
-		vTargetDelta = vTargetDelta.Normalized() * sqrtf(std::min(flMouseDelta, flTargetDelta));
-		vOut = vCurAngle - vMouseDelta + vMouseDelta.LerpAngle(vTargetDelta, F::Aimbot.GetSmoothStrength(vCurAngle, vToAngle));
-		bReturn = true;
-		break;
-	}
-
-	if (iMethod != Vars::Aimbot::General::AimTypeEnum::Silent || F::AntiCheatCompatibility.Active())
-		Math::ClampAngles(vOut);
-	return bReturn;
+	return F::AimbotGlobal.CalculateAimAngle(vCurAngle, vToAngle, vOut, iMethod,
+		iMethod != Vars::Aimbot::General::AimTypeEnum::Silent || F::AntiCheatCompatibility.Active());
 }
 
 void CAimbotMelee::Aim(CUserCmd* pCmd, Vec3& vAngles, int iMethod)
@@ -627,7 +598,7 @@ void CAimbotMelee::Aim(CUserCmd* pCmd, Vec3& vAngles, int iMethod)
 			break;
 		[[fallthrough]];
 	case Vars::Aimbot::General::AimTypeEnum::Smooth:
-		case Vars::Aimbot::General::AimTypeEnum::SmoothVelocity:
+	case Vars::Aimbot::General::AimTypeEnum::SmoothVelocity:
 	case Vars::Aimbot::General::AimTypeEnum::Assistive:
 		pCmd->viewangles = vAngles;
 		I::EngineClient->SetViewAngles(vAngles);

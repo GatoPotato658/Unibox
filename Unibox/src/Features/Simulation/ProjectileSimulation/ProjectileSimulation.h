@@ -216,7 +216,6 @@ public:
 		}
 		case ETFClassID::CTFBaseProjectile:
 		case ETFClassID::CTFProjectile_EnergyRing:
-		//case ETFClassID::CTFProjectile_Syringe:
 		{
 			paReturn.first = pProjectile->As<CTFBaseProjectile>()->m_hLauncher()->As<CTFWeaponBase>();
 			paReturn.second = paReturn.first ? paReturn.first->m_hOwner()->As<CTFPlayer>() : nullptr;

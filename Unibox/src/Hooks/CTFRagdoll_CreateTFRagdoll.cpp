@@ -22,13 +22,6 @@ MAKE_HOOK(CTFRagdoll_CreateTFRagdoll, S::CTFRagdoll_CreateTFRagdoll(), void,
 	pRagdoll->m_bGoldRagdoll() = Vars::Visuals::Effects::RagdollEffects.Value & Vars::Visuals::Effects::RagdollEffectsEnum::Gold;
 	pRagdoll->m_bIceRagdoll() = Vars::Visuals::Effects::RagdollEffects.Value & Vars::Visuals::Effects::RagdollEffectsEnum::Ice;
 
-	/*
-	pRagdoll->m_vecForce() *= Vars::Visuals::Ragdolls::Force.Value;
-	pRagdoll->m_vecForce().x *= Vars::Visuals::Ragdolls::ForceHorizontal.Value;
-	pRagdoll->m_vecForce().y *= Vars::Visuals::Ragdolls::ForceHorizontal.Value;
-	pRagdoll->m_vecForce().z *= Vars::Visuals::Ragdolls::ForceVertical.Value;
-	*/
-
 	CALL_ORIGINAL(rcx);
 #endif
 }

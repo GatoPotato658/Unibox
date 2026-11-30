@@ -1,5 +1,6 @@
 #pragma once
 #include "../../SDK/SDK.h"
+#include <optional>
 
 struct FollowTarget_t
 {
@@ -38,11 +39,11 @@ private:
 
 	void LookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, std::deque<Vec3>* vIn, bool bSmooth);
 
-	std::vector<FollowTarget_t> m_vTargets = {};
+	std::optional<FollowTarget_t> m_tBestTarget;
 
-	std::array<float, MAX_PLAYERS> m_aLastActiveTimes = {};
-	std::array<Vec3, MAX_PLAYERS> m_aLastOrigins = {};
-	std::array<Vec3, MAX_PLAYERS> m_aLastAngles = {};
+	std::array<float, MAX_PLAYERS_ARRAY_SAFE> m_aLastActiveTimes = {};
+	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aLastOrigins = {};
+	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aLastAngles = {};
 
 	std::deque<FollowTargetPath_t> m_vCurrentPath = {};
 	std::deque<Vec3> m_vTempAngles = {};

@@ -16,8 +16,6 @@
 #define SEED_ATTEMPTS 4096
 #define BUCKET_ATTEMPTS 1000
 
-//#define SERVER_CRIT_DATA
-
 int CCritHack::GetCritCommand(CTFWeaponBase* pWeapon, int iCommandNumber, bool bCrit, bool bSafe)
 {
 	for (int i = iCommandNumber; i < iCommandNumber + SEED_ATTEMPTS; i++)
@@ -97,15 +95,18 @@ void CCritHack::UpdateWeaponInfo(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 	static float flStaticBucket = 0.f;
 	const float flLastBucket = flStaticBucket;
-	const float flBucket = flStaticBucket = pWeapon->m_flCritTokenBucket();
+	const float flBucket = pWeapon->m_flCritTokenBucket();
+	flStaticBucket = flBucket;
 
-	static int iStaticCritChecks = 0.f;
+	static int iStaticCritChecks = 0;
 	const int iLastCritChecks = iStaticCritChecks;
-	const int iCritChecks = iStaticCritChecks = pWeapon->m_nCritChecks();
+	const int iCritChecks = pWeapon->m_nCritChecks();
+	iStaticCritChecks = iCritChecks;
 
-	static int iStaticCritSeedRequests = 0.f;
+	static int iStaticCritSeedRequests = 0;
 	const int iLastCritSeedRequests = iStaticCritSeedRequests;
-	const int iCritSeedRequests = iStaticCritSeedRequests = pWeapon->m_nCritSeedRequests();
+	const int iCritSeedRequests = pWeapon->m_nCritSeedRequests();
+	iStaticCritSeedRequests = iCritSeedRequests;
 
 	if (pWeapon == pOldWeapon && flBucket == flLastBucket && iCritChecks == iLastCritChecks && iCritSeedRequests == iLastCritSeedRequests)
 		return;
@@ -121,7 +122,8 @@ void CCritHack::UpdateWeaponInfo(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 		nProjectilesPerShot = SDK::AttribHookValue(nProjectilesPerShot, "mult_bullets_per_shot", pWeapon);
 	else
 		nProjectilesPerShot = 1;
-	float flBaseDamage = flDamage *= nProjectilesPerShot;
+	flDamage *= nProjectilesPerShot;
+	const float flBaseDamage = flDamage;
 	if (bRapidFire)
 	{
 		flDamage *= TF_DAMAGE_CRIT_DURATION_RAPID / flFireRate;
@@ -600,7 +602,7 @@ void CCritHack::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 	if (pWeapon->GetWeaponID() == TF_WEAPON_MINIGUN && pCmd->buttons & IN_ATTACK)
 		pCmd->buttons &= ~IN_ATTACK2;
 
-	bool bAttacking = G::Attacking /*== 1*/ || F::Ticks.m_bDoubletap;
+	bool bAttacking = G::Attacking || F::Ticks.m_bDoubletap;
 	if (m_bMelee)
 	{
 		bAttacking = G::CanPrimaryAttack && pCmd->buttons & IN_ATTACK;

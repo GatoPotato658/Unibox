@@ -5,7 +5,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
-#include <vector>
+#include <format>
 
 namespace HookActivity
 {
@@ -61,44 +61,42 @@ public:
 	}
 };
 
-#ifndef DEBUG_HOOKS
-	#define MAKE_HOOK(name, address, type, ...) \
-	namespace Hooks \
+#define MAKE_HOOK_IMPL(name, address, type, ...) \
+namespace Hooks \
+{ \
+	namespace name \
 	{ \
-		namespace name \
-		{ \
-			bool Init(); \
-			inline CHook Hook(#name, Init); \
-			using FN = type(__fastcall*)(__VA_ARGS__); \
-			type __fastcall Func(__VA_ARGS__); \
-		} \
+		bool Init(); \
+		inline CHook Hook(#name, Init); \
+		using FN = type(__fastcall*)(__VA_ARGS__); \
+		type __fastcall Func(__VA_ARGS__); \
 	} \
-	bool Hooks::name::Init() { if (const auto pAddress = reinterpret_cast<void*>(address); pAddress && Hook.Create(pAddress, Func) == MH_OK && Hook.m_pOriginal) return true; SDK::Output("unibox", std::format("Failed to initialize hook: {}", #name).c_str(), { 255, 150, 175, 255 }, OUTPUT_CONSOLE | OUTPUT_DEBUG); return false;} \
-	type __fastcall Hooks::name::Func(__VA_ARGS__)
+} \
+bool Hooks::name::Init() \
+{ \
+	if (const auto pAddress = reinterpret_cast<void*>(address); pAddress && Hook.Create(pAddress, Func) == MH_OK && Hook.m_pOriginal) \
+		return true; \
+	SDK::Output("unibox", std::format("Failed to initialize hook: {}", #name).c_str(), { 255, 150, 175, 255 }, OUTPUT_CONSOLE | OUTPUT_DEBUG); \
+	return false; \
+} \
+type __fastcall Hooks::name::Func(__VA_ARGS__)
 
+#ifndef DEBUG_HOOKS
+	#define MAKE_HOOK(name, address, type, ...) MAKE_HOOK_IMPL(name, address, type, __VA_ARGS__)
 	#define DEBUG_RETURN(...) TRACK_HOOK
 #else
 	#define DEBUG_VAR(name) \
-	namespace Vars { \
-		namespace Hooks { \
+	namespace Vars \
+	{ \
+		namespace Hooks \
+		{ \
 			inline ConfigVar<bool> name = { true, { #name }, "Vars::Hooks::"#name##"_", "Hooks", NOSAVE | DEBUGVAR }; \
 		} \
 	}
 
 	#define MAKE_HOOK(name, address, type, ...) \
-	DEBUG_VAR(name) \
-	namespace Hooks \
-	{ \
-		namespace name \
-		{ \
-			bool Init(); \
-			inline CHook Hook(#name, Init); \
-			using FN = type(__fastcall*)(__VA_ARGS__); \
-			type __fastcall Func(__VA_ARGS__); \
-		} \
-	} \
-	bool Hooks::name::Init() { if (const auto pAddress = reinterpret_cast<void*>(address); pAddress && Hook.Create(pAddress, Func) == MH_OK && Hook.m_pOriginal) return true; SDK::Output("unibox", std::format("Failed to initialize hook: {}", #name).c_str(), { 255, 150, 175, 255 }, OUTPUT_CONSOLE | OUTPUT_DEBUG); return false;} \
-	type __fastcall Hooks::name::Func(__VA_ARGS__)
+		DEBUG_VAR(name) \
+		MAKE_HOOK_IMPL(name, address, type, __VA_ARGS__)
 
 	#define DEBUG_RETURN(hook, ...) \
 		TRACK_HOOK; \
@@ -113,11 +111,15 @@ class CHooks
 private:
 	bool m_bFailed = false;
 	bool m_bInitialized = false;
+	bool m_bMinHookInitialized = false;
+	bool m_bWndProcInstalled = false;
+	bool m_bWndProcMayBeChained = false;
+	bool m_bCleanupFailed = false;
 
 public:
 	bool Initialize();
 	bool Unload();
-	bool IsInitialized() const { return m_bInitialized; }
+	bool IsInitialized() const { return m_bInitialized || m_bMinHookInitialized || m_bWndProcInstalled || m_bWndProcMayBeChained; }
 	CHook* Get(const std::string& sName) const;
 };
 

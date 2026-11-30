@@ -62,12 +62,12 @@ bool CNavBotSnipe::TryToSnipe(int iEntIdx, bool bShortRangeClass)
 	}
 
 	const bool bLowestFirst = !F::NavBotCore.m_tSelectedConfig.m_bPreferFar;
-	std::sort(vCandidates.begin(), vCandidates.end(), [bLowestFirst](const NavAreaScore_t& a, const NavAreaScore_t& b)
+	const size_t nTraceCandidates = std::min<size_t>(vCandidates.size(), 64);
+	std::partial_sort(vCandidates.begin(), vCandidates.begin() + nTraceCandidates, vCandidates.end(), [bLowestFirst](const NavAreaScore_t& a, const NavAreaScore_t& b)
 		{
 			return bLowestFirst ? a.m_flScore < b.m_flScore : a.m_flScore > b.m_flScore;
 		});
 
-	const size_t nTraceCandidates = std::min<size_t>(vCandidates.size(), 64);
 	for (size_t i = 0; i < nTraceCandidates; ++i)
 	{
 		const auto& tCandidate = vCandidates[i];

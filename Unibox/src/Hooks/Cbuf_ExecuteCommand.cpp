@@ -5,9 +5,6 @@
 #ifndef TEXTMODE
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
 #endif
-//#include "../Features/Debug/Debug.h"
-
-
 enum cmd_source_t
 {
 	src_client,
@@ -18,8 +15,6 @@ MAKE_HOOK(Cbuf_ExecuteCommand, S::Cbuf_ExecuteCommand(), void,
 	CCommand& args, cmd_source_t source)
 {
     DEBUG_RETURN(Cbuf_ExecuteCommand, args, source);
-
-	//F::Debug.AddText(args.GetCommandString(), I::GlobalVars->curtime + 1.f);
 
 	if (args.ArgC())
 	{

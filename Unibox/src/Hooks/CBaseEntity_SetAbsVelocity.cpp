@@ -1,6 +1,7 @@
 #include "../SDK/SDK.h"
 
 #include <algorithm>
+#include <array>
 
 class AxisSet
 {
@@ -17,8 +18,8 @@ public:
 		float flGravityCorrection = 0.f;
 		if (bZ)
 		{
-			float flDeltaTicks = float(iDeltaTicks) + 0.5f; // ?
-			flGravityCorrection = (powf(flDeltaTicks, 2.f) - flDeltaTicks) / 2.f * SDK::GetGravity() * powf(TICK_INTERVAL, 2);
+			const float flDeltaTicks = float(iDeltaTicks) + 0.5f;
+			flGravityCorrection = flDeltaTicks * (flDeltaTicks - 1.f) * 0.5f * SDK::GetGravity() * TICK_INTERVAL * TICK_INTERVAL;
 		}
 		float flDeltaValue = m_flNewAxisValue - m_flOldAxisValue;
 		float flTickVelocity = flDeltaValue + (flDeltaValue ? PLAYER_ORIGIN_COMPRESSION / 2 * sign(m_flNewAxisValue) : 0.f) - flGravityCorrection;
@@ -29,27 +30,17 @@ public:
 class AxisInfo
 {
 public:
-	AxisSet x = {}, y = {}, z = {};
+	std::array<AxisSet, 3> m_aAxes = {};
 
 public:
 	AxisSet& operator[](int i)
 	{
-		return ((AxisSet*)this)[i];
-	}
-
-	AxisSet operator[](int i) const
-	{
-		return ((AxisSet*)this)[i];
+		return m_aAxes[i];
 	}
 
 	Vec3 Get(bool bGrounded = false) const
 	{
-		return { x.Get(), y.Get(), z.Get(!bGrounded) };
-	}
-
-	float Get(int i) const
-	{
-		return ((AxisSet*)this)[i].Get(i == 2);
+		return { m_aAxes[0].Get(), m_aAxes[1].Get(), m_aAxes[2].Get(!bGrounded) };
 	}
 };
 
@@ -84,7 +75,10 @@ MAKE_HOOK(CBaseEntity_SetAbsVelocity, S::CBaseEntity_SetAbsVelocity(), void,
 	static auto sv_lagcompensation_teleport_dist = H::ConVars.FindVar("sv_lagcompensation_teleport_dist");
 	float flDist = powf(sv_lagcompensation_teleport_dist->GetFloat(), 2.f) * iDeltaTicks;
 	if ((tNewRecord.m_vecOrigin - tOldRecord.m_vecOrigin).Length2DSqr() >= flDist)
-		return pRecords->clear();
+	{
+		pRecords->clear();
+		return;
+	}
 
 	bool bGrounded = pPlayer->IsOnGround();
 
@@ -101,8 +95,16 @@ MAKE_HOOK(CBaseEntity_SetAbsVelocity, S::CBaseEntity_SetAbsVelocity(), void,
 
 		float flOldPos1 = tOldRecord.m_vecOrigin[i], flOldPos2 = flOldPos1 + PLAYER_ORIGIN_COMPRESSION * sign(flOldPos1);
 		float flNewPos1 = tNewRecord.m_vecOrigin[i], flNewPos2 = flNewPos1 + PLAYER_ORIGIN_COMPRESSION * sign(flNewPos1);
-		if (!flOldPos1) flOldPos1 = -PLAYER_ORIGIN_COMPRESSION, flOldPos2 = PLAYER_ORIGIN_COMPRESSION;
-		if (!flNewPos1) flNewPos1 = -PLAYER_ORIGIN_COMPRESSION, flNewPos2 = PLAYER_ORIGIN_COMPRESSION;
+		if (!flOldPos1)
+		{
+			flOldPos1 = -PLAYER_ORIGIN_COMPRESSION;
+			flOldPos2 = PLAYER_ORIGIN_COMPRESSION;
+		}
+		if (!flNewPos1)
+		{
+			flNewPos1 = -PLAYER_ORIGIN_COMPRESSION;
+			flNewPos2 = PLAYER_ORIGIN_COMPRESSION;
+		}
 
 		const auto [flMinDelta, flMaxDelta] = std::minmax({
 			flNewPos1 - flOldPos1, flNewPos2 - flOldPos1, flNewPos1 - flOldPos2, flNewPos2 - flOldPos2 });
@@ -117,8 +119,10 @@ MAKE_HOOK(CBaseEntity_SetAbsVelocity, S::CBaseEntity_SetAbsVelocity(), void,
 			FloatRange_t flPositionRange = { tAxisInfo[i].m_flNewAxisValue + flVelocityRange.Max * flRewind, tAxisInfo[i].m_flNewAxisValue + flVelocityRange.Min * flRewind };
 			if (i == 2)
 			{
-				float flGravityCorrection = SDK::GetGravity() * powf(flRewind + TICK_INTERVAL / 2, 2.f) / 2;
-				flPositionRange.Min -= flGravityCorrection, flPositionRange.Max -= flGravityCorrection;
+		const float flHalfTickRewind = flRewind + TICK_INTERVAL * 0.5f;
+		const float flGravityCorrection = SDK::GetGravity() * flHalfTickRewind * flHalfTickRewind * 0.5f;
+				flPositionRange.Min -= flGravityCorrection;
+				flPositionRange.Max -= flGravityCorrection;
 			}
 			if (flPositionRange.Min > tRecord.m_vecOrigin[i] || tRecord.m_vecOrigin[i] > flPositionRange.Max)
 				break;

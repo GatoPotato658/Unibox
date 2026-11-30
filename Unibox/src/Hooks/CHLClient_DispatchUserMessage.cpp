@@ -10,12 +10,6 @@
 #include "../Features/Commands/Commands.h"
 #include "../Features/Players/PlayerUtils.h"
 
-//#define DEBUG_VISUALS
-#ifdef DEBUG_VISUALS
-#include <boost/algorithm/string/split.hpp>
-#include <boost/algorithm/string/classification.hpp>
-#endif
-
 MAKE_HOOK(CHLClient_DispatchUserMessage, U::Memory.GetVirtual(I::Client, 36), bool,
 	void* rcx, UserMessageType type, bf_read& msgData)
 {
@@ -102,53 +96,6 @@ MAKE_HOOK(CHLClient_DispatchUserMessage, U::Memory.GetVirtual(I::Client, 36), bo
 
 			if (F::NoSpreadHitscan.ParsePlayerPerf(sMsg))
 				return true;
-
-#ifdef DEBUG_VISUALS
-			if (sMsg.find("[Box] ") == 0)
-			{
-				try
-				{
-					sMsg.replace(0, strlen("[Box] "), "");
-					std::vector<std::string> vValues = {};
-					boost::split(vValues, sMsg, boost::is_any_of(" "));
-					if (vValues.size() != 17)
-						return true;
-
-					Vec3 vOrigin = { std::stof(vValues[0]), std::stof(vValues[1]), std::stof(vValues[2]) };
-					Vec3 vMins = { std::stof(vValues[3]), std::stof(vValues[4]), std::stof(vValues[5]) };
-					Vec3 vMaxs = { std::stof(vValues[6]), std::stof(vValues[7]), std::stof(vValues[8]) };
-					Vec3 vAngles = { std::stof(vValues[9]), std::stof(vValues[10]), std::stof(vValues[11]) };
-					Color_t tColor = { byte(std::stoi(vValues[12])), byte(std::stoi(vValues[13])), byte(std::stoi(vValues[14])), byte(255 - std::stoi(vValues[15])) };
-					float flDuration = std::stof(vValues[16]);
-
-					G::BoxStorage.emplace_back(vOrigin, vMins, vMaxs, vAngles, I::GlobalVars->curtime + flDuration, tColor, Color_t(0, 0, 0, 0), true);
-				}
-				catch (...) {}
-
-				return true;
-			}
-			if (sMsg.find("[Line] ") == 0)
-			{
-				try
-				{
-					sMsg.replace(0, strlen("[Line] "), "");
-					std::vector<std::string> vValues = {};
-					boost::split(vValues, sMsg, boost::is_any_of(" "));
-					if (vValues.size() != 11)
-						return true;
-
-					Vec3 vStart = { std::stof(vValues[0]), std::stof(vValues[1]), std::stof(vValues[2]) };
-					Vec3 vEnd = { std::stof(vValues[3]), std::stof(vValues[4]), std::stof(vValues[5]) };
-					Color_t tColor = { byte(std::stoi(vValues[6])), byte(std::stoi(vValues[7])), byte(std::stoi(vValues[8])), byte(255 - std::stoi(vValues[9])) };
-					float flDuration = std::stof(vValues[10]);
-
-					G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(vStart, vEnd), I::GlobalVars->curtime + flDuration, tColor, true);
-				}
-				catch (...) {}
-
-				return true;
-			}
-#endif
 
 			if (FNV1A::Hash32(sMsg.c_str()) == FNV1A::Hash32Const("#TF_Autobalance_TeamChangePending"))
 			{

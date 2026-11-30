@@ -13,12 +13,12 @@ public:
 	float GetLastUpdate() const { return m_flLast; }
 
 	inline void operator-=(float flS)
-    {
+	{
 		m_flLast -= flS;
-    }
+	}
 
 	inline void operator+=(float flS)
-    {
-        m_flLast += flS;
-    }
+	{
+		m_flLast += flS;
+	}
 };

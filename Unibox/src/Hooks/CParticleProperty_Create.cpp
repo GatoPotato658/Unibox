@@ -70,20 +70,15 @@ MAKE_HOOK(CParticleProperty_Create_Name, S::CParticleProperty_Create_Name(), voi
     const auto dwUpdateEffects2 = S::CWeaponMedigun_UpdateEffects_CreateName_Call2();
     const auto dwManageChargeEffect = S::CWeaponMedigun_ManageChargeEffect_CreateName_Call();
 
-	bool bUpdateEffects = dwRetAddr == dwUpdateEffects1 || dwRetAddr == dwUpdateEffects2, bManageChargeEffect = dwRetAddr == dwManageChargeEffect;
+	const bool bUpdateEffects = dwRetAddr == dwUpdateEffects1 || dwRetAddr == dwUpdateEffects2;
+	const bool bManageChargeEffect = dwRetAddr == dwManageChargeEffect;
 	if ((bUpdateEffects || bManageChargeEffect) && !SDK::CleanScreenshot())
 	{
 		auto pLocal = H::Entities.GetLocal();
 		if (!pLocal)
 			return CALL_ORIGINAL(rcx, pszParticleName, iAttachType, pszAttachmentName);
 
-		/* // probably not needed
-		auto pWeapon = pLocal->GetWeaponFromSlot(SLOT_SECONDARY);
-		if (!pWeapon || pWeapon->GetWeaponID() != TF_WEAPON_MEDIGUN)
-			return CALL_ORIGINAL(rcx, pszParticleName, iAttachType, pszAttachmentName);
-		*/
-
-        auto pModel = pLocal->GetRenderedWeaponModel();
+		auto pModel = pLocal->GetRenderedWeaponModel();
         if (!pModel || rcx != pModel->m_Particles())
             return CALL_ORIGINAL(rcx, pszParticleName, iAttachType, pszAttachmentName);
 
@@ -163,7 +158,6 @@ MAKE_HOOK(CParticleProperty_Create_Point, S::CParticleProperty_Create_Point(), v
     {
         switch (FNV1A::Hash32(pszParticleName))
         {
-        // any trails we want to replace
         case FNV1A::Hash32Const("peejar_trail_blu"):
         case FNV1A::Hash32Const("peejar_trail_red"):
         case FNV1A::Hash32Const("peejar_trail_blu_glow"):
@@ -237,21 +231,6 @@ MAKE_HOOK(CParticleProperty_Create_Point, S::CParticleProperty_Create_Point(), v
             }
             break;
         }
-        /*
-        // any additional trails
-        case FNV1A::Hash32Const("stunballtrail_blue_crit"):
-        case FNV1A::Hash32Const("stunballtrail_red_crit"):
-        case FNV1A::Hash32Const("critical_rocket_blue"):
-        case FNV1A::Hash32Const("critical_rocket_red"):
-        case FNV1A::Hash32Const("critical_rocket_bluesparks"):
-        case FNV1A::Hash32Const("critical_rocket_redsparks"):
-        case FNV1A::Hash32Const("flaregun_trail_crit_blue"):
-        case FNV1A::Hash32Const("flaregun_trail_crit_red"):
-        case FNV1A::Hash32Const("critical_pipe_blue"):
-        case FNV1A::Hash32Const("critical_pipe_red"):
-        case FNV1A::Hash32Const("critical_grenade_blue"):
-        case FNV1A::Hash32Const("critical_grenade_red"):
-        */
         case FNV1A::Hash32Const("rockettrail_airstrike_line"): return nullptr;
         }
     }
@@ -264,7 +243,7 @@ MAKE_HOOK(CParticleProperty_AddControlPoint_Pointer, S::CParticleProperty_AddCon
     DEBUG_RETURN(CParticleProperty_AddControlPoint_Pointer, rcx, pEffect, iPoint, pEntity, iAttachType, pszAttachmentName, vecOriginOffset);
 
     if (!pEffect)
-        return; // crash fix
+        return;
 
     CALL_ORIGINAL(rcx, pEffect, iPoint, pEntity, iAttachType, pszAttachmentName, vecOriginOffset);
 

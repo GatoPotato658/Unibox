@@ -272,7 +272,8 @@ void CTicks::Recharge(CTFPlayer* pLocal)
 	if (!m_bGoalReached)
 		return;
 
-	bool bPassive = m_bRecharge = false;
+	m_bRecharge = false;
+	bool bPassive = false;
 
 	static float flPassiveTime = 0.f;
 	flPassiveTime = std::max(flPassiveTime - TICK_INTERVAL, -TICK_INTERVAL);
@@ -285,7 +286,8 @@ void CTicks::Recharge(CTFPlayer* pLocal)
 	if (m_iDeficit)
 	{
 		bPassive = true;
-		m_iDeficit--, m_iShiftedTicks--;
+		m_iDeficit--;
+		m_iShiftedTicks--;
 	}
 
 	if (!Vars::Doubletap::RechargeTicks.Value && !bPassive && !m_bRechargeQueue
@@ -782,7 +784,7 @@ Vec3* CTicks::GetShootAngle()
 
 bool CTicks::IsTimingUnsure()
 {	// actually knowing when we'll shoot would be better than this, but this is fine for now
-	return m_bTimingUnsure /*|| m_bWarp*/;
+	return m_bTimingUnsure;
 }
 
 void CTicks::CacheDrawInfo(CTFPlayer* pLocal)

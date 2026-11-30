@@ -80,9 +80,20 @@ static int GetClassPreference(CTFPlayer* pLocal, CTFPlayer* pPlayer, int iPriori
 	}
 }
 
+static bool IsBetterFollowTarget(const FollowTarget_t& tCandidate, const FollowTarget_t& tCurrent)
+{
+	if (tCandidate.m_iPriority != tCurrent.m_iPriority)
+		return tCandidate.m_iPriority > tCurrent.m_iPriority;
+	if (tCandidate.m_iPrefer != tCurrent.m_iPrefer)
+		return tCandidate.m_iPrefer > tCurrent.m_iPrefer;
+	if (tCandidate.m_iClassPreference != tCurrent.m_iClassPreference)
+		return tCandidate.m_iClassPreference > tCurrent.m_iClassPreference;
+	return tCandidate.m_flDistance < tCurrent.m_flDistance;
+}
+
 void CFollowBot::UpdateTargets(CTFPlayer* pLocal)
 {
-	m_vTargets.clear();
+	m_tBestTarget.reset();
 	auto pResource = H::Entities.GetResource();
 	if (!pResource)
 		return;
@@ -95,61 +106,50 @@ void CFollowBot::UpdateTargets(CTFPlayer* pLocal)
 	float flMaxDist = Vars::Misc::Movement::FollowBot::UseNav.Value && F::NavEngine.IsNavMeshLoaded() ? Vars::Misc::Movement::FollowBot::NavAbandonDistance.Value : Vars::Misc::Movement::FollowBot::ActivationDistance.Value;
 	bool bTryDormant = Vars::Misc::Movement::FollowBot::UseNav.Value == Vars::Misc::Movement::FollowBot::UseNavEnum::Dormant && F::NavEngine.IsNavMeshLoaded();
 	const auto& vPlayers = H::Entities.GetGroup(eGroup);
-	m_vTargets.reserve(vPlayers.size());
 	for (auto pEntity : vPlayers)
 	{
-		int iEntIndex = pEntity->entindex();
-		if (pLocal->entindex() != iEntIndex && pResource->m_bValid(iEntIndex))
-		{
-			auto pPlayer = pEntity->As<CTFPlayer>();
-			bool bDormant = pPlayer->IsDormant();
-			int iPriority = F::PlayerUtils.GetFollowPriority(iEntIndex, false);
-			if (iPriority >= Vars::Misc::Movement::FollowBot::MinPriority.Value &&
-				(bTryDormant || !bDormant) &&
-				pPlayer->IsAlive() &&
-				!pPlayer->IsAGhost() &&
-				!IsAfkTarget(pPlayer))
-			{
-				Vec3 vOrigin;
-				float flDistance = FLT_MAX;
-				if (F::BotUtils.GetDormantOrigin(iEntIndex, &vOrigin))
-					flDistance = vLocalOrigin.DistTo(vOrigin);
+		const int iEntIndex = pEntity->entindex();
+		if (iEntIndex <= 0 || iEntIndex >= MAX_PLAYERS_ARRAY_SAFE || iEntIndex == pLocal->entindex() || !pResource->m_bValid(iEntIndex))
+			continue;
 
-				if (flDistance <= flMaxDist)
-				{
-					int iPrefer = GetPreferScore(iEntIndex);
-					int iClassPreference = GetClassPreference(pLocal, pPlayer, iPriority, iPrefer);
-					m_vTargets.emplace_back(
-						iEntIndex,
-						pResource->m_iUserID(iEntIndex),
-						iPriority,
-						iPrefer,
-						iClassPreference,
-						flDistance,
-						false,
-						true,
-						bDormant,
-						vOrigin,
-						pPlayer
-					);
-				}
-			}
-		}
+		auto pPlayer = pEntity->As<CTFPlayer>();
+		if (!pPlayer)
+			continue;
+
+		const bool bDormant = pPlayer->IsDormant();
+		if ((!bTryDormant && bDormant) || !pPlayer->IsAlive() || pPlayer->IsAGhost())
+			continue;
+
+		const int iPriority = F::PlayerUtils.GetFollowPriority(iEntIndex, false);
+		if (iPriority < Vars::Misc::Movement::FollowBot::MinPriority.Value || IsAfkTarget(pPlayer))
+			continue;
+
+		Vec3 vOrigin;
+		if (!F::BotUtils.GetDormantOrigin(iEntIndex, &vOrigin))
+			continue;
+
+		const float flDistance = vLocalOrigin.DistTo(vOrigin);
+		if (flDistance > flMaxDist)
+			continue;
+
+		const int iPrefer = GetPreferScore(iEntIndex);
+		const int iClassPreference = GetClassPreference(pLocal, pPlayer, iPriority, iPrefer);
+		FollowTarget_t tTarget = {
+			iEntIndex,
+			pResource->m_iUserID(iEntIndex),
+			iPriority,
+			iPrefer,
+			iClassPreference,
+			flDistance,
+			false,
+			true,
+			bDormant,
+			vOrigin,
+			pPlayer
+		};
+		if (!m_tBestTarget || IsBetterFollowTarget(tTarget, *m_tBestTarget))
+			m_tBestTarget = tTarget;
 	}
-
-	std::sort(m_vTargets.begin(), m_vTargets.end(), [&](const FollowTarget_t& a, const FollowTarget_t& b) -> bool
-		{
-			if (a.m_iPriority != b.m_iPriority)
-				return a.m_iPriority > b.m_iPriority;
-
-			if (a.m_iPrefer != b.m_iPrefer)
-				return a.m_iPrefer > b.m_iPrefer;
-
-			if (a.m_iClassPreference != b.m_iClassPreference)
-				return a.m_iClassPreference > b.m_iClassPreference;
-
-			return a.m_flDistance < b.m_flDistance;
-		});
 }
 
 void CFollowBot::UpdateLockedTarget(CTFPlayer* pLocal)
@@ -205,7 +205,14 @@ void CFollowBot::UpdateLockedTarget(CTFPlayer* pLocal)
 
 bool CFollowBot::IsValidTarget(CTFPlayer* pLocal, CTFPlayer* pPlayer)
 {
-	if (!pPlayer || !pPlayer->IsPlayer() || !pPlayer->IsAlive() || pPlayer->IsAGhost())
+	if (!pPlayer)
+		return false;
+
+	const int iEntIndex = pPlayer->entindex();
+	player_info_t tInfo = {};
+	if (iEntIndex <= 0 || iEntIndex >= MAX_PLAYERS_ARRAY_SAFE || !I::EngineClient
+		|| !I::EngineClient->GetPlayerInfo(iEntIndex, &tInfo) || tInfo.ishltv || tInfo.isreplay
+		|| !pPlayer->IsPlayer() || !pPlayer->IsAlive() || pPlayer->IsAGhost())
 		return false;
 
 	if (IsAfkTarget(pPlayer))
@@ -228,7 +235,7 @@ bool CFollowBot::IsAfkTarget(CTFPlayer* pPlayer)
 		return false;
 
 	int iEntIndex = pPlayer->entindex();
-	if (iEntIndex <= 0 || iEntIndex >= MAX_PLAYERS || !I::GlobalVars)
+	if (iEntIndex <= 0 || iEntIndex >= MAX_PLAYERS_ARRAY_SAFE || !I::GlobalVars)
 		return false;
 
 	Vec3 vOrigin = pPlayer->GetAbsOrigin();
@@ -297,7 +304,7 @@ void CFollowBot::Run(CTFPlayer* pLocal, CUserCmd* pCmd)
 	UpdateTargets(pLocal);
 	UpdateLockedTarget(pLocal);
 
-	if (m_vTargets.empty())
+	if (!m_tBestTarget)
 	{
 		if (m_tLockedTarget.m_iUserID == -1)
 		{
@@ -307,10 +314,10 @@ void CFollowBot::Run(CTFPlayer* pLocal, CUserCmd* pCmd)
 	}
 	else
 	{
-		if (m_tLockedTarget.m_iUserID == -1 || m_tLockedTarget.m_iUserID != m_vTargets.front().m_iUserID)
+		if (m_tLockedTarget.m_iUserID == -1 || m_tLockedTarget.m_iUserID != m_tBestTarget->m_iUserID)
 		{
 			Reset(FB_RESET_NAV);
-			m_tLockedTarget = m_vTargets.front();
+			m_tLockedTarget = *m_tBestTarget;
 		}
 	}
 
@@ -517,7 +524,7 @@ void CFollowBot::Reset(int iFlags)
 	if (iFlags & FB_RESET_NAV && F::NavEngine.m_eCurrentPriority == PriorityListEnum::Followbot)
 		F::NavEngine.CancelPath();
 	if (iFlags & FB_RESET_TARGETS)
-		m_vTargets.clear();
+		m_tBestTarget.reset();
 
 	m_vCurrentPath.clear();
 	m_vTempAngles.clear();

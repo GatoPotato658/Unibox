@@ -720,7 +720,6 @@
     <ClCompile Include="src\Utils\NetVars\NetVars.cpp" />
     <ClCompile Include="src\Utils\Signatures\Signatures.cpp" />
     <ClCompile Include="src\Utils\Timer\Timer.cpp" />
-    <ClCompile Include="src\Utils\ThreadPool\ThreadPool.cpp" />
     <ClCompile Include="src\Utils\Audio\AudioDevice.cpp" />
     <ClCompile Include="src\Utils\Audio\AudioStream.cpp" />
     <ClCompile Include="src\Utils\Audio\minimp3_impl.cpp" />
@@ -1114,7 +1113,6 @@
     <ClInclude Include="src\Utils\NetVars\NetVars.h" />
     <ClInclude Include="src\Utils\Signatures\Signatures.h" />
     <ClInclude Include="src\Utils\Timer\Timer.h" />
-    <ClInclude Include="src\Utils\ThreadPool\ThreadPool.h" />
     <ClInclude Include="src\Utils\Audio\AudioDevice.h" />
     <ClInclude Include="src\Utils\Audio\AudioStream.h" />
     <ClInclude Include="src\Utils\Audio\Vendor\minimp3.h" />

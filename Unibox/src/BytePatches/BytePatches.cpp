@@ -3,7 +3,6 @@
 #include "../Core/Core.h"
 #include <cstring>
 #include <format>
-#include <limits>
 
 BytePatch::BytePatch(const char* sModule, const char* sSignature, int iOffset, const char* sPatch)
 {
@@ -11,9 +10,8 @@ BytePatch::BytePatch(const char* sModule, const char* sSignature, int iOffset, c
 	m_sSignature = sSignature;
 	m_iOffset = iOffset;
 
-	auto vPatch = U::Memory.PatternToByte(sPatch);
-	m_vPatch = vPatch;
-	m_iSize = vPatch.size();
+	m_vPatch = U::Memory.PatternToByte(sPatch);
+	m_iSize = m_vPatch.size();
 	m_vOriginal.resize(m_iSize);
 }
 
@@ -76,24 +74,10 @@ bool BytePatch::Initialize()
 			return Fail();
 	}
 
-	const auto uBaseAddress = reinterpret_cast<uintptr_t>(m_pAddress);
-	uintptr_t uPatchAddress = uBaseAddress;
-	if (m_iOffset < 0)
-	{
-		const auto uOffset = static_cast<uintptr_t>(-static_cast<int64_t>(m_iOffset));
-		if (uOffset > uBaseAddress)
-			return Fail();
+	uintptr_t uPatchAddress = reinterpret_cast<uintptr_t>(m_pAddress);
+	if (!U::Memory.ApplySignedOffset(uPatchAddress, m_iOffset))
+		return Fail();
 
-		uPatchAddress -= uOffset;
-	}
-	else
-	{
-		const auto uOffset = static_cast<uintptr_t>(m_iOffset);
-		if (uOffset > (std::numeric_limits<uintptr_t>::max)() - uBaseAddress)
-			return Fail();
-
-		uPatchAddress += uOffset;
-	}
 	m_pAddress = reinterpret_cast<LPVOID>(uPatchAddress);
 
 	MEMORY_BASIC_INFORMATION tMemoryInfo;
@@ -141,10 +125,8 @@ bool CBytePatches::Initialize()
 	m_vPatches = {
 		BytePatch("engine.dll", "83 78 58 00 4C 89 74 24 48 0F 84 ? ? ? ? 48 8B 01 FF 90 98 04 00 00 4C 8B F0 48 85 C0 0F 84", 0x9, "90 E9"),
 		BytePatch("engine.dll", "0F 82 ? ? ? ? 4A 63 84 2F", 0x0, "90 90 90 90 90 90"), // skybox fix
-		//BytePatch("server.dll", "75 ? 44 38 A7 ? ? ? ? 75 ? 41 3B DD", 0x0, "EB"), // listen server speedhack
 		BytePatch("vguimatsurface.dll", "66 83 FE ? 0F 84", 0x0, "66 83 FE 00"), // include '&' in text size
 
-		// CStorePage::DoPreviewItem
 		BytePatch("client.dll", "40 53 48 81 EC ? ? ? ? 0F B7 DA", 0xe8, "A7"),
 		// Removes loadout switch delay
 		BytePatch("client.dll", "73 ? 48 8D 0D ? ? ? ? FF 15 ? ? ? ? 32 C0", 0x0, "EB"),

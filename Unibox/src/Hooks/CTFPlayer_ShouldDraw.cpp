@@ -2,8 +2,20 @@
 
 #include "../Features/Spectate/Spectate.h"
 
-//MAKE_SIGNATURE(CTFWeaponBase_PostDataUpdate_ShouldDrawThisPlayer_Call, "client.dll", "84 C0 75 ? 8B BE", 0x0);
-//MAKE_SIGNATURE(CBaseCombatWeapon_CalcOverrideModelIndex_ShouldDrawLocalPlayer_Call, "client.dll", "84 C0 75 ? B8 ? ? ? ? 48 8B 5C 24", 0x0);
+#ifndef TEXTMODE
+static bool GetSpectateTargets(CTFPlayer*& pLocal, CTFPlayer*& pTarget)
+{
+	pLocal = nullptr;
+	pTarget = nullptr;
+	if (!F::Spectate.HasTarget() || I::EngineClient->IsHLTV())
+		return false;
+
+	pLocal = H::Entities.GetLocal();
+	const auto pBaseTarget = I::ClientEntityList->GetClientEntity(I::EngineClient->GetPlayerForUserID(F::Spectate.GetTarget()));
+	pTarget = pBaseTarget ? pBaseTarget->As<CTFPlayer>() : nullptr;
+	return true;
+}
+#endif
 
 MAKE_HOOK(CTFPlayer_ShouldDraw, S::CTFPlayer_ShouldDraw(), bool,
 	void* rcx)
@@ -13,11 +25,10 @@ MAKE_HOOK(CTFPlayer_ShouldDraw, S::CTFPlayer_ShouldDraw(), bool,
 #ifdef TEXTMODE
 	return false;
 #else
-	if (F::Spectate.HasTarget() && !I::EngineClient->IsHLTV())
+	CTFPlayer* pLocal;
+	CTFPlayer* pTarget;
+	if (GetSpectateTargets(pLocal, pTarget))
 	{
-		auto pLocal = H::Entities.GetLocal();
-		auto pBaseTarget = I::ClientEntityList->GetClientEntity(I::EngineClient->GetPlayerForUserID(F::Spectate.GetTarget()));
-		auto pTarget = pBaseTarget ? pBaseTarget->As<CTFPlayer>() : nullptr;
 		if (pLocal && pLocal->IsAlive() && rcx == pLocal->GetClientRenderable())
 			return true;
 		else if (pTarget && pTarget->IsPlayer() && pTarget->IsAlive() && rcx == pTarget->GetClientRenderable())
@@ -37,20 +48,14 @@ MAKE_HOOK(CBasePlayer_ShouldDrawThisPlayer, S::CBasePlayer_ShouldDrawThisPlayer(
 	return false;
 #else
 	const auto dwRetAddr = uintptr_t(_ReturnAddress());
-	//const auto dwDesired = S::CTFWeaponBase_PostDataUpdate_ShouldDrawThisPlayer_Call();
 	const auto dwUndesired = S::CBasePlayer_BuildFirstPersonMeathookTransformations_ShouldDrawThisPlayer_Call();
-
-	//if (dwRetAddr == dwDesired)
-	//	return false; // breaks thirdperson jigglebones?
-
-	if (F::Spectate.HasTarget() && !I::EngineClient->IsHLTV())
+	CTFPlayer* pLocal;
+	CTFPlayer* pTarget;
+	if (GetSpectateTargets(pLocal, pTarget))
 	{
 		if (dwRetAddr == dwUndesired)
 			return false;
 
-		auto pLocal = H::Entities.GetLocal();
-		auto pBaseTarget = I::ClientEntityList->GetClientEntity(I::EngineClient->GetPlayerForUserID(F::Spectate.GetTarget()));
-		auto pTarget = pBaseTarget ? pBaseTarget->As<CTFPlayer>() : nullptr;
 		if (pLocal && pLocal->IsAlive() && rcx == pLocal)
 			return true;
 		else if (pTarget && pTarget->IsPlayer() && pTarget->IsAlive() && rcx == pTarget)
@@ -69,12 +74,6 @@ MAKE_HOOK(CBasePlayer_ShouldDrawLocalPlayer, S::CBasePlayer_ShouldDrawLocalPlaye
 #ifdef TEXTMODE
 	return false;
 #else
-	//const auto dwRetAddr = uintptr_t(_ReturnAddress());
-	//const auto dwDesired = S::CBaseCombatWeapon_CalcOverrideModelIndex_ShouldDrawLocalPlayer_Call();
-
-	//if (dwRetAddr == dwDesired)
-	//	return false;
-
 	if (F::Spectate.HasTarget() && !I::EngineClient->IsHLTV())
 	{
 		auto pLocal = H::Entities.GetLocal();

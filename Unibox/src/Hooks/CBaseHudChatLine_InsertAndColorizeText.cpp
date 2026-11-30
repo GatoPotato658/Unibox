@@ -2,6 +2,7 @@
 
 #include "../Features/Players/PlayerUtils.h"
 
+#include <cctype>
 
 MAKE_HOOK(CBaseHudChatLine_InsertAndColorizeText, S::CBaseHudChatLine_InsertAndColorizeText(), void,
 	void* rcx, wchar_t* buf, int clientIndex)
@@ -15,9 +16,11 @@ MAKE_HOOK(CBaseHudChatLine_InsertAndColorizeText, S::CBaseHudChatLine_InsertAndC
 
 	std::string sMessage = SDK::ConvertWideToUTF8(buf);
 	const char* sName = pResource->GetName(clientIndex);
+	if (!sName || !*sName)
+		return CALL_ORIGINAL(rcx, buf, clientIndex);
 	auto iFind = sMessage.find(sName);
 
-	int iType;
+	int iType = NameTypeEnum::Player;
 	if (const char* sReplace = F::PlayerUtils.GetPlayerName(clientIndex, nullptr, &iType))
 	{
 		if (iFind != std::string::npos)
@@ -45,47 +48,57 @@ MAKE_HOOK(CBaseHudChatLine_InsertAndColorizeText, S::CBaseHudChatLine_InsertAndC
 			if (iFind != std::string::npos && iType == NameTypeEnum::None)
 				sMessage = sMessage.replace(std::max(int(iFind) - 1, 0), strlen(sName) + 1, std::format("\x3{}\x1", sName));
 			sMessage.insert(0, std::format("{}[{}] ", cColor, sTag));
-		}
+	}
 	}
 
 	if (Vars::Visuals::UI::StreamerMode.Value)
 	{
+		const int iMaxClients = std::min(I::EngineClient->GetMaxClients(), MAX_PLAYERS);
 		std::vector<std::pair<std::string, std::string>> vReplace;
-		for (int n = 1; n <= I::EngineClient->GetMaxClients(); n++)
+		vReplace.reserve(iMaxClients);
+		for (int n = 1; n <= iMaxClients; n++)
 		{
-			if (!pResource->m_bValid(n) || !pResource->m_bConnected(n))
+			player_info_t tInfo = {};
+			if (!I::EngineClient->GetPlayerInfo(n, &tInfo) || tInfo.ishltv || tInfo.isreplay
+				|| !pResource->m_bValid(n) || !pResource->m_bConnected(n))
 				continue;
 
-			int iType; const char* sReplace = F::PlayerUtils.GetPlayerName(n, nullptr, &iType);
+			int iType;
+			const char* sReplace = F::PlayerUtils.GetPlayerName(n, nullptr, &iType);
 			if (!sReplace || !(iType & NameTypeEnum::Privacy))
 				continue;
 
-			vReplace.emplace_back(pResource->GetName(n), sReplace);
+			const char* sFind = pResource->GetName(n);
+			if (sFind && *sFind)
+				vReplace.emplace_back(sFind, sReplace);
 		}
-		for (auto& [sFind, sReplace] : vReplace)
+
+		auto ToLower = [](std::string& sText)
 		{
-			{
-				std::string sReplace2 = sReplace;
-				std::transform(sFind.begin(), sFind.end(), sFind.begin(), ::tolower);
-				std::transform(sReplace2.begin(), sReplace2.end(), sReplace2.begin(), ::tolower);
-				if (FNV1A::Hash32(sFind.c_str()) == FNV1A::Hash32(sReplace2.c_str()))
-					continue;
-			}
+			std::transform(sText.begin(), sText.end(), sText.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		};
+		std::string sMessageLower = sMessage;
+		ToLower(sMessageLower);
+		for (const auto& [sFind, sReplace] : vReplace)
+		{
+			if (sFind.empty())
+				continue;
+
+			std::string sFindLower = sFind;
+			std::string sReplaceLower = sReplace;
+			ToLower(sFindLower);
+			ToLower(sReplaceLower);
+			if (sFindLower == sReplaceLower)
+				continue;
 
 			size_t iPos = 0;
-			while (true)
+			while ((iPos = sMessageLower.find(sFindLower, iPos)) != std::string::npos)
 			{
-				std::string sMessage2 = sMessage;
-				std::transform(sMessage2.begin(), sMessage2.end(), sMessage2.begin(), ::tolower);
-
-				auto iFind = sMessage2.find(sFind, iPos);
-				if (iFind == std::string::npos)
-					break;
-
-				iPos = iFind + sReplace.length();
-				sMessage = sMessage.replace(iFind, sFind.length(), sReplace);
-			}
+				sMessage.replace(iPos, sFindLower.length(), sReplace);
+				sMessageLower.replace(iPos, sFindLower.length(), sReplaceLower);
+				iPos += sReplace.length();
 		}
+	}
 	}
 
 	CALL_ORIGINAL(rcx, const_cast<wchar_t*>(SDK::ConvertUtf8ToWide(sMessage).c_str()), clientIndex);

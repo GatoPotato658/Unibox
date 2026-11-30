@@ -317,12 +317,12 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 	if (vCandidates.empty())
 		return false;
 
-	std::sort(vCandidates.begin(), vCandidates.end(), [](const StalkCandidate_t& a, const StalkCandidate_t& b) -> bool
+	const size_t nTraceCandidates = std::min<size_t>(vCandidates.size(), 28);
+	std::partial_sort(vCandidates.begin(), vCandidates.begin() + nTraceCandidates, vCandidates.end(), [](const StalkCandidate_t& a, const StalkCandidate_t& b) -> bool
 		{
 			return a.m_flScore < b.m_flScore;
 		});
 
-	const size_t nTraceCandidates = std::min<size_t>(vCandidates.size(), 28);
 	std::vector<CNavArea*> vCostTargets;
 	vCostTargets.reserve(nTraceCandidates);
 	for (size_t i = 0; i < nTraceCandidates; i++)

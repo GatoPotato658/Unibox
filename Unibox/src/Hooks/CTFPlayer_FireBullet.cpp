@@ -11,7 +11,7 @@ static int iLastTickCount{ 0 };
 MAKE_HOOK(CTFPlayer_FireBullet, S::CTFPlayer_FireBullet(), void,
 	void* rcx, CBaseCombatWeapon* pWeapon, const FireBulletsInfo_t& info, bool bDoEffects, int nDamageType, int nCustomDamageType)
 {
-	DEBUG_RETURN(CTFPlayer_FireBullet, rcx, pWeapon, info, nDamageType, nDamageType, nCustomDamageType);
+	DEBUG_RETURN(CTFPlayer_FireBullet, rcx, pWeapon, info, bDoEffects, nDamageType, nCustomDamageType);
 
 	auto pLocal = reinterpret_cast<CTFPlayer*>(rcx);
 	if (pLocal != H::Entities.GetLocal() || !pWeapon || G::Unload || SDK::CleanScreenshot())

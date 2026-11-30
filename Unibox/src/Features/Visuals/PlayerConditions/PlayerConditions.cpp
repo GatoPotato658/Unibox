@@ -344,9 +344,6 @@ std::vector<std::string> CPlayerConditions::Get(CTFPlayer* pEntity)
 
 
 
-//	if (pEntity->InCond(TF_COND_HASRUNE))
-//		vConditions.emplace_back("Rune");
-
 	if (tState.m_bPowerupDominant)
 		vConditions.emplace_back("Dominant");
 

@@ -14,10 +14,10 @@ namespace
 }
 #endif
 
+#ifndef TEXTMODE
 MAKE_HOOK(CTFHudPlayerClass_UpdateModelPanel, S::CTFHudPlayerClass_UpdateModelPanel(), void,
 	void* rcx)
 {
-#ifndef TEXTMODE
 	DEBUG_RETURN(CTFHudPlayerClass_UpdateModelPanel, rcx);
 	const bool bRefreshPending = s_bInventoryHudRefreshPending.exchange(false);
 	const bool bPrevious = s_bBuildingHudClassModel;
@@ -26,8 +26,8 @@ MAKE_HOOK(CTFHudPlayerClass_UpdateModelPanel, S::CTFHudPlayerClass_UpdateModelPa
 	if (bRefreshPending)
 		CALL_ORIGINAL(rcx);
 	s_bBuildingHudClassModel = bPrevious;
-#endif
 }
+#endif
 
 #ifndef TEXTMODE
 MAKE_HOOK(CTFPlayerModelPanel_AddCarriedItem, S::CTFPlayerModelPanel_AddCarriedItem(), int,

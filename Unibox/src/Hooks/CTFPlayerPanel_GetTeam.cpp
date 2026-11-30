@@ -63,7 +63,7 @@ MAKE_HOOK(CTFPlayerPanel_GetTeam, S::CTFPlayerPanel_GetTeam(), int,
 MAKE_HOOK(vgui_Panel_SetBgColor, S::vgui_Panel_SetBgColor(), void,
 	void* rcx, Color_t color)
 {
-	DEBUG_RETURN(CTFPlayerPanel_GetTeam, rcx, color);
+	DEBUG_RETURN(vgui_Panel_SetBgColor, rcx, color);
 
 #ifndef TEXTMODE
 	const auto dwRetAddr = uintptr_t(_ReturnAddress());
@@ -95,10 +95,11 @@ MAKE_HOOK(CVGui_RunFrame, S::CVGui_RunFrame(), void,
 		return CALL_ORIGINAL(rcx);
 
 	static bool bStaticMod = false;
-	const bool bLastMod = bStaticMod;
-	const bool bCurrMod = bStaticMod = (Vars::Visuals::UI::RevealScoreboard.Value || Vars::Visuals::UI::ScoreboardColors.Value) && !SDK::CleanScreenshot();
+	const bool bCurrMod = (Vars::Visuals::UI::RevealScoreboard.Value || Vars::Visuals::UI::ScoreboardColors.Value) && !SDK::CleanScreenshot();
+	const bool bChanged = bCurrMod != bStaticMod;
+	bStaticMod = bCurrMod;
 
-	if (bCurrMod != bLastMod)
+	if (bChanged)
 		S::CTFTeamStatus_OnTick.Call<void>(s_pTeamStatus);
 
 	CALL_ORIGINAL(rcx);

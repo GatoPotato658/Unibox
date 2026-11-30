@@ -4,6 +4,7 @@
 #include "../../../SDK/SDK.h"
 #include <thread>
 #include <atomic>
+#include <deque>
 #include <fstream>
 #include <shared_mutex>
 
@@ -27,7 +28,7 @@ private:
 		std::string m_sContent;
 		bool m_bIsPriority;
 	};
-	std::vector<PendingMessage> m_vMessageQueue;
+	std::deque<PendingMessage> m_vMessageQueue;
 
 	struct CaptureSpotReservation
 	{
@@ -85,11 +86,11 @@ private:
 
 	void SendStatusUpdate(std::string sStatus);
 	void QueueCommand(std::string sCommand);
-	void QueueMessage(std::string sType, std::string sContent, bool bIsPriority);
+	void QueueMessage(std::string sType, std::string sContent, bool bIsPriority, bool bFront = false);
 	void ProcessMessageQueue();
 
 	std::mutex m_commandQueueMutex;
-	std::vector<std::string> m_vCommandQueue;
+	std::deque<std::string> m_vCommandQueue;
 
 	void ProcessLocalBotMessage(std::string sAccountID);
 	void UpdateLocalBotIgnoreStatus();

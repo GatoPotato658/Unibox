@@ -17,7 +17,6 @@ void CCameraWindow::DrawChannel(IMaterial* pMaterial, ITexture* pTexture, Window
 	pRenderContext->Release();
 }
 
-// Draws cameras to the screen
 void CCameraWindow::Draw()
 {
 	if (!I::EngineClient->IsInGame())
@@ -30,7 +29,6 @@ void CCameraWindow::Draw()
 		DrawChannel(m_pSpyMaterial, m_pSpyTexture, Vars::Visuals::Simulation::SpyWindow.Value);
 }
 
-// Renders another view onto a texture
 void CCameraWindow::RenderView(void* rcx, const CViewSetup& pViewSetup)
 {
 	if (m_bDrawing)

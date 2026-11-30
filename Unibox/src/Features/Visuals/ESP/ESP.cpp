@@ -111,7 +111,6 @@ static inline void SetESPHealthBarColors(Bar_t& tBar, const ESPColors_t& tColors
 
 static inline bool GetDistanceThing(Vector vTargetPos, Vector vLocalPos, Group_t* pGroup, float& flOut)
 {
-	// distance things
 	const Vec3 vDelta = vTargetPos - vLocalPos;
 	const float flDistance = vDelta.Length();
 	if (flDistance < pGroup->m_tESP.Start || flDistance > pGroup->m_tESP.End) 
@@ -234,7 +233,6 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 				{
 					std::sort(vTags.begin(), vTags.end(), [&](const auto a, const auto b) -> bool
 					{
-						// sort by priority if unequal
 						if (std::get<2>(a) != std::get<2>(b))
 							return std::get<2>(a) > std::get<2>(b);
 
@@ -357,14 +355,12 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		}
 	}
 
-	// Add the Mafia Works feature implementation
 	if (pGroup->m_tESP.Draw & ESPEnum::ThatsHowMafiaWorks && pResource && !bLocal)
 	{
 		int iKills = pResource->m_iScore(iIndex);
 		int iDeaths = pResource->m_iDeaths(iIndex);
 		int iDamage = pResource->m_iDamage(iIndex);
 
-		// Calculate player level based on stats
 		int iLevel = 1;
 		if (iKills >= 30 && iDamage >= 10000) iLevel = 6;
 		else if (iKills >= 20 && iDamage >= 5000) iLevel = 5;
@@ -372,22 +368,21 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		else if (iKills >= 10 && iDamage >= 2000) iLevel = 3;
 		else if (iKills >= 5 && iDamage >= 500) iLevel = 2;
 
-		// Define title based on level
 		std::string sTitle;
 		Color_t tTitleColor;
 		switch (iLevel)
 		{
 		case 1:
 			sTitle = "Lv.1 Crook";
-			tTitleColor = Color_t(150, 150, 150, 255); // Grey
+				tTitleColor = Color_t(150, 150, 150, 255);
 			break;
 		case 2:
 			sTitle = "Lv.10 Gangster";
-			tTitleColor = Color_t(76, 175, 80, 255); // Green
+				tTitleColor = Color_t(76, 175, 80, 255);
 			break;
 		case 3:
 			sTitle = "Lv.35 Hitman";
-			tTitleColor = Color_t(33, 150, 243, 255); // Blue
+				tTitleColor = Color_t(33, 150, 243, 255);
 			break;
 		case 4:
 			sTitle = "Lv.50 Boss";
@@ -395,18 +390,17 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			break;
 		case 5:
 			sTitle = "Lv.80 Godfather";
-			tTitleColor = Color_t(211, 47, 47, 255); // Red
+				tTitleColor = Color_t(211, 47, 47, 255);
 			break;
 		case 6:
 			sTitle = "Lv.100 BOSS OF ALL BOSSES";
-			tTitleColor = Color_t(255, 193, 7, 255); // Gold
+				tTitleColor = Color_t(255, 193, 7, 255);
 			break;
 		}
 
 		tCache.m_vText.emplace_back(GetTextEdge(tPos.Mafia), sTitle, GetESPColor(tColors.Mafia, tTitleColor), Color_t(0, 0, 0, 200));
 	}
 
-	// Buffs
 	if (pGroup->m_tESP.Draw & ESPEnum::Buffs)
 	{
 		if (tConditions.m_bInvulnerable)
@@ -481,11 +475,8 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		else if (tConditions.m_bOverheal)
 			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "HP+", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextGood.Value), Vars::Menu::Theme::Background.Value);
 
-		//if (pPlayer->InCond(TF_COND_BLASTJUMPING))
-		//	tCache.m_vText.emplace_back(ALIGN_TOPRIGHT, "Blastjump", Vars::Colors::IndicatorTextMid.Value, Vars::Menu::Theme::Background.Value);
 	}
 
-	// Debuffs
 	if (pGroup->m_tESP.Draw & ESPEnum::Debuffs)
 	{
 		if (tConditions.m_bMarked)
@@ -507,7 +498,6 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Bleed", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 	}
 
-	// Misc
 	if (pGroup->m_tESP.Draw & ESPEnum::Flags)
 	{
 		if (tConditions.m_bFeignDeathReady)
@@ -577,7 +567,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 		if (Vars::Visuals::Removals::Taunts.Value && tConditions.m_bTaunting)
 			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Taunt", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
-		if (Vars::Debug::Info.Value && !bLocal /*&& !pPlayer->IsDormant()*/)
+		if (Vars::Debug::Info.Value && !bLocal)
 		{
 			int iAverage = TIME_TO_TICKS(F::MoveSim.GetPredictedDelta(pPlayer));
 			int iCurrent = H::Entities.GetChoke(iIndex);
@@ -1046,9 +1036,6 @@ const char* GetClassIconTexture(int iClassNum)
 	return "vgui/glyph_multiplayer.vtf";
 }
 
-#ifndef TEXTMODE
-#endif
-
 void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 {
 	if (!pLocal || (m_mEntityCache.empty() && m_mBuildingCache.empty() && m_mPlayerCache.empty()))
@@ -1384,7 +1371,8 @@ static void DrawSolidBox(ImDrawList* pDrawList, float x, float y, float w, float
 		return;
 
 	const float flThickness = std::max(roundf(H::Draw.IndicatorScale(1.f)), 1.f);
-	x += 0.5f, y += 0.5f;
+	x += 0.5f;
+	y += 0.5f;
 	pDrawList->AddRect({ x, y }, { x + w, y + h }, ColorToU32(FadeColor(tColor, flAlpha)), 0.f, 0, flThickness);
 }
 
@@ -1396,7 +1384,8 @@ static void DrawOutlineBox(ImDrawList* pDrawList, float x, float y, float w, flo
 	const float flThickness = std::max(roundf(H::Draw.IndicatorScale(1.f)), 1.f);
 	const ImU32 uBlack = ColorToU32(FadeColor(Color_t(0, 0, 0, 255), flAlpha));
 	const ImU32 uMain = ColorToU32(FadeColor(tColor, flAlpha));
-	x += 0.5f, y += 0.5f;
+	x += 0.5f;
+	y += 0.5f;
 	pDrawList->AddRect({ x - flThickness, y - flThickness }, { x + w + flThickness, y + h + flThickness }, uBlack, 0.f, 0, flThickness);
 	pDrawList->AddRect({ x, y }, { x + w, y + h }, uMain, 0.f, 0, flThickness);
 	if (w > flThickness * 2.f && h > flThickness * 2.f)
@@ -1410,7 +1399,8 @@ static void DrawRoundedBox(ImDrawList* pDrawList, float x, float y, float w, flo
 
 	const float flThickness = std::max(roundf(H::Draw.IndicatorScale(1.f)), 1.f);
 	const float flRound = std::clamp(std::min(w, h) * 0.15f, H::Draw.IndicatorScale(3.f), H::Draw.IndicatorScale(10.f));
-	x += 0.5f, y += 0.5f;
+	x += 0.5f;
+	y += 0.5f;
 	pDrawList->AddRect({ x + 1.f, y + 1.f }, { x + w + 1.f, y + h + 1.f }, ColorToU32(FadeColor(Color_t(0, 0, 0, 180), flAlpha)), flRound, 0, flThickness);
 	pDrawList->AddRect({ x, y }, { x + w, y + h }, ColorToU32(FadeColor(tColor, flAlpha)), flRound, 0, flThickness);
 }
@@ -1425,7 +1415,8 @@ static void DrawCornerBox(ImDrawList* pDrawList, float x, float y, float w, floa
 	const ImU32 uShadow = ColorToU32(FadeColor(Color_t(0, 0, 0, 190), flAlpha));
 	const ImU32 uMain = ColorToU32(FadeColor(tColor, flAlpha));
 
-	x += 0.5f, y += 0.5f;
+	x += 0.5f;
+	y += 0.5f;
 	const float aCorners[4][2] = { { x, y }, { x + w, y }, { x, y + h }, { x + w, y + h } };
 	const float aDirs[4][2] = { { 1.f, 1.f }, { -1.f, 1.f }, { 1.f, -1.f }, { -1.f, -1.f } };
 

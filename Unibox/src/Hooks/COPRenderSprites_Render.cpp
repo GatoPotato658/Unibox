@@ -79,7 +79,6 @@ MAKE_HOOK(COPRenderSprites_Render, S::COPRenderSprites_Render(), void,
 	bool bValid = false;
 	switch (FNV1A::Hash32(pParticles->m_pDef->m_pszMaterialName))
 	{
-		// blue icons
 	case FNV1A::Hash32Const("effects\\defense_buff_bullet_blue.vmt"):
 	case FNV1A::Hash32Const("effects\\defense_buff_explosion_blue.vmt"):
 	case FNV1A::Hash32Const("effects\\defense_buff_fire_blue.vmt"):
@@ -100,7 +99,6 @@ MAKE_HOOK(COPRenderSprites_Render, S::COPRenderSprites_Render(), void,
 		bValid = !pLocal || pLocal->m_iTeamNum() != TF_TEAM_BLUE;
 		break;
 	}
-	// red icons
 	case FNV1A::Hash32Const("effects\\defense_buff_bullet_red.vmt"):
 	case FNV1A::Hash32Const("effects\\defense_buff_explosion_red.vmt"):
 	case FNV1A::Hash32Const("effects\\defense_buff_fire_red.vmt"):
@@ -123,23 +121,6 @@ MAKE_HOOK(COPRenderSprites_Render, S::COPRenderSprites_Render(), void,
 		bValid = !pLocal || pLocal->m_iTeamNum() != TF_TEAM_RED;
 		break;
 	}
-	// global icons
-	/*
-	case FNV1A::Hash32Const("effects\\powerup_agility_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_haste_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_king_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_knockout_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_pestilence_icon.vmt"): // is this even used?
-	case FNV1A::Hash32Const("effects\\powerup_plague_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_precision_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_reflect_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_regen_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_resist_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_strength_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_supernova_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_thorns_icon.vmt"):
-	case FNV1A::Hash32Const("effects\\powerup_vampire_icon.vmt"):
-	*/
 	case FNV1A::Hash32Const("effects\\particle_nemesis_blue.vmt"):
 	case FNV1A::Hash32Const("effects\\particle_nemesis_red.vmt"):
 	case FNV1A::Hash32Const("effects\\particle_nemesis_burst.vmt"):

@@ -5,10 +5,7 @@
 #include "../../SDK/SDK.h"
 #include <string>
 #include <format>
-#include <limits>
 #include <vector>
-#include <boost/algorithm/string/split.hpp>
-#include <boost/algorithm/string/classification.hpp>
 
 static std::vector<CSignature*>& SignatureRegistry()
 {
@@ -40,8 +37,7 @@ bool CSignature::Initialize()
 		return Fail();
 
 	const double flScanStart = SDK::InitNowMs();
-	std::vector<std::string> vModules;
-	boost::split(vModules, m_sDLLName, boost::is_any_of(", "));
+	const auto vModules = SplitModuleList(m_sDLLName);
 	uintptr_t dwAddress = 0;
 	for (const auto& sModule : vModules)
 	{
@@ -56,22 +52,8 @@ bool CSignature::Initialize()
 		return Fail();
 
 	uintptr_t dwValue = dwAddress;
-	if (m_nOffset < 0)
-	{
-		const auto uOffset = static_cast<uintptr_t>(-static_cast<int>(m_nOffset));
-		if (uOffset > dwValue)
-			return Fail();
-
-		dwValue -= uOffset;
-	}
-	else
-	{
-		const auto uOffset = static_cast<uintptr_t>(m_nOffset);
-		if (uOffset > (std::numeric_limits<uintptr_t>::max)() - dwValue)
-			return Fail();
-
-		dwValue += uOffset;
-	}
+	if (!U::Memory.ApplySignedOffset(dwValue, m_nOffset))
+		return Fail();
 
 	if (!dwValue)
 		return Fail();

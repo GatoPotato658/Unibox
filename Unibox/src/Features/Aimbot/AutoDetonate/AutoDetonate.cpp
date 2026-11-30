@@ -464,7 +464,7 @@ bool CAutoDetonate::StickyCheck(CTFPlayer* pLocal, CUserCmd* pCmd)
 	if (vProjectiles.empty())
 		return false;
 
-	float flLatency = Vars::Aimbot::Projectile::AutodetAccountPing.Value ? F::Backtrack.GetReal()/*std::max(F::Backtrack.GetReal() - 0.05f, 0.f)*/ : -1.f;
+	float flLatency = Vars::Aimbot::Projectile::AutodetAccountPing.Value ? F::Backtrack.GetReal() : -1.f;
 
 	static auto tf_grenadelauncher_livetime = H::ConVars.FindVar("tf_grenadelauncher_livetime");
 	float flLiveTimeMod = 1.f;
@@ -536,8 +536,6 @@ bool CAutoDetonate::StickyCheck(CTFPlayer* pLocal, CUserCmd* pCmd)
 		std::unordered_map<int, std::vector<CBaseEntity*>> mVictims;
 
 		float flSafeLocalPlayerDamage = static_cast<float>(std::max(pLocal->GetMaxHealth(), pLocal->m_iHealth()) * 0.75f);
-		//ApplyDamageDebuffs( pLocal, flSafeLocalPlayerDamage, flSafeLocalPlayerDamage );
-
 		for (auto pSticky : vStickies)
 		{
 			if (!mStickyTraps.contains(iStickyTraps))
@@ -625,7 +623,7 @@ bool CAutoDetonate::StickyCheck(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 			float flCurrentMaxDamageNoBuff{ -1.f };
 			const float flCurrMaxDamage{ GetTotalDamageOfStickies(pLocal, pWeapon, vHitStickiesTemp, vRadiuses, flCurrentMaxDamageNoBuff) };
-			if (bHitLocal && flCurrMaxDamage >= flSafeLocalPlayerDamage) // this is stupid and mostly doesnt work
+			if (bHitLocal && flCurrMaxDamage >= flSafeLocalPlayerDamage)
 				return false;
 
 			mMaxDamageInfo[iStickyTraps] = { flCurrMaxDamage, flCurrentMaxDamageNoBuff, iMaxTargetHealth };
@@ -650,7 +648,7 @@ bool CAutoDetonate::StickyCheck(CTFPlayer* pLocal, CUserCmd* pCmd)
 					iClassId == ETFClassID::CMerasmus ||
 					iClassId == ETFClassID::CTFBaseBoss ||
 					iClassId == ETFClassID::CTFTankBoss ||
-					iClassId == ETFClassID::CZombie) // Fuck these npcs
+					iClassId == ETFClassID::CZombie)
 				{
 					for (auto pSticky : vTrapStickies)
 					{

@@ -4,6 +4,7 @@
 #include "../Features/CheatDetection/CheatDetection.h"
 #include "../Features/NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
 #include "../Features/Resolver/Resolver.h"
+#include <bit>
 
 
 MAKE_HOOK(FX_FireBullets, S::FX_FireBullets(), void,
@@ -52,8 +53,8 @@ MAKE_HOOK(CBasePlayer_ProcessUsercmds, S::CBasePlayer_ProcessUsercmds(), void,
 	if (bInAttack)
 	{
 		double dFloatTime = SDK::PlatFloatTime();
-		float flTime = float(SDK::PlatFloatTime() * 1000.0);
-		int iSeed = *reinterpret_cast<int*>((char*)&flTime) & 255;
+		float flTime = float(dFloatTime * 1000.0);
+		int iSeed = int(std::bit_cast<uint32_t>(flTime) & 255u);
 		SDK::Output("ProcessUsercmds", std::format("{}: {}", dFloatTime, iSeed).c_str(), { 0, 255, 0, 100 });
 	}
 

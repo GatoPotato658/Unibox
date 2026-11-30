@@ -231,10 +231,19 @@ bool CNavEngine::NavTo(const Vector& vDestination, PriorityListEnum::PriorityLis
 	auto pLocal = H::Entities.GetLocal();
 	if (!pLocal) return false;
 
-	if (F::Ticks.m_bWarp || F::Ticks.m_bDoubletap) { m_sLastFailureReason = "Warping/Doubletapping"; return false; }
-	if (!pLocal->IsAlive()) { m_sLastFailureReason = "Not alive"; return false; }
-	if (NavRuntime::IsMovementLocked(pLocal)) { m_sLastFailureReason = "Movement locked"; return false; }
-	if (!IsReady()) { m_sLastFailureReason = "Not ready"; return false; }
+	const auto Fail = [this](const char* sReason)
+	{
+		m_sLastFailureReason = sReason;
+		return false;
+	};
+	if (F::Ticks.m_bWarp || F::Ticks.m_bDoubletap)
+		return Fail("Warping/Doubletapping");
+	if (!pLocal->IsAlive())
+		return Fail("Not alive");
+	if (NavRuntime::IsMovementLocked(pLocal))
+		return Fail("Movement locked");
+	if (!IsReady())
+		return Fail("Not ready");
 	if (!IsPriorityAllowed(ePriority))
 	{
 		m_sLastFailureReason = "Priority too low";

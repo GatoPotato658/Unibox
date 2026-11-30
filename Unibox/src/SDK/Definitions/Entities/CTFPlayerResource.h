@@ -51,7 +51,9 @@ public:
 
 	void SetStreak(int iPlayerIndex, int iStreakType, int iStreak)
 	{
-		static int nOffset = U::NetVars.GetNetVar("CTFPlayerResource", "m_iStreaks");
-		*reinterpret_cast<int*>(uintptr_t(this) + nOffset + iPlayerIndex * kTFStreak_COUNT + iStreakType) = iStreak;
+		if (iPlayerIndex < 1 || iPlayerIndex > MAX_PLAYERS || iStreakType < 0 || iStreakType >= kTFStreak_COUNT)
+			return;
+
+		m_iStreaks(iPlayerIndex * kTFStreak_COUNT + iStreakType) = iStreak;
 	}
 };

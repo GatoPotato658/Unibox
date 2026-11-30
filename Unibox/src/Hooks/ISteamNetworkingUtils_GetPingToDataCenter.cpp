@@ -1,7 +1,5 @@
 #include "../SDK/SDK.h"
 
-// we could maybe use tf_datacenter_ping_interval?
-
 static void PopIdName(SteamNetworkingPOPID popID, char* out)
 {
 	out[0] = static_cast<char>(popID >> 16);

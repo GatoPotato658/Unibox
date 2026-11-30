@@ -18,7 +18,12 @@ class CViewSetup;
 class CBaseHudChat
 {
 public:
-	VIRTUAL_ARGS(ChatPrintf, void, 19, (int pIndex, const char* fmt, ...), this, pIndex, 0, fmt);
+	template <typename... Args>
+	inline void ChatPrintf(int iIndex, const char* fmt, Args... args)
+	{
+		using ChatPrintfFn = void(__fastcall*)(void*, int, int, const char*, ...);
+		reinterpret_cast<ChatPrintfFn>(U::Memory.GetVirtual(this, 19))(this, iIndex, 0, fmt, args...);
+	}
 	VIRTUAL_ARGS(StartMessageMode, void, 20, (int iMessageModeType), this, iMessageModeType);
 
 	inline void SetText(const char* text)

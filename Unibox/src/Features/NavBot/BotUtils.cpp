@@ -870,12 +870,12 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 	if (pHealingTarget)
 		AddCandidate(pHealingTarget, GetLegitActorPoint(pHealingTarget), 4.f);
 
-	std::sort(vCandidates.begin(), vCandidates.end(), [](const Candidate_t& a, const Candidate_t& b)
+	const size_t nTraceCount = std::min<size_t>(vCandidates.size(), 5);
+	std::partial_sort(vCandidates.begin(), vCandidates.begin() + nTraceCount, vCandidates.end(), [](const Candidate_t& a, const Candidate_t& b)
 		{
 			return a.m_flScore > b.m_flScore;
 		});
 
-	const size_t nTraceCount = std::min<size_t>(vCandidates.size(), 5);
 	for (size_t i = 0; i < nTraceCount; i++)
 	{
 		CBaseEntity* pEntity = vCandidates[i].m_pEntity;

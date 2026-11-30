@@ -326,6 +326,42 @@ bool CAimbotGlobal::ShouldAimAtAngle(Vec3 vAngles)
 	return Math::CalcFov(I::EngineClient->GetViewAngles(), vAngles) <= Vars::Aimbot::General::AimFOV.Value;
 }
 
+bool CAimbotGlobal::CalculateAimAngle(const Vec3& vCurAngle, const Vec3& vToAngle, Vec3& vOut, int iMethod, bool bClampAngles)
+{
+	bool bReturn = false;
+	switch (iMethod)
+	{
+	case Vars::Aimbot::General::AimTypeEnum::Plain:
+	case Vars::Aimbot::General::AimTypeEnum::Silent:
+	case Vars::Aimbot::General::AimTypeEnum::Locking:
+		vOut = vToAngle;
+		break;
+	case Vars::Aimbot::General::AimTypeEnum::LegitForBots:
+		vOut = vToAngle;
+		bReturn = true;
+		break;
+	case Vars::Aimbot::General::AimTypeEnum::Smooth:
+	case Vars::Aimbot::General::AimTypeEnum::SmoothVelocity:
+		vOut = vCurAngle.LerpAngle(vToAngle, F::Aimbot.GetSmoothStrength(vCurAngle, vToAngle));
+		bReturn = true;
+		break;
+	case Vars::Aimbot::General::AimTypeEnum::Assistive:
+	{
+		Vec3 vMouseDelta = G::CurrentUserCmd->viewangles.DeltaAngle(G::LastUserCmd->viewangles);
+		Vec3 vTargetDelta = vToAngle.DeltaAngle(G::LastUserCmd->viewangles);
+		float flMouseDelta = vMouseDelta.Length2DSqr(), flTargetDelta = vTargetDelta.Length2DSqr();
+		vTargetDelta = vTargetDelta.Normalized() * sqrtf(std::min(flMouseDelta, flTargetDelta));
+		vOut = vCurAngle - vMouseDelta + vMouseDelta.LerpAngle(vTargetDelta, F::Aimbot.GetSmoothStrength(vCurAngle, vToAngle));
+		bReturn = true;
+		break;
+	}
+	}
+
+	if (bClampAngles)
+		Math::ClampAngles(vOut);
+	return bReturn;
+}
+
 bool CAimbotGlobal::ShouldIgnore(CBaseEntity* pEntity, CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iFunctionFlags, int iTargetFlags, int iIgnoreFlags)
 {
 	if (iFunctionFlags & ShouldIgnoreEnum::Dormant ? pEntity->IsDormant() : !H::Entities.GetDormancy(pEntity->entindex()))

@@ -3,6 +3,8 @@
 #include "../../SDK/SDK.h"
 #include "../../Features/ImGui/Render.h"
 #include <Windows.h>
+#include <algorithm>
+#include <cctype>
 
 static void UpdateKeyStorage(KeyStorage& tStorage, bool bDown, double dFloatTime)
 {
@@ -106,18 +108,25 @@ static inline bool VirtualKeyOverride(byte iKey, std::string& sKey)
 
 	return false;
 }
+static inline void NormalizeKeyText(std::string& sKey)
+{
+	sKey.erase(std::remove_if(sKey.begin(), sKey.end(), [](unsigned char c) { return c < 0x80 && std::isspace(c); }), sKey.end());
+	std::transform(sKey.begin(), sKey.end(), sKey.begin(), [](unsigned char c) { return c < 0x80 ? static_cast<char>(std::tolower(c)) : static_cast<char>(c); });
+}
+
 static inline bool VirtualKeyUnicode(byte iKey, std::string& sKey, HKL pKeyboard = nullptr)
 {
 	if (!F::Render.FontRegular || VK_A > iKey || iKey > VK_Z)
 		return false;
 
-	byte uScanCode = MapVirtualKeyEx(iKey, MAPVK_VK_TO_VSC, pKeyboard);
-	static byte aKeyState[256] = {};
-	if (wchar_t buffer[8]; ToUnicodeEx(iKey, uScanCode, aKeyState, buffer, 8, 4, pKeyboard) > 0 && F::Render.FontRegular->IsGlyphInFont(buffer[0]))
+	const UINT uScanCode = MapVirtualKeyEx(iKey, MAPVK_VK_TO_VSC, pKeyboard);
+	static const byte aKeyState[256] = {};
+	wchar_t buffer[8];
+	const int iLength = ToUnicodeEx(iKey, uScanCode, aKeyState, buffer, 8, 4, pKeyboard);
+	if (iLength > 0 && iLength <= 8 && F::Render.FontRegular->IsGlyphInFont(buffer[0]))
 	{
-		sKey = SDK::ConvertWideToUTF8(buffer);
-		sKey.erase(std::remove_if(sKey.begin(), sKey.end(), ::isspace), sKey.end());
-		std::transform(sKey.begin(), sKey.end(), sKey.begin(), ::tolower);
+		sKey = SDK::ConvertWideToUTF8(std::wstring(buffer, iLength));
+		NormalizeKeyText(sKey);
 		return true;
 	}
 
@@ -139,19 +148,28 @@ static inline bool VirtualKeyText(byte iKey, std::string& sKey, HKL pKeyboard = 
 	case VK_INSERT: case VK_DELETE: case VK_DIVIDE:
 		uKey |= 1 << 24; break;
 	}
-	if (char buffer[16]; GetKeyNameText(uKey, buffer, sizeof(buffer)))
+	wchar_t buffer[16];
+	if (const int iLength = GetKeyNameTextW(uKey, buffer, 16); iLength > 0)
 	{
+		const std::string sName = SDK::ConvertWideToUTF8(std::wstring(buffer, iLength));
 		switch (iKey)
 		{
 		case VK_LSHIFT: case VK_LCONTROL: case VK_LMENU:
-			if (VirtualKeyText(VK_LEFT, sKey)) sKey += buffer; else sKey = buffer; break;
+			if (VirtualKeyText(VK_LEFT, sKey, pKeyboard))
+				sKey += sName;
+			else
+				sKey = sName;
+			break;
 		case VK_RSHIFT: case VK_RCONTROL: case VK_RMENU:
-			if (VirtualKeyText(VK_RIGHT, sKey)) sKey += buffer; else sKey = buffer; break;
+			if (VirtualKeyText(VK_RIGHT, sKey, pKeyboard))
+				sKey += sName;
+			else
+				sKey = sName;
+			break;
 		default:
-			sKey = buffer;
+			sKey = sName;
 		}
-		sKey.erase(std::remove_if(sKey.begin(), sKey.end(), ::isspace), sKey.end());
-		std::transform(sKey.begin(), sKey.end(), sKey.begin(), ::tolower);
+		NormalizeKeyText(sKey);
 		return true;
 	}
 

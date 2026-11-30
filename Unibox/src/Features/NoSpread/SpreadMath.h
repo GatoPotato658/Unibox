@@ -42,9 +42,15 @@ namespace SpreadMath
 			if (tShot.m_bFixed)
 			{
 				if (tShot.m_iBullets < 15)
-					x = aFixedPellets10[iBullet % 10][0] * 0.5f, y = aFixedPellets10[iBullet % 10][1] * 0.5f;
+				{
+					x = aFixedPellets10[iBullet % 10][0] * 0.5f;
+					y = aFixedPellets10[iBullet % 10][1] * 0.5f;
+				}
 				else
-					x = aFixedPellets15[iBullet % 15][0], y = aFixedPellets15[iBullet % 15][1];
+				{
+					x = aFixedPellets15[iBullet % 15][0];
+					y = aFixedPellets15[iBullet % 15][1];
+				}
 			}
 			else if (iBullet || !tShot.m_bFirstPerfect)
 			{

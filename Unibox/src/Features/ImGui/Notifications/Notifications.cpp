@@ -23,7 +23,6 @@ void CNotifications::Add(const std::string& sText, const char* sIcon, Color_t tC
 			tNotification.m_flCreateTime = flTime - tNotification.m_flPanTime;
 			tNotification.m_flLifeTime = 0.f;
 		}
-		//m_vNotifications.pop_front();
 	}
 }
 

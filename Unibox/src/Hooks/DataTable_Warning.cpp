@@ -6,5 +6,4 @@ MAKE_HOOK(DataTable_Warning, S::DataTable_Warning(), void,
 {
 	TRACK_HOOK;
 
-	// dont send datatable warnings
 }

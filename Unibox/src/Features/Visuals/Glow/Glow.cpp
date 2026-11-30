@@ -400,9 +400,13 @@ void CGlow::DrawModel(CBaseEntity* pEntity)
 
 void CGlow::Store(CTFPlayer* pLocal)
 {
-	m_mEntities.clear();
 	if (!pLocal || !F::Groups.GroupsActive())
+	{
+		m_mEntities.clear();
 		return;
+	}
+	for (auto& [tGlow, vInfo] : m_mEntities)
+		vInfo.clear();
 
 	Vector vLocalOrigin = pLocal->m_vecOrigin();
 	int iLocalTeam = pLocal->m_iTeamNum();
@@ -476,6 +480,7 @@ void CGlow::Store(CTFPlayer* pLocal)
 	{	// fakeangle
 		m_mEntities[pGroup->m_tGlow].emplace_back(pLocal, pGroup->m_tColor, 1);
 	}
+	std::erase_if(m_mEntities, [](const auto& tEntry) { return tEntry.second.empty(); });
 }
 
 void CGlow::RenderFirst()

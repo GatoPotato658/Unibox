@@ -11,7 +11,7 @@ static Vector ParseVector(const char* szValue)
 	return vOut;
 }
 
-static bool ParseTrigger(CEntityMapData* pData, TriggerTypeEnum::TriggerTypeEnum eType, const char* szType)
+static bool ParseTrigger(CEntityMapData* pData, TriggerTypeEnum::TriggerTypeEnum eType)
 {
 	char szKeyName[MAPKEY_MAXLENGTH];
 	char szValue[MAPKEY_MAXLENGTH];
@@ -69,7 +69,8 @@ static bool ParseTrigger(CEntityMapData* pData, TriggerTypeEnum::TriggerTypeEnum
 		if (pModel)
 		{
 			TriggerData_t tData = TriggerData_t{ pModel, eType, vOrigin, {}, vAngles, vRotate, iTeam, {} };
-			SDK::BuildTriggerGeometry(tData);
+			if (!SDK::BuildTriggerGeometry(tData))
+				return false;
 #ifndef TEXTMODE
 			G::TriggerStorage.push_back(tData);
 #endif 
@@ -150,7 +151,7 @@ MAKE_HOOK(CEntityMapData_ExtractValue, S::CEntityMapData_ExtractValue(), bool,
 			break;
 		}
 		if (eType != TriggerTypeEnum::None)
-			ParseTrigger(rcx, eType, Value);
+			ParseTrigger(rcx, eType);
 	}
 	return bReturn;
 }

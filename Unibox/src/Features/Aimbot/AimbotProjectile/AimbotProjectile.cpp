@@ -14,7 +14,6 @@
 #include "../../AntiCheatCompatibility/AntiCheatCompatibility.h"
 #include <numeric>
 #include <random>
-#include "../../../Utils/ThreadPool/ThreadPool.h"
 #include <unordered_map>
 
 //#define SPLASH_DEBUG1 // trace splash visualization
@@ -26,10 +25,6 @@
 #ifdef SPLASH_DEBUG5
 static std::map<std::string, int> s_mTraceCount = {};
 #endif
-#ifdef SPLASH_DEBUG2
-//#include "../../Debug/Debug.h"
-#endif
-
 static inline Vec3 GetLastNetworkedOrigin(CBaseEntity* pEntity)
 {
 	if (pEntity->IsDormant())
@@ -731,7 +726,6 @@ struct FacePlan_t
 template <typename FCheckTrace, typename FCheckAir>
 static inline void HandleTrace(const Vec3& vPoint, std::vector<SplashTrace_t>& vPoints, const Vec3& vTargetEye, const Info_t& tInfo, FCheckTrace&& fCheckPointTrace, FCheckAir&& fCheckPointAir, CGameTrace& trace, ITraceFilter& filter)
 {
-	// out
 	SDK::TraceHull(vTargetEye, vPoint, -tInfo.m_vHull, tInfo.m_vHull, MASK_SOLID, &filter, &trace);
 #ifdef SPLASH_DEBUG5
 	s_mTraceCount[__FUNCTION__": splash out"]++;
@@ -752,7 +746,6 @@ static inline void HandleTrace(const Vec3& vPoint, std::vector<SplashTrace_t>& v
 		DrawTrace(false, Vars::Colors::IndicatorGood.Value, trace);
 #endif
 
-	// in
 	if ((tInfo.m_vLocalEye - vTargetEye).Dot(vTargetEye - vPoint) > 0.f)
 		return;
 
@@ -3109,9 +3102,6 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 	const bool bPlayerTarget = tTarget.m_pEntity->IsPlayer();
 	const Vec3 vTargetOrigin = bAccountPing && bPlayerTarget ? GetLastNetworkedOrigin(tTarget.m_pEntity) : tTarget.m_pEntity->m_vecOrigin();
 
-	//if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Unsimulated && H::Entities.GetChoke(tTarget.m_pEntity->entindex()) > Vars::Aimbot::General::TickTolerance.Value)
-	//	return false;
-
 	m_tMoveStorage = {};
 	if (!F::MoveSim.Initialize(tTarget.m_pEntity, m_tMoveStorage, true, true, false, bAccountPing && bPlayerTarget ? &vTargetOrigin : nullptr)
 		&& tTarget.m_iTargetType == TargetEnum::Player)
@@ -3491,45 +3481,8 @@ splash: if (HandleSplash(mSplashHistory)) break;
 
 bool CAimbotProjectile::Aim(const Vec3& vCurAngle, const Vec3& vToAngle, Vec3& vOut)
 {
-	/*
-	if (Vec3* pHoldAngle = F::Ticks.GetShootAngle())
-	{
-		vOut = *pHoldAngle;
-		return true;
-	}
-	*/
-
-	bool bReturn = false;
-	switch (m_iMethod)
-	{
-	case Vars::Aimbot::General::AimTypeEnum::Plain:
-	case Vars::Aimbot::General::AimTypeEnum::Silent:
-	case Vars::Aimbot::General::AimTypeEnum::Locking:
-		vOut = vToAngle;
-		break;
-	case Vars::Aimbot::General::AimTypeEnum::LegitForBots:
-		vOut = vToAngle;
-		bReturn = true;
-		break;
-	case Vars::Aimbot::General::AimTypeEnum::Smooth:
-	case Vars::Aimbot::General::AimTypeEnum::SmoothVelocity:
-		vOut = vCurAngle.LerpAngle(vToAngle, F::Aimbot.GetSmoothStrength(vCurAngle, vToAngle));
-		bReturn = true;
-		break;
-	case Vars::Aimbot::General::AimTypeEnum::Assistive:
-		Vec3 vMouseDelta = G::CurrentUserCmd->viewangles.DeltaAngle(G::LastUserCmd->viewangles);
-		Vec3 vTargetDelta = vToAngle.DeltaAngle(G::LastUserCmd->viewangles);
-
-		float flMouseDelta = vMouseDelta.Length2DSqr(), flTargetDelta = vTargetDelta.Length2DSqr();
-		vTargetDelta = vTargetDelta.Normalized() * sqrtf(std::min(flMouseDelta, flTargetDelta));
-		vOut = vCurAngle - vMouseDelta + vMouseDelta.LerpAngle(vTargetDelta, F::Aimbot.GetSmoothStrength(vCurAngle, vToAngle));
-		bReturn = true;
-		break;
-	}
-
-	if (m_iMethod != Vars::Aimbot::General::AimTypeEnum::Silent || F::AntiCheatCompatibility.Active())
-		Math::ClampAngles(vOut);
-	return bReturn;
+	return F::AimbotGlobal.CalculateAimAngle(vCurAngle, vToAngle, vOut, m_iMethod,
+		m_iMethod != Vars::Aimbot::General::AimTypeEnum::Silent || F::AntiCheatCompatibility.Active());
 }
 
 static bool UsesDelayedThrowAngles(int iWeaponID)
@@ -3569,7 +3522,8 @@ void CAimbotProjectile::Aim(CUserCmd* pCmd, Vec3& vAngles)
 		{
 			SDK::FixMovement(pCmd, vAngles);
 			pCmd->viewangles = vAngles;
-			G::PSilentAngles = false, G::SilentAngles = true;
+			G::PSilentAngles = false;
+			G::SilentAngles = true;
 			m_vThrowAim = vAngles;
 			m_iThrowAimCommand = pCmd->command_number;
 			break;
@@ -4120,9 +4074,11 @@ bool CAimbotProjectile::RunMain(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUser
 		{
 			switch (m_iWeaponID)
 			{
-			case TF_WEAPON_FLAMETHROWER: // angles show up anyways
+			case TF_WEAPON_FLAMETHROWER:
+				[[fallthrough]];
 			case TF_WEAPON_LASER_POINTER:
-				G::PSilentAngles = false, G::SilentAngles = true;
+				G::PSilentAngles = false;
+				G::SilentAngles = true;
 			}
 		}
 		return true;
@@ -5110,9 +5066,6 @@ bool CAimbotProjectile::AutoAirblast(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 	m_vBestPlayerPath.clear();
 	m_bBestPlayerPathSet = false;
 	m_bBlockAimAnglesDraw = false;
-
-	//if (!G::AimTarget.m_iEntIndex)
-	//	G::AimTarget = { vTargets.front().m_pEntity->entindex(), I::GlobalVars->tickcount, 0 };
 
 	for (auto& tTarget : vTargets)
 	{

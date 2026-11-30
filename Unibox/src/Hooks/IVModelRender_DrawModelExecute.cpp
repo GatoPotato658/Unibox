@@ -32,7 +32,7 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 
 	auto pEntityBase = I::ClientEntityList->GetClientEntity(pInfo.entity_index);
 	auto pEntity = pEntityBase ? pEntityBase->As<CBaseEntity>() : nullptr;
-	if (pEntity && pEntity->IsWearableVM() /*pEntity->IsViewmodel()*/)
+	if (pEntity && pEntity->IsWearableVM())
 	{
 		F::Glow.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld);
 		if (F::Chams.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld))
@@ -132,7 +132,7 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 			return 0;
 	}
 
-	if (!s_bDrawingViewmodel /*|| !(flags & STUDIO_RENDER)*/)
+	if (!s_bDrawingViewmodel)
 		return CALL_ORIGINAL(rcx, flags);
 
 	int iReturn;
@@ -147,7 +147,7 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 MAKE_HOOK(CBaseViewModel_DrawModel, S::CBaseViewModel_DrawModel(), int,
 	void* rcx, int flags)
 {
-	DEBUG_RETURN(CBaseAnimating_DrawModel, rcx, flags);
+	DEBUG_RETURN(CBaseViewModel_DrawModel, rcx, flags);
 
 	if (s_bDrawingViewmodel || I::EngineVGui->IsGameUIVisible() || SDK::CleanScreenshot()
 		|| F::CameraWindow.m_bDrawing || !F::Materials.m_bLoaded || G::Unload)

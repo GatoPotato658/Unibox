@@ -1,8 +1,6 @@
 #pragma once
 #include "../../../SDK/SDK.h"
 
-// shit annoyed me so hard like it kept shooting the cart on frontier @rei-kes please learn
-
 struct CartState_t
 {
 	CBaseEntity* m_pEntity = nullptr;

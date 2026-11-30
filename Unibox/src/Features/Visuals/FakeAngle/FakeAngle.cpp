@@ -35,7 +35,7 @@ void CFakeAngle::Run(CTFPlayer* pLocal)
 	Vec2 vAngle = { std::clamp(F::AntiAim.vFakeAngles.x, -89.f, 89.f), F::AntiAim.vFakeAngles.y };
 	if (pLocal->IsTaunting() && pLocal->m_bAllowMoveDuringTaunt())
 		pLocal->m_flTauntYaw() = vAngle.y;
-	pAnimState->Update(pAnimState->m_flCurrentFeetYaw = /*pAnimState->m_flEyeYaw =*/ vAngle.y, vAngle.x);
+	pAnimState->Update(pAnimState->m_flCurrentFeetYaw = vAngle.y, vAngle.x);
 	pLocal->InvalidateBoneCache();
 	bBonesSetup = pLocal->SetupBones(aBones, MAXSTUDIOBONES, BONE_USED_BY_ANYTHING, I::GlobalVars->curtime);
 

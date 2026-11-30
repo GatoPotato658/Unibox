@@ -6,6 +6,9 @@
 
 namespace
 {
+	constexpr int kMovementCollisionGroup = 8;
+	constexpr int kRedContentsMask = 0x800;
+	constexpr int kBluContentsMask = 0x1000;
 	static constexpr int s_aHitscanWeapons[] = {
 		TF_WEAPON_SNIPERRIFLE, TF_WEAPON_SNIPERRIFLE_CLASSIC, TF_WEAPON_SNIPERRIFLE_DECAP,
 		TF_WEAPON_COMPOUND_BOW, TF_WEAPON_REVOLVER
@@ -202,10 +205,6 @@ TraceType_t CTraceFilterWorldAndPropsOnly::GetTraceType() const
 	return TRACE_EVERYTHING;
 }
 
-#define MOVEMENT_COLLISION_GROUP 8
-#define RED_CONTENTS_MASK 0x800
-#define BLU_CONTENTS_MASK 0x1000
-
 bool CTraceFilterNavigation::ShouldHitEntity(IHandleEntity* pHandleEntity, int nContentsMask)
 {
 	if (!pHandleEntity)
@@ -218,29 +217,6 @@ bool CTraceFilterNavigation::ShouldHitEntity(IHandleEntity* pHandleEntity, int n
 	const auto nClassID = pEntity->GetClassID();
 	if (nClassID == ETFClassID::CBaseEntity)
 		return true;
-
-	/*
-	if (nClassID == ETFClassID::CBaseDoor ||
-		nClassID == ETFClassID::CBasePropDoor)
-	{
-		if (pEntity->m_nSolidType() == SOLID_NONE || (pEntity->m_usSolidFlags() & FSOLID_NOT_SOLID))
-			return false;
-
-		const int iTeamMask = m_iTeam == TF_TEAM_RED ? BLU_CONTENTS_MASK :
-			(m_iTeam == TF_TEAM_BLUE ? RED_CONTENTS_MASK : CONTENTS_PLAYERCLIP);
-		const bool bBlocksMovement = pEntity->ShouldCollide(MOVEMENT_COLLISION_GROUP, iTeamMask);
-		if (!bBlocksMovement)
-			return false;
-
-		const bool bPassableDoor = pEntity->m_CollisionGroup() == COLLISION_GROUP_PASSABLE_DOOR;
-		const int iDoorTeam = pEntity->m_iTeamNum();
-		const bool bFriendlyOrNeutralDoor = iDoorTeam == m_iTeam || iDoorTeam == TEAM_UNASSIGNED;
-		if (bPassableDoor && bFriendlyOrNeutralDoor)
-			return false;
-
-		return true;
-	}
-	*/
 
 	if (nClassID == ETFClassID::CDynamicProp ||
 		nClassID == ETFClassID::CPhysicsProp ||
@@ -275,7 +251,7 @@ bool CTraceFilterNavigation::ShouldHitEntity(IHandleEntity* pHandleEntity, int n
 		if (!(nContentsMask & CONTENTS_PLAYERCLIP)) return false;
 		if (m_iTeam == -1)
 			m_iTeam = m_pSkip ? m_pSkip->m_iTeamNum() : TEAM_UNASSIGNED;
-		return m_iTeam != TEAM_UNASSIGNED && pEntity->ShouldCollide(MOVEMENT_COLLISION_GROUP, m_iTeam == TF_TEAM_RED ? BLU_CONTENTS_MASK : RED_CONTENTS_MASK);
+			return m_iTeam != TEAM_UNASSIGNED && pEntity->ShouldCollide(kMovementCollisionGroup, m_iTeam == TF_TEAM_RED ? kBluContentsMask : kRedContentsMask);
 	}
 
 	return false;

@@ -11,20 +11,18 @@ static inline void OutputInfo(int iFlags, const char* sName,
 	const char* sOutput, const char* sColor,
 	const char* sIcon = nullptr, Color_t tColor = Vars::Menu::Theme::Accent.Value)
 {
-	int iTo;
-
-	if (iTo = (iFlags & Vars::Logging::LogToEnum::Toasts ? OUTPUT_TOAST : 0)
+	const int iTo = (iFlags & Vars::Logging::LogToEnum::Toasts ? OUTPUT_TOAST : 0)
 		| (iFlags & Vars::Logging::LogToEnum::Party ? OUTPUT_PARTY : 0)
 		| (iFlags & Vars::Logging::LogToEnum::Console ? OUTPUT_CONSOLE : 0)
 		| (iFlags & Vars::Logging::LogToEnum::Menu ? OUTPUT_MENU : 0)
-		| (iFlags & Vars::Logging::LogToEnum::Debug ? OUTPUT_DEBUG : 0))
+		| (iFlags & Vars::Logging::LogToEnum::Debug ? OUTPUT_DEBUG : 0);
+	if (iTo)
 		SDK::Output(sName, sOutput, tColor, iTo, sIcon);
 
-	if (iTo = (iFlags & Vars::Logging::LogToEnum::Chat ? OUTPUT_CHAT : 0))
-		SDK::Output(Vars::Menu::CheatTag.Value.c_str(), sColor, tColor, iTo, nullptr, MB_NONE, "", "");
+	if (iFlags & Vars::Logging::LogToEnum::Chat)
+		SDK::Output(Vars::Menu::CheatTag.Value.c_str(), sColor, tColor, OUTPUT_CHAT, nullptr, MB_NONE, "", "");
 }
 
-// Event info
 void COutput::Event(IGameEvent* pEvent, uint32_t uHash, CTFPlayer* pLocal)
 {
 	if (uHash == FNV1A::Hash32Const("game_newmap"))
@@ -158,7 +156,6 @@ void COutput::Event(IGameEvent* pEvent, uint32_t uHash, CTFPlayer* pLocal)
 	}
 }
 
-// Vote start
 void COutput::UserMessage(bf_read& msgData)
 {
 	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::VoteStart))
@@ -173,11 +170,11 @@ void COutput::UserMessage(bf_read& msgData)
 		return;
 
 	int iTeam = msgData.ReadByte();
-	/*int iVoteID =*/ msgData.ReadLong();
+	msgData.ReadLong();
 	int iCaller = msgData.ReadByte();
 	char sIssue[256]; msgData.ReadString(sIssue, sizeof(sIssue));
 	char sParam[256]; msgData.ReadString(sParam, sizeof(sParam));
-	/*bool bYesNo =*/ msgData.ReadOneBit();
+	msgData.ReadOneBit();
 	int iTarget = msgData.ReadByte();
 	msgData.Reset();
 	if (!iCaller || !iTarget)
@@ -200,7 +197,6 @@ void COutput::UserMessage(bf_read& msgData)
 	);
 }
 
-// Move
 void COutput::Move()
 {
 	if (m_bInfoOnJoin && I::EngineClient->IsPlayingDemo() && I::EngineClient->IsConnected() && I::EngineClient->IsInGame())
@@ -210,7 +206,6 @@ void COutput::Move()
 	}
 }
 
-// Cheat detection
 void COutput::CheatDetection(const char* sName, const char* sAction, const char* sReason)
 {
 	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::CheatDetection))
@@ -223,7 +218,6 @@ void COutput::CheatDetection(const char* sName, const char* sAction, const char*
 	);
 }
 
-// Info
 bool COutput::AllInfoOnJoin()
 {
 	auto pResource = H::Entities.GetResource();
@@ -252,7 +246,6 @@ void COutput::InfoOnJoin(const char* sName, uint32_t uAccountID)
 	AliasOnJoin(sName, uAccountID);
 }
 
-// Tags
 void COutput::TagsOnJoin(const char* sName, uint32_t uAccountID)
 {
 	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::Tags))
@@ -324,7 +317,6 @@ void COutput::TagsChanged(const char* sName, const char* sAction, const char* sC
 	);
 }
 
-// Aliases
 void COutput::AliasOnJoin(const char* sName, uint32_t uAccountID)
 {
 	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::Aliases))

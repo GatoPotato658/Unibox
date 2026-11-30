@@ -1,8 +1,6 @@
 #ifndef TEXTMODE
 #include "../SDK/SDK.h"
 
-//MAKE_SIGNATURE(S_StartDynamicSound, "engine.dll", "4C 8B DC 57 48 81 EC", 0x0);
-
 class IRecipientFilter
 {
 public:
@@ -19,14 +17,14 @@ struct CSoundParameters
 {
 	CSoundParameters()
 	{
-		channel = 0; // 0
-		volume = 1.0f;  // 1.0f
-		pitch = 100; // 100
+			channel = 0;
+			volume = 1.0f;
+			pitch = 100;
 
 		pitchlow = 100;
 		pitchhigh = 100;
 
-		soundlevel = SNDLVL_NORM; // 75dB
+			soundlevel = SNDLVL_NORM;
 		soundname[0] = 0;
 		play_to_owner_only = false;
 		count = 0;
@@ -139,19 +137,6 @@ MAKE_HOOK(CSoundEmitterSystem_EmitSound, S::CSoundEmitterSystem_EmitSound(), voi
 	return CALL_ORIGINAL(rcx, filter, entindex, ep);
 }
 
-/*
-MAKE_HOOK(S_StartDynamicSound, S::S_StartDynamicSound(), int,
-	StartSoundParams_t& params)
-{
-	DEBUG_RETURN(S_StartDynamicSound, params);
-
-	H::Entities.ManualNetwork(params);
-	if (params.pSfx && ShouldBlockSound(params.pSfx->getname()))
-		return 0;
-
-	return CALL_ORIGINAL(params);
-}
-*/
 MAKE_HOOK(S_StartSound, S::S_StartSound(), int,
 	StartSoundParams_t& params)
 {

@@ -23,7 +23,6 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 		{
 			NET_SetConVar::CVar_t* localCvar = &pMsg->m_ConVars[i];
 
-			// intercept and change any vars we want to control
 			switch (FNV1A::Hash32(localCvar->Name))
 			{
 			case FNV1A::Hash32Const("cl_interp"):

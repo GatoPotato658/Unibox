@@ -57,7 +57,8 @@ void CFakeLag::PreserveBlastJump(CTFPlayer* pLocal)
 
 	static bool bStaticGround = true;
 	const bool bLastGround = bStaticGround;
-	const bool bCurrGround = bStaticGround = pLocal->m_hGroundEntity();
+	const bool bCurrGround = pLocal->m_hGroundEntity();
+	bStaticGround = bCurrGround;
 	if (!pLocal->InCond(TF_COND_BLASTJUMPING) || bLastGround || !bCurrGround)
 		return;
 

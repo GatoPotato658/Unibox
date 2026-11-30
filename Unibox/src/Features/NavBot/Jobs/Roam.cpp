@@ -407,16 +407,12 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 		vScoredAreas.push_back({ pArea, flObjectiveScore - flSafetyPenalty + flDistanceScore - flVisitedPenalty });
 	}
 
-	auto SortByScore = [&]
+	const auto fScoreGreater = [](const NavAreaScore_t& a, const NavAreaScore_t& b)
 		{
-			std::sort(vScoredAreas.begin(), vScoredAreas.end(), [](const NavAreaScore_t& a, const NavAreaScore_t& b)
-				{
-					return a.m_flScore > b.m_flScore;
-				});
+			return a.m_flScore > b.m_flScore;
 		};
-	SortByScore();
-
 	const size_t uPathCostCandidates = std::min<size_t>(vScoredAreas.size(), 16);
+	std::partial_sort(vScoredAreas.begin(), vScoredAreas.begin() + uPathCostCandidates, vScoredAreas.end(), fScoreGreater);
 	std::vector<CNavArea*> vCostTargets(uPathCostCandidates, nullptr);
 	for (size_t i = 0; i < uPathCostCandidates; i++)
 		vCostTargets[i] = vScoredAreas[i].m_pArea;
@@ -434,7 +430,7 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 	}
 
 	if (uPathCostCandidates > 0)
-		SortByScore();
+		std::sort(vScoredAreas.begin(), vScoredAreas.end(), fScoreGreater);
 
 	int iAttempts = 0;
 	for (const auto& tAreaScore : vScoredAreas)

@@ -1760,9 +1760,10 @@ void CMenu::MenuLogs(int iTab)
 
 				const size_t iLines = std::max<size_t>(vTitle.size() + vLog.size() - (vTitle.empty() ? 0 : 1), 1);
 				const ImVec2 vSize = { flWidth, flLine * iLines - H::Draw.Scale(3) };
-				InvisibleButton(std::format("##Output{}", tOutput.m_iID).c_str(), vSize);
+				PushID(reinterpret_cast<const void*>(tOutput.m_iID));
+				InvisibleButton("##Output", vSize);
 				const bool bHovered = IsItemHovered();
-				if (bHovered || IsPopupOpen(std::format("Output{}", tOutput.m_iID).c_str()))
+				if (bHovered || IsPopupOpen("Output"))
 					pDrawList->AddRectFilled(vMin - ImVec2(H::Draw.Scale(6), H::Draw.Scale(3)), vMin + vSize + ImVec2(H::Draw.Scale(6), H::Draw.Scale(3)), FadeColor(F::Render.Background1p5), H::Draw.Scale(4));
 
 				const ImU32 uAccent = FadeColor(ColorByteToVec(tOutput.tAccent));
@@ -1773,8 +1774,8 @@ void CMenu::MenuLogs(int iTab)
 					pDrawList->AddText(vMin + ImVec2(i || vTitle.empty() ? 0.f : flTitleWidth, flLogY + flLine * i), vTitle.empty() ? uAccent : FadeColor(F::Render.Active), vLog[i].c_str());
 
 				if (bHovered && IsMouseReleased(ImGuiMouseButton_Right))
-					OpenPopup(std::format("Output{}", tOutput.m_iID).c_str());
-				if (FBeginContextMenu(std::format("Output{}", tOutput.m_iID).c_str()))
+					OpenPopup("Output");
+				if (FBeginContextMenu("Output"))
 				{
 					if (FMenuItem("Copy", ICON_MD_CONTENT_COPY))
 						SDK::SetClipboard(std::format("{}{}{}", tOutput.m_sFunction, tOutput.m_sFunction != "" ? " " : "", tOutput.m_sLog));
@@ -1784,6 +1785,7 @@ void CMenu::MenuLogs(int iTab)
 					FEndContextMenu();
 				}
 
+				PopID();
 				SetCursorPos({ vPos.x, vPos.y + vSize.y + H::Draw.Scale(8) });
 			}
 			DebugDummy({});

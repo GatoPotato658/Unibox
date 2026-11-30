@@ -40,10 +40,11 @@ MAKE_HOOK(CClientScoreBoardDialog_NeedsUpdate, S::CClientScoreBoardDialog_NeedsU
 	DEBUG_RETURN(CClientScoreBoardDialog_NeedsUpdate, rcx);
 
 	static bool bStaticMod = false;
-	const bool bLastMod = bStaticMod;
-	const bool bCurrMod = bStaticMod = (Vars::Visuals::UI::RevealScoreboard.Value || Vars::Visuals::UI::ScoreboardColors.Value) && !SDK::CleanScreenshot();
+	const bool bCurrMod = (Vars::Visuals::UI::RevealScoreboard.Value || Vars::Visuals::UI::ScoreboardColors.Value) && !SDK::CleanScreenshot();
+	const bool bChanged = bCurrMod != bStaticMod;
+	bStaticMod = bCurrMod;
 
-	if (bCurrMod != bLastMod)
+	if (bChanged)
 		return true;
 
 	return CALL_ORIGINAL(rcx);

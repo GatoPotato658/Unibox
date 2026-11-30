@@ -136,17 +136,6 @@ static inline void GetFacesForCollision(CPhysCollide* pCollision, std::vector<Fa
 	for (int iConvex = 0; iConvex < iConvexes; iConvex++)
 		GetFacesForConvex(s_aConvexes[iConvex], vFaces, flResize, iType);
 
-	/*
-	Vec3* pVertices; int iVertices = I::PhysicsCollision->CreateDebugMesh(pCollision, &pVertices); iVertices -= iVertices % 3;
-	for (int iVertex = 0; iVertex < iVertices; iVertex += 3)
-	{
-		std::vector<Vec3> vVertices = { pVertices[iVertex], pVertices[iVertex + 1], pVertices[iVertex + 2] };
-		Vec3 vNormal = (vVertices[0] - vVertices[2]).Cross(vVertices[0] - vVertices[1]).Normalized();
-
-		vFaces.emplace_back(vVertices, vNormal, iType);
-	}
-	I::PhysicsCollision->DestroyDebugMesh(iVertices, pVertices);
-	*/
 }
 
 void CWorld::Cache()

@@ -135,7 +135,7 @@ void CCheatDetection::Run()
 	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerAll))
 	{
 		const int iIndex = pEntity->entindex();
-		if (iIndex == iLocal || iIndex < 1 || iIndex >= MAX_PLAYERS)
+		if (iIndex == iLocal || iIndex < 1 || iIndex >= MAX_PLAYERS_ARRAY_SAFE)
 			continue;
 
 		auto& tRecord = m_aRecords[iIndex];
@@ -242,7 +242,9 @@ void CCheatDetection::Observe(DetectionRecord_t& tRecord, int iIndex, CTFPlayer*
 
 void CCheatDetection::OnFireBullets(int iShooter)
 {
-	if (iShooter < 1 || iShooter >= MAX_PLAYERS)
+	player_info_t tInfo = {};
+	if (iShooter < 1 || iShooter >= MAX_PLAYERS_ARRAY_SAFE || !I::EngineClient
+		|| !I::EngineClient->GetPlayerInfo(iShooter, &tInfo) || tInfo.fakeplayer || tInfo.ishltv || tInfo.isreplay)
 		return;
 
 	auto& tRecord = m_aRecords[iShooter];
@@ -263,12 +265,19 @@ void CCheatDetection::Probe()
 		|| F::NoSpreadHitscan.IsWaitingForPlayerPerf() || F::AntiCheatCompatibility.Active())
 		return;
 
-	for (int i = 1; i < MAX_PLAYERS; i++)
+	for (int i = 1; i < MAX_PLAYERS_ARRAY_SAFE; i++)
 	{
 		auto& tRecord = m_aRecords[i];
 		if (!tRecord.m_bProbeWanted || !tRecord.m_bTracked || tRecord.m_bFlagged
 			|| dNow - tRecord.m_dProbeTime < PROBE_INTERVAL)
 			continue;
+
+		player_info_t tInfo = {};
+		if (!I::EngineClient || !I::EngineClient->GetPlayerInfo(i, &tInfo) || tInfo.fakeplayer || tInfo.ishltv || tInfo.isreplay)
+		{
+			tRecord.m_bProbeWanted = false;
+			continue;
+		}
 
 		I::ClientState->SendStringCmd(std::format("playerperf {} {}", i, PERF_MAX_RECORDS).c_str());
 
@@ -341,6 +350,9 @@ void CCheatDetection::ResolvePerf()
 
 void CCheatDetection::OnPerf(int iIndex, const PerfDump_t& tDump)
 {
+	if (iIndex < 1 || iIndex >= MAX_PLAYERS_ARRAY_SAFE)
+		return;
+
 	auto& tRecord = m_aRecords[iIndex];
 	if (!tRecord.m_dProbeTime || tRecord.m_bFlagged)
 		return;

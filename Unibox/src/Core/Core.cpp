@@ -26,11 +26,11 @@
 #include "../Features/Visuals/Glow/Glow.h"
 #endif
 #include "../SDK/Events/Events.h"
+#include "../Utils/Hooks/Hooks.h"
 #ifdef TEXTMODE
 #include "../Features/Misc/NamedPipe/NamedPipe.h"
 #endif
 #include "../Utils/Hash/FNV1A.h"
-#include "../Utils/ThreadPool/ThreadPool.h"
 
 #include <Psapi.h>
 #include <TlHelp32.h>
@@ -41,36 +41,33 @@ static inline std::string GetProcessName(DWORD dwProcessID)
 	if (!hProcess)
 		return "";
 
-	if (char buffer[MAX_PATH]; GetModuleBaseName(hProcess, nullptr, buffer, sizeof(buffer) / sizeof(char)))
-	{
-		CloseHandle(hProcess);
-		return buffer;
-	}
-
+	char buffer[MAX_PATH] = {};
+	const bool bGotName = GetModuleBaseName(hProcess, nullptr, buffer, sizeof(buffer) / sizeof(char)) != 0;
 	CloseHandle(hProcess);
-	return "";
+	return bGotName ? buffer : "";
 }
 
-static inline bool CheckDXLevel()
+static inline void CheckDXLevel()
 {
 	auto mat_dxlevel = H::ConVars.FindVar("mat_dxlevel");
 	const int iDXLevel = mat_dxlevel ? mat_dxlevel->GetInt() : SDK::GetActiveDXLevel();
 	if (iDXLevel < 90)
 	{
-		/*
-		const char* sMessage = "You are running with graphics options that unibox does not support. -dxlevel must be at least 90.";
-		U::Core.AppendFailText(sMessage);
-		F::Menu.ShowDeferredNotification("Graphics Warning", sMessage);
-		SDK::Output("unibox", sMessage, ERROR_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG | OUTPUT_MENU);
-		return false;
-		*/
-
 		const char* sMessage = "You are running with graphics options that unibox does not support. It is recommended for -dxlevel to be at least 90.";
 		F::Menu.ShowDeferredNotification("Graphics Warning", sMessage);
 		SDK::Output("unibox", sMessage, WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_WARNING);
 	}
+}
 
-	return true;
+void CCore::FailLoad(const char* sMessage, bool bLate)
+{
+	m_bUnload = true;
+	if (bLate)
+		m_bFailedLate = true;
+	else
+		m_bFailed = true;
+	if (sMessage)
+		AppendFailText(sMessage);
 }
 
 void CCore::AppendFailText(const char* sMessage)
@@ -126,28 +123,27 @@ static bool ModulesLoaded()
 		if (!uRandomStream || !*reinterpret_cast<void**>(U::Memory.RelToAbs(uRandomStream)))
 			return false;
 	}
-	else 
+	else
 		return false;
-	return GetModuleHandleA("engine.dll") &&
-		GetModuleHandleA("server.dll") &&
-		GetModuleHandleA("tier0.dll") &&
-		GetModuleHandleA("vstdlib.dll") &&
-		GetModuleHandleA("vgui2.dll") &&
-		GetModuleHandleA("vguimatsurface.dll") &&
-		GetModuleHandleA("materialsystem.dll") &&
-		GetModuleHandleA("inputsystem.dll") &&
-		GetModuleHandleA("vphysics.dll") &&
-		GetModuleHandleA("steamclient64.dll") &&
-		(GetModuleHandleA("shaderapidx9.dll") || GetModuleHandleA("shaderapivk.dll"));
+	static constexpr const char* s_aRequiredModules[] = {
+		"engine.dll", "server.dll", "tier0.dll", "vstdlib.dll", "vgui2.dll",
+		"vguimatsurface.dll", "materialsystem.dll", "inputsystem.dll", "vphysics.dll", "steamclient64.dll"
+	};
+	for (const char* sModule : s_aRequiredModules)
+	{
+		if (!GetModuleHandleA(sModule))
+			return false;
+	}
+	return GetModuleHandleA("shaderapidx9.dll") || GetModuleHandleA("shaderapivk.dll");
 }
 
 void CCore::Load()
 {
 	SDK::CInitTimingScope tTotal("Core.Load total");
 
-	if (m_bUnload = m_bFailed = FNV1A::Hash32(GetProcessName(GetCurrentProcessId()).c_str()) != FNV1A::Hash32Const("tf_win64.exe"))
+	if (FNV1A::Hash32(GetProcessName(GetCurrentProcessId()).c_str()) != FNV1A::Hash32Const("tf_win64.exe"))
 	{
-		AppendFailText("Invalid process");
+		FailLoad("Invalid process");
 		return;
 	}
 
@@ -160,15 +156,16 @@ void CCore::Load()
 		float flTime = 0.f;
 		while (!ModulesLoaded())
 		{
-			Sleep(500), flTime += 0.5f;
-			if (m_bUnload = m_bFailed = flTime >= 60.f)
+			Sleep(500);
+			flTime += 0.5f;
+			if (flTime >= 60.f)
 			{
-				AppendFailText("Failed to load");
+				FailLoad("Failed to load");
 				return;
 			}
-			if (m_bUnload = m_bFailed = U::KeyHandler.Down(VK_F11, true))
+			if (U::KeyHandler.Down(VK_F11, true))
 			{
-				AppendFailText("Cancelled load");
+				FailLoad("Cancelled load");
 				return;
 			}
 		}
@@ -176,13 +173,20 @@ void CCore::Load()
 
 	{
 		SDK::CInitTimingScope tSigs("Core.Load signatures");
-		if (m_bUnload = m_bFailed = !U::Signatures.Initialize())
+		if (!U::Signatures.Initialize())
+		{
+			FailLoad();
 			return;
+		}
 	}
 	{
 		SDK::CInitTimingScope tIfaces("Core.Load interfaces");
-		if (m_bUnload = m_bFailed = !U::Interfaces.Initialize() || !CheckDXLevel())
+		if (!U::Interfaces.Initialize())
+		{
+			FailLoad();
 			return;
+		}
+		CheckDXLevel();
 	}
 
 	SDK::Output("init", std::format("mat_dxlevel {}", SDK::GetActiveDXLevel()).c_str(), INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
@@ -197,8 +201,11 @@ void CCore::Load()
 		SDK::CInitTimingScope tEvents("Core.Load events");
 		bEventsInitialized = H::Events.Initialize();
 	}
-	if (m_bUnload = m_bFailed2 = !bBytePatchesInitialized || !bEventsInitialized)
+	if (!bBytePatchesInitialized || !bEventsInitialized)
+	{
+		FailLoad(nullptr, true);
 		return;
+	}
 
 #ifndef TEXTMODE
 	F::Materials.RequestLoad();
@@ -226,8 +233,11 @@ void CCore::Load()
 		SDK::Output("Radio", "Failed to initialize audio output", WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG, ICON_MD_WARNING);
 	{
 		SDK::CInitTimingScope tHooks("Core.Load hooks");
-		if (m_bUnload = m_bFailed2 = !U::Hooks.Initialize())
+		if (!U::Hooks.Initialize())
+		{
+			FailLoad(nullptr, true);
 			return;
+		}
 	}
 	I::EngineClient->ClientCmd_Unrestricted("exec catexec");
 	if (I::EngineClient->IsInGame() && I::BSPData && I::BSPData->numbrushes > 0 && I::MDLCache && I::MDLCache->m_bConnected)
@@ -246,10 +256,10 @@ void CCore::Loop()
 		if (m_bUnload)
 			break;
 #else
-		bool bShouldUnload = U::KeyHandler.Down(VK_F11, true) && SDK::IsGameWindowInFocus() || m_bUnload;
+		const bool bShouldUnload = (U::KeyHandler.Down(VK_F11, true) && SDK::IsGameWindowInFocus()) || m_bUnload;
 		if (bShouldUnload)
 			break;
-#endif 
+#endif
 		Sleep(15);
 	}
 }
@@ -257,6 +267,9 @@ void CCore::Loop()
 CCore::UnloadResult_t CCore::Unload()
 {
 	G::Unload = true;
+#ifdef TEXTMODE
+	F::NamedPipe.Shutdown();
+#endif
 	if (m_bFailed)
 	{
 		LogFailText();
@@ -265,9 +278,6 @@ CCore::UnloadResult_t CCore::Unload()
 
 	H::Events.Unload();
 	bool bUnloadFailed = false;
-
-	SDK::ShutdownSteamScreenshotHook();
-	F::SteamProfileCache.Shutdown();
 
 #ifndef TEXTMODE
 	bool bMaterialsUnloaded = !U::Hooks.IsInitialized() || !F::Materials.m_bLoaded;
@@ -279,10 +289,14 @@ CCore::UnloadResult_t CCore::Unload()
 		bMaterialsUnloaded = F::Materials.IsUnloadComplete();
 	}
 #endif
-	bUnloadFailed = !U::Hooks.Unload() || bUnloadFailed;
-#ifdef TEXTMODE
-	F::NamedPipe.Shutdown();
-#endif
+	if (!U::Hooks.Unload())
+	{
+		LogFailText();
+		return UnloadResult_t::Retain;
+	}
+	SDK::ShutdownSteamScreenshotHook();
+	F::SteamProfileCache.Shutdown();
+	HookActivity::Wait();
 	F::Radio.Shutdown();
 	F::AutoTranslate.Shutdown();
 #ifndef TEXTMODE
@@ -302,7 +316,6 @@ CCore::UnloadResult_t CCore::Unload()
 	U::BytePatches.Unload();
 	F::NavEngine.Shutdown();
 	F::NeuralPred.Shutdown();
-	U::ThreadPool.Shutdown();
 	F::TelemetryBlocker.Unload();
 
 	if (F::Menu.m_bIsOpen)
@@ -329,7 +342,7 @@ CCore::UnloadResult_t CCore::Unload()
 
 	F::EnginePrediction.Unload();
 	H::ConVars.Restore();
-	if (m_bFailed2 || bUnloadFailed)
+	if (m_bFailedLate || bUnloadFailed)
 	{
 		LogFailText();
 		return bUnloadFailed ? UnloadResult_t::Retain : UnloadResult_t::Unloaded;

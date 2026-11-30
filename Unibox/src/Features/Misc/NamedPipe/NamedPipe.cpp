@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <charconv>
 #include <cmath>
+#include <utility>
 
 static const std::string sBase64Chars =
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -193,7 +194,9 @@ void CNamedPipe::Shutdown()
 	m_shouldRun.store(false);
 	if (m_pipeThread.joinable())
 	{
-		CancelSynchronousIo(m_pipeThread.native_handle());
+		const HANDLE hThread = m_pipeThread.native_handle();
+		while (WaitForSingleObject(hThread, 50) == WAIT_TIMEOUT)
+			CancelSynchronousIo(hThread);
 		m_pipeThread.join();
 	}
 	ClosePipe();
@@ -609,8 +612,7 @@ void CNamedPipe::ConnectAndMaintainPipe()
 			{
 				if (F::NamedPipe.m_iBotId != -1)
 				{
-					std::string sContent = std::to_string(F::NamedPipe.m_iBotId) + ":Status:Disconnecting";
-					std::string sMessage = EncodePipeMessage(sContent);
+					std::string sMessage = EncodePipeMessage(std::to_string(F::NamedPipe.m_iBotId) + ":Status:Disconnecting");
 					DWORD dwBytesWritten = 0;
 					WriteFile(F::NamedPipe.m_hPipe, sMessage.c_str(), static_cast<DWORD>(sMessage.length()), &dwBytesWritten, NULL);
 				}
@@ -628,7 +630,7 @@ void CNamedPipe::ConnectAndMaintainPipe()
 
 void CNamedPipe::SendStatusUpdate(std::string sStatus)
 {
-	QueueMessage("Status", sStatus, true);
+	QueueMessage("Status", std::move(sStatus), true);
 }
 
 void CNamedPipe::QueueCommand(std::string sCommand)
@@ -640,20 +642,21 @@ void CNamedPipe::QueueCommand(std::string sCommand)
 	}
 
 	Log("QueueCommand called with: " + sCommand);
+	std::string sStatus = "CommandQueued:" + sCommand;
 
 	{
 		std::lock_guard lock(m_commandQueueMutex);
 		if (m_vCommandQueue.size() >= MAX_PENDING_COMMANDS)
-			m_vCommandQueue.erase(m_vCommandQueue.begin());
-		m_vCommandQueue.push_back(sCommand);
+			m_vCommandQueue.pop_front();
+		m_vCommandQueue.push_back(std::move(sCommand));
 	}
 
-	SendStatusUpdate("CommandQueued:" + sCommand);
+	SendStatusUpdate(std::move(sStatus));
 }
 
 void CNamedPipe::ProcessCommandQueue()
 {
-	std::vector<std::string> vCommands;
+	std::deque<std::string> vCommands;
 	{
 		std::lock_guard lock(m_commandQueueMutex);
 		if (m_vCommandQueue.empty())
@@ -667,8 +670,8 @@ void CNamedPipe::ProcessCommandQueue()
 	{
 		std::lock_guard lock(m_commandQueueMutex);
 		m_vCommandQueue.insert(m_vCommandQueue.begin(), vCommands.begin(), vCommands.end());
-		if (m_vCommandQueue.size() > MAX_PENDING_COMMANDS)
-			m_vCommandQueue.erase(m_vCommandQueue.begin(), m_vCommandQueue.begin() + (m_vCommandQueue.size() - MAX_PENDING_COMMANDS));
+		while (m_vCommandQueue.size() > MAX_PENDING_COMMANDS)
+			m_vCommandQueue.pop_front();
 		return;
 	}
 
@@ -682,13 +685,11 @@ void CNamedPipe::ProcessCommandQueue()
 	}
 }
 
-void CNamedPipe::QueueMessage(std::string sType, std::string sContent, bool bIsPriority)
+void CNamedPipe::QueueMessage(std::string sType, std::string sContent, bool bIsPriority, bool bFront)
 {
 	std::lock_guard lock(m_messageQueueMutex);
 
-	if (m_vMessageQueue.size() < MAX_PENDING_MESSAGES)
-		m_vMessageQueue.push_back({ sType, sContent, bIsPriority });
-	else
+	while (m_vMessageQueue.size() >= MAX_PENDING_MESSAGES)
 	{
 		auto pEviction = m_vMessageQueue.end();
 		for (auto it = m_vMessageQueue.begin(); it != m_vMessageQueue.end(); ++it)
@@ -703,11 +704,20 @@ void CNamedPipe::QueueMessage(std::string sType, std::string sContent, bool bIsP
 		{
 			if (!bIsPriority)
 				return;
-			pEviction = m_vMessageQueue.begin();
+			if (bFront)
+				m_vMessageQueue.pop_back();
+			else
+				m_vMessageQueue.pop_front();
 		}
-		m_vMessageQueue.erase(pEviction);
-		m_vMessageQueue.push_back({ sType, sContent, bIsPriority });
+		else
+			m_vMessageQueue.erase(pEviction);
 	}
+
+	PendingMessage tMessage = { std::move(sType), std::move(sContent), bIsPriority };
+	if (bFront)
+		m_vMessageQueue.push_front(std::move(tMessage));
+	else
+		m_vMessageQueue.push_back(std::move(tMessage));
 }
 
 void CNamedPipe::ProcessMessageQueue()
@@ -717,7 +727,7 @@ void CNamedPipe::ProcessMessageQueue()
 		return;
 
 	int processCount = 0;
-	while (processCount < 10)
+	while (processCount < 10 && m_shouldRun.load(std::memory_order_acquire))
 	{
 		PendingMessage tMessage;
 		{
@@ -725,7 +735,7 @@ void CNamedPipe::ProcessMessageQueue()
 			if (m_vMessageQueue.empty())
 				break;
 			tMessage = std::move(m_vMessageQueue.front());
-			m_vMessageQueue.erase(m_vMessageQueue.begin());
+			m_vMessageQueue.pop_front();
 		}
 
 		std::string sContent;
@@ -745,7 +755,7 @@ void CNamedPipe::ProcessMessageQueue()
 		}
 
 		const DWORD dwError = GetLastError();
-		QueueMessage(std::move(tMessage.m_sType), std::move(tMessage.m_sContent), tMessage.m_bIsPriority);
+		QueueMessage(std::move(tMessage.m_sType), std::move(tMessage.m_sContent), tMessage.m_bIsPriority, true);
 
 		Log("Failed to write queued message: " + std::to_string(dwError) + " - " + GetErrorMessage(dwError));
 		if (dwError == ERROR_BROKEN_PIPE || dwError == ERROR_PIPE_NOT_CONNECTED || dwError == ERROR_NO_DATA)

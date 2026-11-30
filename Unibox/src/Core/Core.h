@@ -16,8 +16,10 @@ public:
 
 private:
 	bool m_bFailed = false;
-	bool m_bFailed2 = false;
+	bool m_bFailedLate = false;
 	std::stringstream m_ssFailStream;
+
+	void FailLoad(const char* sMessage = nullptr, bool bLate = false);
 
 public:
 	void Load();

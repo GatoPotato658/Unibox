@@ -6,8 +6,6 @@ MAKE_HOOK(CTFInput_ApplyMouse, S::CTFInput_ApplyMouse(), void,
 {
 	DEBUG_RETURN(CTFInput_ApplyMouse, rcx, viewangles, cmd, mouse_x, mouse_y);
 
-	// we should maybe predict the shield cond for better accuracy
-
 	CALL_ORIGINAL(rcx, viewangles, cmd, mouse_x, mouse_y);
 
 	if (!Vars::Misc::Movement::ShieldTurnRate.Value)

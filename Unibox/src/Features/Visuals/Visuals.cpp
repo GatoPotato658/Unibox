@@ -1051,7 +1051,6 @@ void CVisuals::CacheBestAimPos(CTFPlayer* pLocal)
 		return;
 	}
 
-	// Smoothing
 	if (!m_vPrevAimAngles.IsZero())
 	{
 		float flFov = Math::CalcFov(m_vPrevAimAngles, F::AimbotProjectile.m_vAimAngles);
@@ -1221,14 +1220,15 @@ void CVisuals::FOV(CTFPlayer* pLocal, CViewSetup* pView)
 void CVisuals::ThirdPerson(CTFPlayer* pLocal, CViewSetup* pView)
 {
 	if (!pLocal->IsAlive() || F::Spectate.HasTarget())
-		return I::Input->CAM_ToFirstPerson();
+	{
+		I::Input->CAM_ToFirstPerson();
+		return;
+	}
 
 	const bool bForce = pLocal->IsTaunting() || pLocal->IsAGhost() || pLocal->InCond(TF_COND_HALLOWEEN_KART) || pLocal->InCond(TF_COND_STUNNED) && pLocal->m_iStunFlags() & (TF_STUN_CONTROLS | TF_STUN_LOSER_STATE);
 	const bool bZombie = Vars::Visuals::Thirdperson::AutoZombie.Value && SDK::GetLevelName().starts_with("zi_") && pLocal->m_iTeamNum() == TF_TEAM_BLUE;
-	//if (bForce)
-	//	return;
 
-	if ((Vars::Visuals::Thirdperson::Enabled.Value || bZombie) && !SDK::CleanScreenshot() || bForce)
+	if (((Vars::Visuals::Thirdperson::Enabled.Value || bZombie) && !SDK::CleanScreenshot()) || bForce)
 		I::Input->CAM_ToThirdPerson();
 	else
 		I::Input->CAM_ToFirstPerson();
@@ -1628,35 +1628,45 @@ void CVisuals::Modulate()
 	bool bWorldChanged, bSkyChanged, bWorldColorChanged, bSkyColorChanged, bSkyboxChanged, bConnectionChanged;
 	{
 		static bool bStaticWorld = false, bStaticSky = false;
-		const bool bLastWorld = bStaticWorld, bLastSky = bStaticSky;
-		const bool bCurrWorld = bStaticWorld = bWorldModulation, bCurrSky = bStaticSky = bSkyModulation;
-		bWorldChanged = bCurrWorld != bLastWorld;
-		bSkyChanged = bCurrSky != bLastSky;
+		bWorldChanged = bWorldModulation != bStaticWorld;
+		bSkyChanged = bSkyModulation != bStaticSky;
+		bStaticWorld = bWorldModulation;
+		bStaticSky = bSkyModulation;
 	}
 	{
 		static Color_t tStaticWorld = {}, tStaticSky = {};
-		const Color_t tLastWorld = tStaticWorld, tLastSky = tStaticSky;
-		const Color_t tCurrWorld = tStaticWorld = Vars::Colors::WorldModulation.Value, tCurrSky = tStaticSky = Vars::Colors::SkyModulation.Value;
-		bWorldColorChanged = tCurrWorld != tLastWorld;
-		bSkyColorChanged = tCurrSky != tLastSky;
+		bWorldColorChanged = Vars::Colors::WorldModulation.Value != tStaticWorld;
+		bSkyColorChanged = Vars::Colors::SkyModulation.Value != tStaticSky;
+		tStaticWorld = Vars::Colors::WorldModulation.Value;
+		tStaticSky = Vars::Colors::SkyModulation.Value;
 	}
 	{
 		static uint32_t uStaticHash = 0;
-		const uint32_t uLastHash = uStaticHash;
-		const uint32_t uCurrHash = uStaticHash = FNV1A::Hash32(Vars::Visuals::World::SkyboxChanger.Value.c_str());
-		bSkyboxChanged = uCurrHash != uLastHash;
+		const uint32_t uCurrHash = FNV1A::Hash32(Vars::Visuals::World::SkyboxChanger.Value.c_str());
+		bSkyboxChanged = uCurrHash != uStaticHash;
+		uStaticHash = uCurrHash;
 	}
 	{
 		static bool bStaticConnected = false;
-		const bool bLastConnected = bStaticConnected;
-		const bool bCurrConnected = bStaticConnected = I::EngineClient->IsConnected() && I::EngineClient->IsInGame();
-		bConnectionChanged = bCurrConnected != bLastConnected;
+		const bool bCurrConnected = I::EngineClient->IsConnected() && I::EngineClient->IsInGame();
+		bConnectionChanged = bCurrConnected != bStaticConnected;
+		bStaticConnected = bCurrConnected;
 	}
 
 	if (bWorldChanged || bWorldColorChanged || bSkyboxChanged || bConnectionChanged)
-		bWorldModulation ? ApplyModulation(Vars::Colors::WorldModulation.Value) : ApplyModulation({ 255, 255, 255, 255 });
+	{
+		if (bWorldModulation)
+			ApplyModulation(Vars::Colors::WorldModulation.Value);
+		else
+			ApplyModulation({ 255, 255, 255, 255 });
+	}
 	if (bSkyChanged || bSkyColorChanged || bSkyboxChanged || bConnectionChanged)
-		bSkyModulation ? ApplyModulation(Vars::Colors::SkyModulation.Value, true) : ApplyModulation({ 255, 255, 255, 255 }, true);
+	{
+		if (bSkyModulation)
+			ApplyModulation(Vars::Colors::SkyModulation.Value, true);
+		else
+			ApplyModulation({ 255, 255, 255, 255 }, true);
+	}
 }
 
 void CVisuals::RestoreWorldModulation()
@@ -1737,18 +1747,12 @@ void CVisuals::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* p
 #ifdef WORLD_DEBUG
 	if (auto pLocal = H::Entities.GetLocal(); Vars::World::Faces.Value && pLocal && I::Input->CAM_IsThirdPerson())
 	{
-		//float flRadius = 146.f + pLocal->GetSize().Length() / 2;
-		//Vec3 vOrigin = pLocal->GetCenter();
-		//Vec3 vMins = vOrigin - flRadius;
-		//Vec3 vMaxs = vOrigin + flRadius;
 		Vec3 vOrigin = pLocal->m_vecOrigin();
 		Vec3 vMins = vOrigin + pLocal->m_vecMins();
 		Vec3 vMaxs = vOrigin + pLocal->m_vecMaxs();
 
 		G::LineStorage.clear(); G::BoxStorage.clear(); G::TriangleStorage.clear();
 		G::BoxStorage.emplace_back(Vec3(), vMins, vMaxs, Vec3(), I::GlobalVars->curtime + 60.f, Color_t(255, 255, 255), Color_t(0, 0, 0, 0), true);
-		//G::BoxStorage.emplace_back(pLocal->m_vecOrigin(), pLocal->m_vecMins(), pLocal->m_vecMaxs(), Vec3(), I::GlobalVars->curtime + 60.f, Color_t(255, 255, 255), Color_t(0, 0, 0, 0), true);
-
 		CTraceFilterWorldAndPropsOnly filter = {};
 		std::vector<Face_t> vFaces = F::World.GetFacesInAABB(vMins, vMaxs, MASK_SOLID, &filter, Vars::World::Faces.Value);
 		SDK::Output("Faces", std::format("{}", vFaces.size()).c_str(), {}, OUTPUT_CONSOLE);
@@ -1764,17 +1768,6 @@ void CVisuals::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* p
 
 				F::World.DrawFace(tFace, Vars::World::Draw.Value);
 
-				/*
-				for (int i = 0; ++i < tFace.m_vVertices.size() - 1;)
-				{
-					const Vec3& vVertex1 = tFace.m_vVertices[0], &vVertex2 = tFace.m_vVertices[i], &vVertex3 = tFace.m_vVertices[i + 1];
-
-					Vec3 vDir21 = vVertex2 - vVertex1, vDir31 = vVertex3 - vVertex1;
-					float flArea = vDir21.Cross(vDir31).Length() / 2;
-
-					SDK::Output("Area", std::format("{}", flArea).c_str());
-				}
-				*/
 			}
 		}
 	}

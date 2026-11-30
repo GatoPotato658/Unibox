@@ -2,9 +2,9 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <Psapi.h>
-#include <MinHook/hde/hde64.h>
 
 namespace
 {
@@ -48,6 +48,75 @@ namespace
 		}
 
 		return !vPattern.empty();
+	}
+
+	uintptr_t ScanPattern(const byte* pStart, size_t iRange, const int* pPattern, size_t iPatternSize, uintptr_t uSkipAddress = 0, bool* bRetFound = nullptr)
+	{
+		if (bRetFound)
+			*bRetFound = false;
+		if (!pStart || !pPattern || iPatternSize > iRange)
+			return 0;
+
+		size_t iAnchor = iPatternSize;
+		for (size_t i = 0; i < iPatternSize; ++i)
+		{
+			if (pPattern[i] != -1)
+			{
+				iAnchor = i;
+				break;
+			}
+		}
+
+		const size_t iLastMatch = iRange - iPatternSize;
+		if (iAnchor == iPatternSize)
+		{
+			for (size_t i = 0; i <= iLastMatch; ++i)
+			{
+				const uintptr_t uAddress = uintptr_t(pStart + i);
+				if (uAddress == uSkipAddress)
+				{
+					if (bRetFound)
+						*bRetFound = true;
+					continue;
+				}
+				return uAddress;
+			}
+			return 0;
+		}
+
+		const byte iAnchorByte = static_cast<byte>(pPattern[iAnchor]);
+		const size_t iLastAnchor = iLastMatch + iAnchor;
+		size_t iAnchorPos = iAnchor;
+		while (iAnchorPos <= iLastAnchor)
+		{
+			const auto* pHit = static_cast<const byte*>(std::memchr(pStart + iAnchorPos, iAnchorByte, iLastAnchor - iAnchorPos + 1));
+			if (!pHit)
+				break;
+
+			const size_t iMatch = size_t(pHit - pStart) - iAnchor;
+			bool bFound = true;
+			for (size_t i = 0; i < iPatternSize; ++i)
+			{
+				if (pPattern[i] != -1 && pStart[iMatch + i] != pPattern[i])
+				{
+					bFound = false;
+					break;
+				}
+			}
+
+			const uintptr_t uAddress = uintptr_t(pStart + iMatch);
+			if (uAddress == uSkipAddress)
+			{
+				if (bRetFound)
+					*bRetFound = bFound;
+			}
+			else if (bFound)
+				return uAddress;
+
+			iAnchorPos = iMatch + iAnchor + 1;
+		}
+
+		return 0;
 	}
 }
 
@@ -94,25 +163,7 @@ uintptr_t CMemory::FindSignature(const char* szModule, const char* szPattern)
 	if (!iPatternSize || iPatternSize > iImageSize)
 		return 0x0;
 
-	const auto pImageBytes = reinterpret_cast<byte*>(hModule);
-	const int* iPatternBytes = vPattern.data();
-	for (size_t i = 0; i <= iImageSize - iPatternSize; ++i)
-	{
-		auto bFound = true;
-		for (size_t j = 0; j < iPatternSize; ++j)
-		{
-			if (iPatternBytes[j] != -1 && pImageBytes[i + j] != iPatternBytes[j])
-			{
-				bFound = false;
-				break;
-			}
-		}
-
-		if (bFound)
-			return uintptr_t(&pImageBytes[i]);
-	}
-
-	return 0x0;
+	return ScanPattern(reinterpret_cast<byte*>(hModule), iImageSize, vPattern.data(), iPatternSize);
 }
 
 uintptr_t CMemory::FindOptionalSignature(const char* szModule, const char* szPattern)
@@ -142,12 +193,11 @@ std::string CMemory::GetModuleName(uintptr_t uAddress)
 
 uintptr_t CMemory::FindSignatureAtAddress(uintptr_t uAddress, const char* szPattern, uintptr_t uSkipAddress, bool* bRetFound)
 {
-	// Convert IDA-Style signature to a byte sequence
 	const auto vPattern = PatternToInt(szPattern);
 	return FindSignatureAtAddress(uAddress, vPattern, uSkipAddress, bRetFound);
 }
 
-uintptr_t CMemory::FindSignatureAtAddress(uintptr_t uAddress, std::vector<int> vPattern, uintptr_t uSkipAddress, bool* bRetFound)
+uintptr_t CMemory::FindSignatureAtAddress(uintptr_t uAddress, const std::vector<int>& vPattern, uintptr_t uSkipAddress, bool* bRetFound)
 {
 	if (bRetFound)
 		*bRetFound = false;
@@ -160,53 +210,22 @@ uintptr_t CMemory::FindSignatureAtAddress(uintptr_t uAddress, std::vector<int> v
 			return 0x0;
 	}
 
-	if (const auto hMod = GetModuleHandleA(GetModuleName(uAddress).c_str()))
-	{
-		MODULEINFO lpModuleInfo;
-		if (!GetModuleInformation(GetCurrentProcess(), hMod, &lpModuleInfo, sizeof(MODULEINFO)))
-			return 0x0;
-
-		const auto uModuleBase = reinterpret_cast<uintptr_t>(hMod);
-		const auto iImageSize = static_cast<size_t>(lpModuleInfo.SizeOfImage);
-		if (!iImageSize || uAddress < uModuleBase || uAddress - uModuleBase >= iImageSize)
-			return 0x0;
-
-		const auto iPatternSize = vPattern.size();
-		const auto iRemainingSize = iImageSize - (uAddress - uModuleBase);
-		if (iPatternSize > iRemainingSize)
-			return 0x0;
-
-		const int* iPatternBytes = vPattern.data();
-
-		const auto pImageBytes = reinterpret_cast<byte*>(uAddress);
-		for (size_t i = 0; i <= iRemainingSize - iPatternSize; ++i)
-		{
-			auto bFound = true;
-
-			for (size_t j = 0; j < iPatternSize; ++j)
-			{
-				if (iPatternBytes[j] != -1 && pImageBytes[i + j] != iPatternBytes[j])
-				{
-					bFound = false;
-					break;
-				}
-			}
-
-			if (uSkipAddress && uSkipAddress == uintptr_t(&pImageBytes[i]))
-			{
-				if (bRetFound)
-					*bRetFound = bFound;
-				continue;
-			}
-
-			if (bFound)
-				return uintptr_t(&pImageBytes[i]);
-		}
-
+	HMODULE hMod = nullptr;
+	if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCSTR>(uAddress), &hMod))
 		return 0x0;
-	}
 
-	return 0x0;
+	MODULEINFO lpModuleInfo;
+	if (!GetModuleInformation(GetCurrentProcess(), hMod, &lpModuleInfo, sizeof(MODULEINFO)))
+		return 0x0;
+
+	const auto uModuleBase = reinterpret_cast<uintptr_t>(hMod);
+	const auto iImageSize = static_cast<size_t>(lpModuleInfo.SizeOfImage);
+	if (!iImageSize || uAddress < uModuleBase || uAddress - uModuleBase >= iImageSize)
+		return 0x0;
+
+	const auto iRemainingSize = iImageSize - (uAddress - uModuleBase);
+	return ScanPattern(reinterpret_cast<byte*>(uAddress), iRemainingSize, vPattern.data(), vPattern.size(), uSkipAddress, bRetFound);
 }
 
 using CreateInterfaceFn = void*(*)(const char* pName, int* pReturnCode);
@@ -228,110 +247,4 @@ std::string CMemory::GetModuleOffset(uintptr_t uAddress)
 		return std::format("{}+{:#x}", buffer, uAddress - uBase);
 
 	return std::format("{:#x}+{:#x}", uBase, uAddress - uBase);
-}
-
-// AI failed me so i had to learn this shit by myself
-// Some parts were taken from IDA-Fusion plugin
-std::string CMemory::GenerateSignatureAtAddress(uintptr_t uAddress, size_t maxLength)
-{
-	// byte, iswildcar
-	std::vector<std::pair<byte, bool>> vBytes;
-	std::string sPattern;
-	std::string sModule = GetModuleName(uAddress);
-
-	uintptr_t uMinAddr = 0x0, uMaxAddr = 0x0;
-	if (const auto hMod = GetModuleHandleA(sModule.c_str()))
-	{
-		uMinAddr = (uintptr_t)hMod;
-
-		MODULEINFO lpModuleInfo;
-		if (GetModuleInformation(GetCurrentProcess(), hMod, &lpModuleInfo, sizeof(MODULEINFO)) && lpModuleInfo.SizeOfImage)
-			uMaxAddr = uMinAddr + lpModuleInfo.SizeOfImage;
-	}
-
-	if (!uMaxAddr || uAddress < uMinAddr || uAddress >= uMaxAddr)
-		return {};
-
-	// This is stupid but works
-	auto fGetDispSize = [](uint32_t flags) -> byte
-		{
-			byte immOff = 0;
-			if (flags & F_IMM64) immOff = 8;
-			else if (flags & F_IMM32) immOff = 4;
-			else if (flags & F_IMM16) immOff = 2;
-			else if (flags & F_IMM8) immOff = 1;
-
-			byte dispOff = 0;
-			if (flags & F_DISP32) dispOff = 4;
-			else if (flags & F_DISP16) dispOff = 2;
-			else if (flags & F_DISP8) dispOff = 1;
-
-			return dispOff + immOff;
-		};
-
-	uintptr_t uLastFound = uMinAddr;
-	uintptr_t uCurrentAddr = uAddress;
-	while (uCurrentAddr - uAddress < maxLength && uCurrentAddr + 15 <= uMaxAddr)
-	{
-		hde64s tDecoded;
-		byte uLen = hde64_disasm((LPVOID)(uCurrentAddr), &tDecoded);
-		if (tDecoded.flags & F_ERROR)
-		{
-			sPattern = "Decoding error";
-			break;
-		}
-
-		byte uDispSize = fGetDispSize(tDecoded.flags);
-		byte uOffset = uLen - uDispSize;
-		for (int i = 0; i < uLen; i++)
-			vBytes.push_back({ *(byte*)(uCurrentAddr + i), uOffset && i >= uOffset });
-
-		// Attempt to search for this signature, if nothing is found then we have a unique signature
-		{
-			std::string sTempPattern;
-			std::vector<int> vTempPattern;
-			sPattern.clear();
-
-			for (int i = 0; i < vBytes.size(); i++)
-			{
-				auto [uByte, bWildcard] = vBytes.at(i);
-				if (bWildcard)
-				{
-					sTempPattern.append("? ");
-					if ((i + 1) != vBytes.size())
-						vTempPattern.push_back(-1);
-					continue;
-				}
-				sTempPattern.append(std::format("{:02X} ", uByte));
-				vTempPattern.push_back(uByte);
-			}
-			sTempPattern.pop_back();
-
-			// Try to find it at original address
-			bool bFoundAtCurrent = false;
-			FindSignatureAtAddress(uAddress, vTempPattern, uAddress, &bFoundAtCurrent);
-
-			uintptr_t uFound = FindSignatureAtAddress(uLastFound, vTempPattern, uAddress);
-			if (bFoundAtCurrent && !uFound)
-			{
-				const size_t uErase = size_t(uDispSize) * 2;
-				if (uErase <= sTempPattern.length())
-					sTempPattern.erase(sTempPattern.length() - uErase); // Erase last wildcard bytes
-				sPattern = sTempPattern;
-				break;
-			}
-			// Failsafe in case we can no longer find it at the original address
-			else if (!bFoundAtCurrent)
-				break;
-
-			sPattern = std::format("Not a unique signature ({})", sTempPattern);
-
-			// Update the last found address so we dont have to scan that region again
-			uLastFound = uFound;
-		}
-
-		uCurrentAddr += uLen;
-	}
-
-	return sPattern;
 }

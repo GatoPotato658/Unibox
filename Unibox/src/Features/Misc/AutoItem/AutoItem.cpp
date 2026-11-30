@@ -32,21 +32,13 @@ namespace
 
 bool CAutoItem::Craft(CTFPlayerInventory* pLocalInventory, std::vector<item_definition_index_t> vItemDefs)
 {
-	// Return early to avoid a crash
-	static BytePatch patch("client.dll", "C6 44 24 ? ? 41 B0 ? 48 8D 15 ? ? ? ? 49 8B CD", 0x0, "EB 6E");
-	if (!patch.Initialize())
-		return false;
-
 	std::vector<uint64_t> vUUIDs;
 
-	// Iterate all desired items
 	for (auto iDefIndex : vItemDefs)
 	{
 		auto vItems = pLocalInventory->GetItemsOfItemDef(iDefIndex);
-		// Iterate all the items matching the ID
 		for (auto uItemUUID : vItems)
 		{
-			// Only add entries which are not added yet
 			bool bFailed = false;
 			for (auto uUUID : vUUIDs)
 			{
@@ -54,7 +46,6 @@ bool CAutoItem::Craft(CTFPlayerInventory* pLocalInventory, std::vector<item_defi
 					bFailed = true;
 			}
 
-			// Continue to next entry on failure
 			if (!bFailed)
 			{
 				vUUIDs.push_back(uItemUUID);
@@ -65,24 +56,27 @@ bool CAutoItem::Craft(CTFPlayerInventory* pLocalInventory, std::vector<item_defi
 		}
 	}
 
-	// No items found
 	if (vUUIDs.empty())
 		return false;
 
 	CCraftingPanel panel{};
 
-	// Add items
 	for (int i = 0; i < vUUIDs.size(); i++)
 		panel.m_InputItems[i] = vUUIDs[i];
 
 	// Select "Custom" Recipe
 	panel.m_iCurrentlySelectedRecipe = -2;
 
-	// Call the Craft function
-	S::CCraftingPanel_Craft.Call<void>(&panel);
+	static BytePatch patch("client.dll", "C6 44 24 ? ? 41 B0 ? 48 8D 15 ? ? ? ? 49 8B CD", 0x0, "EB 6E");
+	if (!patch.Initialize())
+		return false;
+	struct PatchGuard
+	{
+		BytePatch& tPatch;
+		~PatchGuard() { tPatch.Unload(); }
+	} tGuard{ patch };
 
-	// Undo our patches to the game
-	patch.Unload();
+	S::CCraftingPanel_Craft.Call<void>(&panel);
 	return true;
 }
 
@@ -213,7 +207,6 @@ void CAutoItem::GetAndEquipWeapon(CTFInventoryManager* pInventoryManager, CTFPla
 	}
 	else
 	{
-		// Using auto-craft
 		int iResultDefIndex;
 		size_t loc = sItemDefs.find('-');
 		if (loc != std::string::npos)
@@ -243,10 +236,8 @@ void CAutoItem::GetAndEquipWeapon(CTFInventoryManager* pInventoryManager, CTFPla
 				if (sGroup == std::to_string(iResultDefIndex))
 					continue;
 
-				// Split this crafting group into IDs
 				boost::split(vStrDefIndexes, sGroup, boost::is_any_of(","));
 
-			// Convert to ints
 			for (auto& sDefIdx : vStrDefIndexes)
 			{
 				auto oDefIdx = TryParseDefIdx(sDefIdx, "making vDefIndexes vector");
@@ -255,7 +246,6 @@ void CAutoItem::GetAndEquipWeapon(CTFInventoryManager* pInventoryManager, CTFPla
 				vDefIndexes.emplace_back(static_cast<item_definition_index_t>(*oDefIdx));
 			}
 
-				// See if we have the requirements to perform this craft, if not try to get them.
 				size_t uAmountAvailableRequirements = 0;
 				for (auto iItemDef : vDefIndexes)
 				{
@@ -267,7 +257,6 @@ void CAutoItem::GetAndEquipWeapon(CTFInventoryManager* pInventoryManager, CTFPla
 						continue;
 					}
 
-					// In this loop id is a item id of 1 part of the crafting group
 					auto pItem = pLocalInventory->GetFirstItemOfItemDef(iItemDef);
 					if (pItem)
 						uAmountAvailableRequirements++;
@@ -282,7 +271,6 @@ void CAutoItem::GetAndEquipWeapon(CTFInventoryManager* pInventoryManager, CTFPla
 							if (pAchievementMgr->HasAchieved(pAchievementItem->m_sName.c_str()))
 							{
 								SDK::Output("CAutoItem", std::format("Cant get specified ach item {} because it has already been unlocked! moving to next item.", iItemDef).c_str(), { 255, 131, 131 }, OUTPUT_CONSOLE | OUTPUT_DEBUG);
-								// User's fault if they put a ach item they unlocked and have used for crafting already/deleted.
 								uAmountAvailableRequirements++;
 								continue;
 							}
@@ -297,7 +285,6 @@ void CAutoItem::GetAndEquipWeapon(CTFInventoryManager* pInventoryManager, CTFPla
 						}
 					}
 				}
-				// Only attempt crafting if we have the correct amount of items.
 				if (uAmountAvailableRequirements == vDefIndexes.size())
 				{
 					Craft(pLocalInventory, vDefIndexes);
@@ -372,7 +359,6 @@ void CAutoItem::Run(CTFPlayer* pLocal)
 
 	int iClass = pLocal->m_iClass();
 
-	// Only run if we are playing a valid class
 	if (iClass != 0)
 	{
 		if (Vars::Misc::Automation::AutoItem::Enable.Value & Vars::Misc::Automation::AutoItem::EnableEnum::Weapons)

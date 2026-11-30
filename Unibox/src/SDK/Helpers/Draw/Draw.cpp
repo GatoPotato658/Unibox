@@ -193,7 +193,7 @@ void CDraw::Line(int x1, int y1, int x2, int y2, Color_t tColor)
 	I::MatSystemSurface->DrawLine(x1, y1, x2, y2);
 }
 
-void CDraw::FillPolygon(std::vector<Vertex_t> vVertices, Color_t tColor)
+void CDraw::FillPolygon(std::span<Vertex_t> vVertices, Color_t tColor)
 {
 	static int iId = 0;
 	if (!I::MatSystemSurface->IsTextureIDValid(iId))
@@ -203,17 +203,6 @@ void CDraw::FillPolygon(std::vector<Vertex_t> vVertices, Color_t tColor)
 	I::MatSystemSurface->DrawSetTexture(iId);
 	I::MatSystemSurface->DrawTexturedPolygon(int(vVertices.size()), vVertices.data());
 }
-void CDraw::LinePolygon(std::vector<Vertex_t> vVertices, Color_t tColor)
-{
-	static int iId = 0;
-	if (!I::MatSystemSurface->IsTextureIDValid(iId))
-		iId = I::MatSystemSurface->CreateNewTextureID();
-
-	I::MatSystemSurface->DrawSetColor(tColor);
-	I::MatSystemSurface->DrawSetTexture(iId);
-	I::MatSystemSurface->DrawTexturedPolyLine(vVertices.data(), int(vVertices.size()));
-}
-
 void CDraw::FillRect(int x, int y, int w, int h, Color_t tColor)
 {
 	I::MatSystemSurface->DrawSetColor(tColor);

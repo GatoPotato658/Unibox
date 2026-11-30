@@ -1,4 +1,5 @@
 #include "AutoHeal.h"
+#include <array>
 
 #include "../../Players/PlayerUtils.h"
 #include "../../Backtrack/Backtrack.h"
@@ -147,7 +148,7 @@ static inline bool TraceToEntity(CTFPlayer* pPlayer, CBaseEntity* pEntity, Vec3&
 		Vec3 vMinsS = (vMins - vMaxs) / 2;
 		Vec3 vMaxsS = (vMaxs - vMins) / 2;
 
-		std::vector<Vec3> vPoints = {
+		const std::array<Vec3, 9> aPoints = {
 			Vec3(),
 			Vec3(vMinsS.x, vMinsS.y, vMaxsS.z),
 			Vec3(vMaxsS.x, vMinsS.y, vMaxsS.z),
@@ -158,7 +159,7 @@ static inline bool TraceToEntity(CTFPlayer* pPlayer, CBaseEntity* pEntity, Vec3&
 			Vec3(vMinsS.x, vMaxsS.y, vMinsS.z),
 			Vec3(vMaxsS.x, vMaxsS.y, vMinsS.z)
 		};
-		for (auto& vPoint : vPoints)
+		for (const auto& vPoint : aPoints)
 		{
 			SDK::Trace(vPlayerOrigin + vPoint, vEntityOrigin, nMask, &filter, &trace);
 #ifdef DEBUG_VACCINATOR
@@ -428,9 +429,6 @@ void CAutoHeal::GetDangers(CTFPlayer* pTarget, bool bVaccinator, float& flBullet
 			if (bCheater) // may use seed pred +/ crits
 				flDistanceDanger = std::max(flDistanceDanger, bCrits ? 1.f : 0.34f);
 
-#ifdef DEBUG_VACCINATOR
-			//SDK::Output("Hitscan", std::format("{}, {}, {}, {}, {}", flDamage, flSpread, flDamageInLatency, flDamageDanger, flDistanceDanger).c_str(), { 255, 200, 200 }, Vars::Debug::Logging.Value);
-#endif
 			flBulletDanger += flDamageDanger * flDistanceDanger;
 			break;
 		}
@@ -448,7 +446,7 @@ void CAutoHeal::GetDangers(CTFPlayer* pTarget, bool bVaccinator, float& flBullet
 			case TF_WEAPON_SHOTGUN_BUILDING_RESCUE:
 			case TF_WEAPON_SYRINGEGUN_MEDIC:
 			case TF_WEAPON_RAYGUN: iType = MEDIGUN_BULLET_RESIST; break;
-			case TF_WEAPON_FLAMETHROWER: // maybe just test full range?
+				case TF_WEAPON_FLAMETHROWER:
 			case TF_WEAPON_FLAME_BALL:
 			case TF_WEAPON_FLAREGUN:
 			case TF_WEAPON_FLAREGUN_REVENGE: iType = MEDIGUN_FIRE_RESIST; break;
@@ -504,7 +502,7 @@ void CAutoHeal::GetDangers(CTFPlayer* pTarget, bool bVaccinator, float& flBullet
 		default:
 			flFireRate = pSentry->m_bPlayerControlled() ? 0.09f : 0.135f;
 		}
-		int iShotsWithinTime = GetShotsWithinTime(0, flFireRate, 1.f /*flLatency*/);
+		int iShotsWithinTime = GetShotsWithinTime(0, flFireRate, 1.f);
 		flMult = flBulletResist > 0.f ? 1.f - flBulletResist : flMult + flBulletResist;
 		flDamage *= flMult;
 
@@ -679,16 +677,17 @@ void CAutoHeal::AutoVaccinator(CUserCmd* pCmd)
 		0.f, 0.f, 0.f
 	};
 
-	std::vector<CTFPlayer*> vTargets = { m_pLocal };
+	std::array<CTFPlayer*, 2> aTargets = { m_pLocal, nullptr };
+	size_t nTargets = 1;
 	auto pTargetEntity = m_pWeapon->m_hHealingTarget().Get();
 	auto pTarget = pTargetEntity ? pTargetEntity->As<CTFPlayer>() : nullptr;
 	if (pTarget &&
 		(!Vars::Aimbot::Healing::ActivateFriendsOnly.Value
 		|| H::Entities.IsFriend(pTarget->entindex()) || H::Entities.InParty(pTarget->entindex())))
-		vTargets.push_back(pTarget);
+		aTargets[nTargets++] = pTarget;
 
-	for (auto pTarget : vTargets)
-		GetDangers(pTarget, true, vResistDangers[MEDIGUN_BULLET_RESIST], vResistDangers[MEDIGUN_BLAST_RESIST], vResistDangers[MEDIGUN_FIRE_RESIST]);
+	for (size_t i = 0; i < nTargets; ++i)
+		GetDangers(aTargets[i], true, vResistDangers[MEDIGUN_BULLET_RESIST], vResistDangers[MEDIGUN_BLAST_RESIST], vResistDangers[MEDIGUN_FIRE_RESIST]);
 
 	int iTargetResist; float flTargetDanger = std::numeric_limits<float>::lowest();
 	for (int iResist = MEDIGUN_BULLET_RESIST; iResist < MEDIGUN_NUM_RESISTS; iResist++)
@@ -785,7 +784,7 @@ void CAutoHeal::Event(IGameEvent* pEvent, uint32_t uHash)
 
 		auto pAttackerEntity = I::ClientEntityList->GetClientEntity(iAttacker);
 		auto pEntity = pAttackerEntity ? pAttackerEntity->As<CTFPlayer>() : nullptr;
-		if (!pEntity || !pEntity->IsPlayer() /*|| ShouldIgnore(pEntity, pLocal, pWeapon)*/)
+			if (!pEntity || !pEntity->IsPlayer())
 			return;
 
 		auto pActiveWeapon = pEntity->m_hActiveWeapon().Get();

@@ -859,9 +859,16 @@ void CNeuralPrediction::Initialize()
 				tRt.forward(vBatchSeq.data(), vBatchCtx.data(), vBatchOut.data(), uBatch);
 
 				std::unordered_map<uint32_t, SteamAdapt_t> mAdaptSnap;
+				mAdaptSnap.reserve(vBatchSteam.size());
 				{
 					std::lock_guard lock(m_mtxAdapt);
-					mAdaptSnap = m_mSteamAdapt;
+					for (const uint32_t uSteam : vBatchSteam)
+					{
+						if (!uSteam)
+							continue;
+						if (auto it = m_mSteamAdapt.find(uSteam); it != m_mSteamAdapt.end())
+							mAdaptSnap.emplace(uSteam, it->second);
+					}
 				}
 
 				for (uint32_t b = 0; b < uBatch; ++b)

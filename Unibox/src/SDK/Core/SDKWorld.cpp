@@ -43,27 +43,30 @@ bool SDK::ClipSegmentToScreen(const Vec3& vStart, const Vec3& vEnd, Vec3& vScree
 	return W2S(vVisibleStart, vScreenStart) && W2S(vVisibleEnd, vScreenEnd);
 }
 
-bool SDK::IsOnScreen(CBaseEntity* pEntity, const matrix3x4& mTransform, float* pLeft, float* pRight, float* pTop, float* pBottom, bool bAll)
+template <typename Transform_t>
+static bool IsOnScreenImpl(CBaseEntity* pEntity, Transform_t&& fnTransform, float* pLeft = nullptr, float* pRight = nullptr, float* pTop = nullptr, float* pBottom = nullptr, bool bAll = false)
 {
-	float flLeft = 0.f, flRight = 0.f, flTop = 0.f, flBottom = 0.f;
-
-	Vec3 vMins = pEntity->m_vecMins(), vMaxs = pEntity->m_vecMaxs();
+	const Vec3 vMins = pEntity->m_vecMins();
+	const Vec3 vMaxs = pEntity->m_vecMaxs();
+	const float flCenterZ = (vMins.z + vMaxs.z) * 0.5f;
 	const Vec3 vPoints[] = {
 		Vec3(0.f, 0.f, vMins.z),
 		Vec3(0.f, 0.f, vMaxs.z),
-		Vec3(vMins.x, vMins.y, (vMins.z + vMaxs.z) * 0.5f),
-		Vec3(vMins.x, vMaxs.y, (vMins.z + vMaxs.z) * 0.5f),
-		Vec3(vMaxs.x, vMins.y, (vMins.z + vMaxs.z) * 0.5f),
-		Vec3(vMaxs.x, vMaxs.y, (vMins.z + vMaxs.z) * 0.5f)
+		Vec3(vMins.x, vMins.y, flCenterZ),
+		Vec3(vMins.x, vMaxs.y, flCenterZ),
+		Vec3(vMaxs.x, vMins.y, flCenterZ),
+		Vec3(vMaxs.x, vMaxs.y, flCenterZ)
 	};
 
+	float flLeft = 0.f, flRight = 0.f, flTop = 0.f, flBottom = 0.f;
 	bool bInit = false;
-	for (int n = 0; n < 6; n++)
+	for (const Vec3& vLocalPoint : vPoints)
 	{
-		Vec3 vPoint; Math::VectorTransform(vPoints[n], mTransform, vPoint);
+		Vec3 vPoint = {};
+		fnTransform(vLocalPoint, vPoint);
 
-		Vec3 vScreen;
-		if (!W2S(vPoint, vScreen))
+		Vec3 vScreen = {};
+		if (!SDK::W2S(vPoint, vScreen))
 		{
 			if (bAll)
 				return false;
@@ -87,43 +90,14 @@ bool SDK::IsOnScreen(CBaseEntity* pEntity, const matrix3x4& mTransform, float* p
 	return !(flRight < 0 || flLeft > H::Draw.m_nScreenW || flTop < 0 || flBottom > H::Draw.m_nScreenH);
 }
 
+bool SDK::IsOnScreen(CBaseEntity* pEntity, const matrix3x4& mTransform, float* pLeft, float* pRight, float* pTop, float* pBottom, bool bAll)
+{
+	return IsOnScreenImpl(pEntity, [&](const Vec3& vIn, Vec3& vOut) { Math::VectorTransform(vIn, mTransform, vOut); }, pLeft, pRight, pTop, pBottom, bAll);
+}
+
 bool SDK::IsOnScreen(CBaseEntity* pEntity, const Vec3& vOrigin, bool bAll)
 {
-	float flLeft = 0.f, flRight = 0.f, flTop = 0.f, flBottom = 0.f;
-
-	Vec3 vMins = pEntity->m_vecMins(), vMaxs = pEntity->m_vecMaxs();
-	const Vec3 vPoints[] = {
-		Vec3(0.f, 0.f, vMins.z),
-		Vec3(0.f, 0.f, vMaxs.z),
-		Vec3(vMins.x, vMins.y, (vMins.z + vMaxs.z) * 0.5f),
-		Vec3(vMins.x, vMaxs.y, (vMins.z + vMaxs.z) * 0.5f),
-		Vec3(vMaxs.x, vMins.y, (vMins.z + vMaxs.z) * 0.5f),
-		Vec3(vMaxs.x, vMaxs.y, (vMins.z + vMaxs.z) * 0.5f)
-	};
-
-	bool bInit = false;
-	for (int n = 0; n < 6; n++)
-	{
-		Vec3 vPoint = vOrigin + vPoints[n];
-
-		Vec3 vScreen;
-		if (!W2S(vPoint, vScreen))
-		{
-			if (bAll)
-				return false;
-			continue;
-		}
-
-		flLeft = bInit ? std::min(flLeft, vScreen.x) : vScreen.x;
-		flRight = bInit ? std::max(flRight, vScreen.x) : vScreen.x;
-		flTop = bInit ? std::max(flTop, vScreen.y) : vScreen.y;
-		flBottom = bInit ? std::min(flBottom, vScreen.y) : vScreen.y;
-		bInit = true;
-	}
-	if (!bInit)
-		return false;
-
-	return !(flRight < 0 || flLeft > H::Draw.m_nScreenW || flTop < 0 || flBottom > H::Draw.m_nScreenH);
+	return IsOnScreenImpl(pEntity, [&](const Vec3& vIn, Vec3& vOut) { vOut = vOrigin + vIn; }, nullptr, nullptr, nullptr, nullptr, bAll);
 }
 
 bool SDK::IsOnScreen(CBaseEntity* pEntity, bool bShouldGetOwner)

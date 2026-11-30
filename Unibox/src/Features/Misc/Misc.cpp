@@ -876,7 +876,9 @@ void CMisc::MovementLock(CTFPlayer* pLocal, CUserCmd* pCmd)
 		vView = pCmd->viewangles;
 	}
 
-	pCmd->forwardmove = vMove.x, pCmd->sidemove = vMove.y, pCmd->upmove = vMove.z;
+	pCmd->forwardmove = vMove.x;
+	pCmd->sidemove = vMove.y;
+	pCmd->upmove = vMove.z;
 	SDK::FixMovement(pCmd, vView, pCmd->viewangles);
 }
 
@@ -887,7 +889,8 @@ void CMisc::BreakJump(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 	static bool bStaticJump = false;
 	const bool bLastJump = bStaticJump;
-	const bool bCurrJump = bStaticJump = pCmd->buttons & IN_JUMP;
+	const bool bCurrJump = pCmd->buttons & IN_JUMP;
+	bStaticJump = bCurrJump;
 
 	static int iTickSinceGrounded = -1;
 	if (pLocal->m_hGroundEntity().Get())

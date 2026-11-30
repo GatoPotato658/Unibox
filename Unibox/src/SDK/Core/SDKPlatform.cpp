@@ -14,7 +14,7 @@ static BOOL CALLBACK TeamFortressWindow(HWND hWindow, LPARAM lParam)
 	if (iProcess1 != iProcess2)
 		return TRUE;
 
-	char sWindowTitle[64];
+	char sWindowTitle[64] = {};
 	GetWindowText(hWindow, sWindowTitle, sizeof(sWindowTitle));
 	switch (FNV1A::Hash32(sWindowTitle))
 	{
@@ -33,76 +33,87 @@ void SDK::Output(const char* sFunction, const char* sLog, Color_t tColor,
 	int iTo, const char* sIcon, int iMessageBox,
 	const char* sLeft, const char* sRight)
 {
-	if (sLog)
+	const char* sMessage = sLog ? sLog : sFunction;
+	const std::string sHeader = sLog && (iTo & (OUTPUT_CONSOLE | OUTPUT_DEBUG | OUTPUT_MENU | OUTPUT_CHAT))
+		? std::format("{}{}{}", sLeft, sFunction, sRight)
+		: "";
+
+	if (iTo & OUTPUT_CONSOLE)
 	{
-		if (iTo & OUTPUT_CONSOLE)
+		if (sLog)
 		{
-			I::CVar->ConsoleColorPrintf(tColor, "%s%s%s ", sLeft, sFunction, sRight);
-			I::CVar->ConsoleColorPrintf({}, "%s\n", sLog);
+			I::CVar->ConsoleColorPrintf(tColor, "%s ", sHeader.c_str());
+			I::CVar->ConsoleColorPrintf({}, "%s\n", sMessage);
 		}
-		if (iTo & OUTPUT_DEBUG)
-			OutputDebugString(std::format("{}{}{} {}\n", sLeft, sFunction, sRight, sLog).c_str());
-		if (iTo & OUTPUT_TOAST)
-			F::Notifications.Add(sLog, sIcon, tColor);
-		if (iTo & OUTPUT_MENU)
-			F::Menu.AddOutput(std::format("{}{}{}", sLeft, sFunction, sRight).c_str(), sLog, tColor);
-		if (iTo & OUTPUT_CHAT)
-			I::ClientModeShared->m_pChatElement->ChatPrintf(0, std::format("{}{}{}{}\x1 {}", tColor.ToHex(), sLeft, sFunction, sRight, sLog).c_str());
-		if (iTo & OUTPUT_PARTY)
-			I::TFPartyClient->SendPartyChat(sLog);
-		if (iMessageBox != -1)
-			MessageBox(nullptr, sLog, sFunction, iMessageBox);
+		else
+			I::CVar->ConsoleColorPrintf(tColor, "%s\n", sMessage);
 	}
-	else
+	if (iTo & OUTPUT_DEBUG)
+		OutputDebugString(std::format("{}{}\n", sLog ? sHeader + " " : "", sMessage).c_str());
+	if (iTo & OUTPUT_TOAST)
+		F::Notifications.Add(sMessage, sIcon, tColor);
+	if (iTo & OUTPUT_MENU)
+		F::Menu.AddOutput(sLog ? sHeader.c_str() : "", sMessage, tColor);
+	if (iTo & OUTPUT_CHAT)
 	{
-		if (iTo & OUTPUT_CONSOLE)
-			I::CVar->ConsoleColorPrintf(tColor, "%s\n", sFunction);
-		if (iTo & OUTPUT_DEBUG)
-			OutputDebugString(std::format("{}\n", sFunction).c_str());
-		if (iTo & OUTPUT_TOAST)
-			F::Notifications.Add(sFunction, sIcon, tColor);
-		if (iTo & OUTPUT_MENU)
-			F::Menu.AddOutput("", sFunction, tColor);
-		if (iTo & OUTPUT_CHAT)
-			I::ClientModeShared->m_pChatElement->ChatPrintf(0, std::format("{}{}\x1", tColor.ToHex(), sFunction).c_str());
-		if (iTo & OUTPUT_PARTY)
-			I::TFPartyClient->SendPartyChat(sFunction);
-		if (iMessageBox != -1)
-			MessageBox(nullptr, "", sFunction, iMessageBox);
+		const std::string sChatMessage = sLog
+			? std::format("{}{}\x1 {}", tColor.ToHex(), sHeader, sMessage)
+			: std::format("{}{}\x1", tColor.ToHex(), sMessage);
+		I::ClientModeShared->m_pChatElement->ChatPrintf(0, "%s", sChatMessage.c_str());
 	}
+	if (iTo & OUTPUT_PARTY)
+		I::TFPartyClient->SendPartyChat(sMessage);
+	if (iMessageBox != -1)
+		MessageBox(nullptr, sLog ? sMessage : "", sFunction, iMessageBox);
 }
 
 void SDK::SetClipboard(const std::string& sString)
 {
-	if (OpenClipboard(nullptr))
+	const HWND hWindow = GetTeamFortressWindow();
+	if (!hWindow || !IsWindow(hWindow))
+		return;
+
+	const std::wstring sWide = ConvertUtf8ToWide(sString);
+	const size_t uSize = (sWide.length() + 1) * sizeof(wchar_t);
+	const HGLOBAL hMemory = GlobalAlloc(GMEM_MOVEABLE, uSize);
+	if (!hMemory)
+		return;
+
+	void* pData = GlobalLock(hMemory);
+	if (!pData)
 	{
-		EmptyClipboard();
-
-		if (HGLOBAL hMemory = GlobalAlloc(GMEM_DDESHARE, sString.length() + 1))
-		{
-			if (void* pData = GlobalLock(hMemory))
-			{
-				memset(pData, 0, sString.length() + 1);
-				memcpy(pData, sString.c_str(), sString.length());
-				GlobalUnlock(hMemory);
-				SetClipboardData(CF_TEXT, hMemory);
-			}
-		}
-
-		CloseClipboard();
+		GlobalFree(hMemory);
+		return;
 	}
+	memcpy(pData, sWide.c_str(), uSize);
+	GlobalUnlock(hMemory);
+
+	if (!OpenClipboard(hWindow))
+	{
+		GlobalFree(hMemory);
+		return;
+	}
+	if (!EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, hMemory))
+		GlobalFree(hMemory);
+	CloseClipboard();
 }
 
 std::string SDK::GetClipboard()
 {
-	std::string sString = "";
-	if (OpenClipboard(nullptr))
-	{
-		if (void* pData = GetClipboardData(CF_TEXT))
-			sString = (char*)(pData);
+	std::string sString;
+	if (!OpenClipboard(nullptr))
+		return sString;
 
-		CloseClipboard();
+	if (HGLOBAL hMemory = static_cast<HGLOBAL>(GetClipboardData(CF_UNICODETEXT)))
+	{
+		if (const wchar_t* pData = static_cast<const wchar_t*>(GlobalLock(hMemory)))
+		{
+			sString = ConvertWideToUTF8(pData);
+			GlobalUnlock(hMemory);
+		}
 	}
+
+	CloseClipboard();
 	return sString;
 }
 

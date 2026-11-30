@@ -225,45 +225,49 @@ int CPlayerlistUtils::GetPriorityByType(uint32_t uAccountID, PriorityTypeEnum::P
 	if (eType == PriorityTypeEnum::Relationship && HasTag(uAccountID, TagToIndex(IGNORED_TAG)))
 		return GetPriorityValue(m_vTags[TagToIndex(IGNORED_TAG)], eType);
 
-	std::vector<int> vPriorities;
+	int iPriority = 0;
+	bool bHasPriority = false;
+	auto AddPriority = [&](const PriorityLabel_t& tTag)
+	{
+		if (tTag.m_bLabel)
+			return false;
+
+		const int iValue = GetPriorityValue(tTag, eType);
+		if (eType != PriorityTypeEnum::Relationship && iValue < 0)
+			return true;
+
+		iPriority = bHasPriority ? std::max(iPriority, iValue) : iValue;
+		bHasPriority = true;
+		return false;
+	};
 	if (auto it = m_mPlayerTags.find(uAccountID); it != m_mPlayerTags.end())
 	{
 		for (auto& iID : it->second)
 		{
 			auto pTag = GetTag(iID);
-			if (pTag && !pTag->m_bLabel)
-			{
-				const int iPriority = GetPriorityValue(*pTag, eType);
-				if (eType != PriorityTypeEnum::Relationship && iPriority < 0)
-					return -1;
-
-				vPriorities.push_back(iPriority);
-			}
+			if (pTag && AddPriority(*pTag))
+				return -1;
 		}
 	}
 	if (H::Entities.IsFriend(uAccountID))
 	{
 		auto& tTag = m_vTags[TagToIndex(FRIEND_TAG)];
-		if (!tTag.m_bLabel)
-			vPriorities.push_back(GetPriorityValue(tTag, eType));
+		if (AddPriority(tTag))
+			return -1;
 	}
 	if (H::Entities.InParty(uAccountID))
 	{
 		auto& tTag = m_vTags[TagToIndex(PARTY_TAG)];
-		if (!tTag.m_bLabel)
-			vPriorities.push_back(GetPriorityValue(tTag, eType));
+		if (AddPriority(tTag))
+			return -1;
 	}
 	if (H::Entities.IsF2P(uAccountID))
 	{
 		auto& tTag = m_vTags[TagToIndex(F2P_TAG)];
-		if (!tTag.m_bLabel)
-			vPriorities.push_back(GetPriorityValue(tTag, eType));
+		if (AddPriority(tTag))
+			return -1;
 	}
-	if (vPriorities.empty())
-		return iDefault;
-
-	std::sort(vPriorities.begin(), vPriorities.end(), std::greater<int>());
-	return vPriorities.front();
+	return bHasPriority ? iPriority : iDefault;
 }
 
 int CPlayerlistUtils::GetPriority(uint32_t uAccountID, bool bCache)

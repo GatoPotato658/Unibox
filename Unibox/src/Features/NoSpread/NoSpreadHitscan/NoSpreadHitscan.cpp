@@ -4,6 +4,7 @@
 #include "../../AntiCheatCompatibility/AntiCheatCompatibility.h"
 #include "../../CheatDetection/CheatDetection.h"
 #include "../../ImGui/IndicatorPanel.h"
+#include <bit>
 #include <regex>
 #include <numeric>
 
@@ -57,7 +58,7 @@ int CNoSpreadHitscan::GetSeed(CUserCmd* pCmd)
 
 	double dFloatTime = SDK::PlatFloatTime() + m_dTimeDelta;
 	float flTime = float(dFloatTime * 1000.0);
-	return *reinterpret_cast<int*>((char*)&flTime) & 255;
+	return int(std::bit_cast<uint32_t>(flTime) & 255u);
 }
 
 float CNoSpreadHitscan::CalcMantissaStep(float flV)

@@ -170,7 +170,6 @@ void CAutoQueue::Run()
 	if (RunMvMQueue(Vars::Misc::Queueing::AutoBootCampQueue.Value, k_eTFMatchGroup_MvM_Practice, [] { return F::MvmQueue.ApplyBootcampCriteria(); }))
 		return;
 
-	// Auto Competitive queue
 	if (Vars::Misc::Queueing::AutoCompetitiveQueue.Value)
 	{
 		if (!I::TFPartyClient->BInQueueForMatchGroup(k_eTFMatchGroup_Ladder_Default))

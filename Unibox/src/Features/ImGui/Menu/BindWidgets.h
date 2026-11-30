@@ -3,7 +3,6 @@
 
 namespace ImGui
 {
-	// convar wrappers
 	template <class T>
 	inline int GetBind(ConfigVar<T>& tVar, bool bForce = false)
 	{

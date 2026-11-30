@@ -12,6 +12,12 @@
 static std::array<DormantData, MAX_EDICTS> s_aDormancy = {};
 static std::array<bool, MAX_EDICTS> s_aDormancyValid = {};
 
+static bool IsRegularPlayer(int nIndex)
+{
+	player_info_t tInfo = {};
+	return I::EngineClient && I::EngineClient->GetPlayerInfo(nIndex, &tInfo) && !tInfo.ishltv && !tInfo.isreplay;
+}
+
 struct PrecipitationLook_t
 {
 	float m_flSpeed;
@@ -101,9 +107,11 @@ static void RestorePrecipitationConVars()
 bool CEntities::UpdatePlayerDetails(int n, CTFPlayer* pPlayer, int iLag)
 {
 	bool bDormant = ManageDormancy(n, pPlayer, ETFClassID::CTFPlayer);
-	float flSimTime = pPlayer->m_flSimulationTime();
+	const float flOldSimTime = m_aSimTimes[n];
+	const float flSimTime = pPlayer->m_flSimulationTime();
+	m_aSimTimes[n] = flSimTime;
 
-	if (float flOldSimTime = m_aSimTimes[n], flSimTime = m_aSimTimes[n] = pPlayer->m_flSimulationTime(); m_aDeltaTimes[n] = flSimTime > flOldSimTime)
+	if (flSimTime > flOldSimTime)
 	{
 		m_aDeltaTimes[n] = m_aLagTimes[n] = TICKS_TO_TIME(std::clamp(TIME_TO_TICKS(flSimTime - flOldSimTime) - iLag, 1, 24));
 		m_aSetTicks[n] = I::GlobalVars->tickcount;
@@ -113,9 +121,12 @@ bool CEntities::UpdatePlayerDetails(int n, CTFPlayer* pPlayer, int iLag)
 			if (m_aOrigins[n].size() > (size_t)Vars::Aimbot::Projectile::VelocityAverageCount.Value)
 				m_aOrigins[n].pop_back();
 
-			m_aOldAngles[n] = m_aEyeAngles[n], m_aEyeAngles[n] = pPlayer->GetEyeAngles();
+			m_aOldAngles[n] = m_aEyeAngles[n];
+			m_aEyeAngles[n] = pPlayer->GetEyeAngles();
 		}
 	}
+	else
+		m_aDeltaTimes[n] = 0.f;
 	if (!bDormant && pPlayer->IsAlive() && !pPlayer->IsAGhost())
 		m_aChokes[n] = std::max(0, I::GlobalVars->tickcount - m_aSetTicks[n]);
 	else
@@ -152,19 +163,9 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 	mLevels.clear();
 	mPartiesGrouped.clear();
 
-	for (int i = 0; i < PriorityTypeEnum::Count; i++)
-	{
-		m_aIPriorities[i].clear();
-		m_aUPriorities[i].clear();
-	}
-	m_mIFriends.clear();
-	m_mUFriends.clear();
-	m_mIParty.clear();
-	m_mUParty.clear();
-	m_mIF2P.clear();
-	m_mUF2P.clear();
-	m_mILevels.clear();
-	m_mULevels.clear();
+	for (auto& tRelationship : m_aPlayerRelationships)
+		tRelationship = {};
+	m_mAccountSlots.clear();
 
 	if (I::TFGCClientSystem)
 	{
@@ -216,7 +217,8 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 	uint64_t uPartyCount = 0;
 	for (auto& [uPartyID, vAccountIds] : mPartiesGrouped)
 	{
-		if (vAccountIds.size() <= 1) continue;
+		if (vAccountIds.size() <= 1)
+			continue;
 
 		int iPartyIndex = (uPartyID == 1) ? 1 : (++uPartyCount + 1);
 		for (auto uAccountID : vAccountIds)
@@ -224,31 +226,33 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 	}
 	const int iPartyCount = static_cast<int>(uPartyCount);
 
-	int nMaxClients = I::EngineClient->GetMaxClients();
+	const int nMaxPlayers = std::min(I::EngineClient->GetMaxClients(), MAX_PLAYERS);
 	uint32_t uAccountID = m_uAccountID;
-	for (int n = 1; n <= nMaxClients; n++)
+	for (int n = 1; n <= nMaxPlayers; n++)
 	{
-		if (!pResource->m_bValid(n)) continue;
+		if (!IsRegularPlayer(n) || !pResource->m_bValid(n))
+			continue;
 
 		uint32_t uPlayerAccountID = pResource->m_iAccountID(n);
 		bool bLocal = (n == nLocalIndex);
-		if (bLocal) uAccountID = uPlayerAccountID;
+		if (bLocal)
+			uAccountID = uPlayerAccountID;
 
-		const int iPriority = bLocal ? 0 : F::PlayerUtils.GetPriority(uPlayerAccountID, false);
-
-		m_aIPriorities[PriorityTypeEnum::Relationship][n] = m_aUPriorities[PriorityTypeEnum::Relationship][uPlayerAccountID] = iPriority;
-		m_aIPriorities[PriorityTypeEnum::Follow][n] = m_aUPriorities[PriorityTypeEnum::Follow][uPlayerAccountID] = !bLocal ? F::PlayerUtils.GetFollowPriority(uPlayerAccountID, false) : 0;
-		m_aIPriorities[PriorityTypeEnum::Vote][n] = m_aUPriorities[PriorityTypeEnum::Vote][uPlayerAccountID] = !bLocal ? F::PlayerUtils.GetVotePriority(uPlayerAccountID, false) : -1;
-
-		m_mIFriends[n] = m_mUFriends[uPlayerAccountID] = I::SteamFriends
+		auto& tRelationship = m_aPlayerRelationships[n];
+		tRelationship.m_aPriorities[PriorityTypeEnum::Relationship] = bLocal ? 0 : F::PlayerUtils.GetPriority(uPlayerAccountID, false);
+		tRelationship.m_aPriorities[PriorityTypeEnum::Follow] = !bLocal ? F::PlayerUtils.GetFollowPriority(uPlayerAccountID, false) : 0;
+		tRelationship.m_aPriorities[PriorityTypeEnum::Vote] = !bLocal ? F::PlayerUtils.GetVotePriority(uPlayerAccountID, false) : -1;
+		tRelationship.m_bFriend = I::SteamFriends
 			&& !pResource->IsFakePlayer(n)
 			&& I::SteamFriends->HasFriend({ uPlayerAccountID, 1, k_EUniversePublic, k_EAccountTypeIndividual }, k_EFriendFlagImmediate);
+
 		const auto itParty = mParties.find(uPlayerAccountID);
-		m_mIParty[n] = m_mUParty[uPlayerAccountID] = itParty != mParties.end() ? itParty->second : 0;
+		tRelationship.m_iParty = itParty != mParties.end() ? itParty->second : 0;
 		const auto itF2P = mF2P.find(uPlayerAccountID);
-		m_mIF2P[n] = m_mUF2P[uPlayerAccountID] = itF2P != mF2P.end() ? itF2P->second : false;
+		tRelationship.m_bF2P = itF2P != mF2P.end() ? itF2P->second : false;
 		const auto itLevel = mLevels.find(uPlayerAccountID);
-		m_mILevels[n] = m_mULevels[uPlayerAccountID] = itLevel != mLevels.end() ? itLevel->second : -2;
+		tRelationship.m_iLevel = itLevel != mLevels.end() ? itLevel->second : -2;
+		m_mAccountSlots[uPlayerAccountID] = n;
 	}
 
 	m_uAccountID = uAccountID;
@@ -261,7 +265,8 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 	F::Resolver.FrameStageNotify();
 
 	const auto& vPlayers = m_aGroups[EntityEnum::PlayerAll];
-	if (vPlayers.empty()) return;
+	if (vPlayers.empty())
+		return;
 
 	bool bDisableinterpolation = Vars::Visuals::Removals::Interpolation.Value;
 	if (!bDisableinterpolation && !Vars::Resolver::Enabled.Value)
@@ -272,16 +277,20 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 	for (auto pEntity : vPlayers)
 	{
 		auto pPlayer = pEntity->As<CTFPlayer>();
-		if (!pPlayer->IsAlive()) continue;
+		if (!pPlayer->IsAlive())
+			continue;
 		if (pPlayer->entindex() == nLocalIndex && !bPlayingDemo) // local player managed in CreateMove
 			continue;
 
 		int iDeltaTicks = TIME_TO_TICKS(GetDeltaTime(pPlayer->entindex()));
+		if (iDeltaTicks <= 0)
+		{
+			F::Resolver.GetAngles(pPlayer);
+			continue;
+		}
+
 		float flYaw = 0.f, flPitch = 0.f;
-		bool bResolved = iDeltaTicks > 0
-			? F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch)
-			: F::Resolver.GetAngles(pPlayer);
-		if (iDeltaTicks <= 0) continue;
+		bool bResolved = F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch);
 		if (!bDisableinterpolation && !bResolved)
 			continue;
 
@@ -302,17 +311,18 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 				if (i + 1 == iDeltaTicks)
 					pPlayer->m_angEyeAnglesY() = flYaw;
 				pPlayer->m_angEyeAnglesX() = flPitch;
-					{
-						PROJ_ZONE(EntityAnimationReplayTick);
-						pPlayer->UpdateClientSideAnimation();
-					}
-				pPlayer->m_angEyeAnglesY() = flOriginalYaw, pPlayer->m_angEyeAnglesX() = flOriginalPitch;
-			}
-			else
 				{
 					PROJ_ZONE(EntityAnimationReplayTick);
 					pPlayer->UpdateClientSideAnimation();
 				}
+				pPlayer->m_angEyeAnglesY() = flOriginalYaw;
+				pPlayer->m_angEyeAnglesX() = flOriginalPitch;
+			}
+			else
+			{
+				PROJ_ZONE(EntityAnimationReplayTick);
+				pPlayer->UpdateClientSideAnimation();
+			}
 		}
 		G::UpdatingAnims = false;
 		I::GlobalVars->curtime = flOldCurTime;
@@ -356,7 +366,7 @@ void CEntities::Store()
 		}
 	};
 
-	const int nPlayerMax = std::min(nMaxClients, nHighestEntity);
+	const int nPlayerMax = std::min({ nMaxClients, nHighestEntity, MAX_PLAYERS });
 	for (int n = nMaxClients + 1; n <= nHighestEntity; n++)
 	{
 		auto pEntityHandle = I::ClientEntityList->GetClientEntity(n);
@@ -514,7 +524,7 @@ void CEntities::Store()
 			continue;
 
 		auto pEntity = pEntityHandle->As<CBaseEntity>();
-		if (!pEntity || pEntity->GetClassID() != ETFClassID::CTFPlayer)
+		if (!pEntity || pEntity->GetClassID() != ETFClassID::CTFPlayer || !IsRegularPlayer(n))
 			continue;
 
 		auto pPlayer = pEntity->As<CTFPlayer>();
@@ -557,15 +567,8 @@ void CEntities::Clear(bool bShutdown)
 		m_aModelPtrs = {};
 		s_aDormancyValid.fill(false);
 
-		for (int i = 0; i < PriorityTypeEnum::Count; i++)
-		{
-			m_aIPriorities[i].clear();
-			m_aUPriorities[i].clear();
-		}
-		m_mIFriends.clear();			m_mUFriends.clear();
-		m_mIParty.clear();				m_mUParty.clear();
-		m_mIF2P.clear();				m_mUF2P.clear();
-		m_mILevels.clear();				m_mULevels.clear();
+		m_aPlayerRelationships = {};
+		m_mAccountSlots.clear();
 	}
 	else
 	{
@@ -601,9 +604,11 @@ void CEntities::ManualNetwork(const StartSoundParams_t& params)
 			break;
 
 		pPlayer->m_vecVelocity() = (params.origin - pEntity->m_vecOrigin()) / flTime;
-		pEntity->SetAbsVelocity(pPlayer->m_vecVelocity()); SetAvgVelocity(pEntity->entindex(), pPlayer->m_vecVelocity());
+		pEntity->SetAbsVelocity(pPlayer->m_vecVelocity());
+		SetAvgVelocity(pEntity->entindex(), pPlayer->m_vecVelocity());
 	}
-	pEntity->SetAbsOrigin(pEntity->m_vecOrigin() = params.origin);
+	pEntity->m_vecOrigin() = params.origin;
+	pEntity->SetAbsOrigin(params.origin);
 
 	s_aDormancy[n] = { params.origin, I::GlobalVars->curtime };
 	s_aDormancyValid[n] = true;
@@ -714,12 +719,8 @@ bool CEntities::IsPowerup(uint32_t uHash)
 	case FNV1A::Hash32Const("models/pickups/pickup_powerup_precision.mdl"):
 	case FNV1A::Hash32Const("models/pickups/pickup_powerup_reflect.mdl"):
 	case FNV1A::Hash32Const("models/pickups/pickup_powerup_regen.mdl"):
-	//case FNV1A::Hash32Const("models/pickups/pickup_powerup_resistance.mdl"):
 	case FNV1A::Hash32Const("models/pickups/pickup_powerup_strength.mdl"):
-	//case FNV1A::Hash32Const("models/pickups/pickup_powerup_strength_arm.mdl"):
 	case FNV1A::Hash32Const("models/pickups/pickup_powerup_supernova.mdl"):
-	//case FNV1A::Hash32Const("models/pickups/pickup_powerup_thorns.mdl"):
-	//case FNV1A::Hash32Const("models/pickups/pickup_powerup_uber.mdl"):
 	case FNV1A::Hash32Const("models/pickups/pickup_powerup_vampire.mdl"):
 		return true;
 	}
@@ -862,95 +863,84 @@ void CEntities::RemovePrecipitation(bool bRelease)
 
 const std::vector<CBaseEntity*>& CEntities::GetGroup(uint8_t iGroup) { return m_aGroups[iGroup]; }
 
-float CEntities::GetDeltaTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? m_aDeltaTimes[iIndex] : TICK_INTERVAL; }
-float CEntities::GetLagTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? m_aLagTimes[iIndex] : TICK_INTERVAL; }
-int CEntities::GetChoke(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? m_aChokes[iIndex] : 0; }
-Vec3 CEntities::GetEyeAngles(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? m_aEyeAngles[iIndex] : Vec3(); }
+float CEntities::GetDeltaTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aDeltaTimes[iIndex] : TICK_INTERVAL; }
+float CEntities::GetLagTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aLagTimes[iIndex] : TICK_INTERVAL; }
+int CEntities::GetChoke(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aChokes[iIndex] : 0; }
+Vec3 CEntities::GetEyeAngles(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aEyeAngles[iIndex] : Vec3(); }
 Vec3 CEntities::GetDeltaAngles(uint16_t iIndex)
 {
-	if (iIndex >= MAX_PLAYERS)
+	if (iIndex >= MAX_PLAYERS_ARRAY_SAFE)
 		return {};
 
 	const float flLagTime = GetLagTime(iIndex);
 	return flLagTime > 0.f ? m_aEyeAngles[iIndex].DeltaAngle(m_aOldAngles[iIndex]) / flLagTime * (F::Backtrack.GetReal() + TICKS_TO_TIME(F::Backtrack.GetAnticipatedChoke())) : Vec3();
 }
-bool CEntities::GetLagCompensation(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? m_aLagCompensation[iIndex] : false; }
-void CEntities::SetLagCompensation(uint16_t iIndex, bool bLagComp) { if (iIndex < MAX_PLAYERS) m_aLagCompensation[iIndex] = bLagComp; }
-Vec3* CEntities::GetAvgVelocity(uint16_t iIndex) { return iIndex < MAX_PLAYERS && iIndex != I::EngineClient->GetLocalPlayer() ? &m_aAvgVelocities[iIndex] : nullptr; }
-void CEntities::SetAvgVelocity(uint16_t iIndex, Vec3 vAvgVelocity) { if (iIndex < MAX_PLAYERS) m_aAvgVelocities[iIndex] = vAvgVelocity; }
-std::deque<VelFixRecord>* CEntities::GetOrigins(uint16_t iIndex) { return iIndex < MAX_PLAYERS ? &m_aOrigins[iIndex] : nullptr; }
+bool CEntities::GetLagCompensation(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aLagCompensation[iIndex] : false; }
+void CEntities::SetLagCompensation(uint16_t iIndex, bool bLagComp) { if (iIndex < MAX_PLAYERS_ARRAY_SAFE) m_aLagCompensation[iIndex] = bLagComp; }
+Vec3* CEntities::GetAvgVelocity(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE && iIndex != I::EngineClient->GetLocalPlayer() ? &m_aAvgVelocities[iIndex] : nullptr; }
+void CEntities::SetAvgVelocity(uint16_t iIndex, Vec3 vAvgVelocity) { if (iIndex < MAX_PLAYERS_ARRAY_SAFE) m_aAvgVelocities[iIndex] = vAvgVelocity; }
+std::deque<VelFixRecord>* CEntities::GetOrigins(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? &m_aOrigins[iIndex] : nullptr; }
 uint32_t CEntities::GetModel(unsigned short iIndex) { return iIndex < MAX_EDICTS ? m_aModels[iIndex] : 0; }
 DormantData* CEntities::GetDormancy(unsigned short iIndex) { return iIndex < MAX_EDICTS && s_aDormancyValid[iIndex] ? &s_aDormancy[iIndex] : nullptr; }
 
 int CEntities::GetPriority(int iIndex, PriorityTypeEnum::PriorityTypeEnum eType)
 {
 	const int iType = int(eType);
-	if (iType < 0 || iType >= PriorityTypeEnum::Count)
+	if (iIndex < 0 || iIndex >= MAX_PLAYERS_ARRAY_SAFE || iType < 0 || iType >= PriorityTypeEnum::Count)
 		return 0;
-	const auto it = m_aIPriorities[iType].find(iIndex);
-	return it != m_aIPriorities[iType].end() ? it->second : 0;
+	return m_aPlayerRelationships[iIndex].m_aPriorities[iType];
 }
 int CEntities::GetPriority(uint32_t uAccountID, PriorityTypeEnum::PriorityTypeEnum eType)
 {
-	const int iType = int(eType);
-	if (iType < 0 || iType >= PriorityTypeEnum::Count)
-		return 0;
-	const auto it = m_aUPriorities[iType].find(uAccountID);
-	return it != m_aUPriorities[iType].end() ? it->second : 0;
+	const auto it = m_mAccountSlots.find(uAccountID);
+	return it != m_mAccountSlots.end() ? GetPriority(it->second, eType) : 0;
 }
 bool CEntities::IsFriend(int iIndex)
 {
-	const auto it = m_mIFriends.find(iIndex);
-	return it != m_mIFriends.end() && it->second;
+	return iIndex >= 0 && iIndex < MAX_PLAYERS_ARRAY_SAFE && m_aPlayerRelationships[iIndex].m_bFriend;
 }
 bool CEntities::IsFriend(uint32_t uAccountID)
 {
-	const auto it = m_mUFriends.find(uAccountID);
-	return it != m_mUFriends.end() && it->second;
+	const auto it = m_mAccountSlots.find(uAccountID);
+	return it != m_mAccountSlots.end() && IsFriend(it->second);
 }
 bool CEntities::InParty(int iIndex)
 {
-	if (iIndex == I::EngineClient->GetLocalPlayer())
-		return false;
-	const auto it = m_mIParty.find(iIndex);
-	return it != m_mIParty.end() && it->second == 1;
+	return iIndex != I::EngineClient->GetLocalPlayer()
+		&& iIndex >= 0 && iIndex < MAX_PLAYERS_ARRAY_SAFE
+		&& m_aPlayerRelationships[iIndex].m_iParty == 1;
 }
 bool CEntities::InParty(uint32_t uAccountID)
 {
-	if (uAccountID == m_uAccountID)
-		return false;
-	const auto it = m_mUParty.find(uAccountID);
-	return it != m_mUParty.end() && it->second == 1;
+	const auto it = m_mAccountSlots.find(uAccountID);
+	return uAccountID != m_uAccountID && it != m_mAccountSlots.end() && InParty(it->second);
 }
 bool CEntities::IsF2P(int iIndex)
 {
-	const auto it = m_mIF2P.find(iIndex);
-	return it != m_mIF2P.end() && it->second;
+	return iIndex >= 0 && iIndex < MAX_PLAYERS_ARRAY_SAFE && m_aPlayerRelationships[iIndex].m_bF2P;
 }
 bool CEntities::IsF2P(uint32_t uAccountID)
 {
-	const auto it = m_mUF2P.find(uAccountID);
-	return it != m_mUF2P.end() && it->second;
+	const auto it = m_mAccountSlots.find(uAccountID);
+	return it != m_mAccountSlots.end() && IsF2P(it->second);
 }
 int CEntities::GetLevel(int iIndex)
 {
-	const auto it = m_mILevels.find(iIndex);
-	return it != m_mILevels.end() ? it->second : -2;
+	return iIndex >= 0 && iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aPlayerRelationships[iIndex].m_iLevel : -2;
 }
 int CEntities::GetLevel(uint32_t uAccountID)
 {
-	const auto it = m_mULevels.find(uAccountID);
-	return it != m_mULevels.end() ? it->second : -2;
+	const auto it = m_mAccountSlots.find(uAccountID);
+	return it != m_mAccountSlots.end() ? GetLevel(it->second) : -2;
 }
 int CEntities::GetParty(int iIndex)
 {
-	const auto it = m_mIParty.find(iIndex);
-	return it != m_mIParty.end() ? it->second : 0;
+	return iIndex >= 0 && iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aPlayerRelationships[iIndex].m_iParty : 0;
 }
 int CEntities::GetParty(uint32_t uAccountID)
 {
-	const auto it = m_mUParty.find(uAccountID);
-	return it != m_mUParty.end() ? it->second : 0;
+	const auto it = m_mAccountSlots.find(uAccountID);
+	return it != m_mAccountSlots.end() ? GetParty(it->second) : 0;
 }
 int CEntities::GetPartyCount() { return m_iPartyCount; }
 uint32_t CEntities::GetLocalAccountID() { return m_uAccountID; }

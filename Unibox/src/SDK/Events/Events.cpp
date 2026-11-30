@@ -23,11 +23,11 @@
 bool CEventListener::Initialize()
 {
 	m_bFailed = false;
-	std::vector<const char*> vEvents = {
+	static constexpr const char* s_aEvents[] = {
 		"client_beginconnect", "client_connected", "client_disconnect", "game_newmap", "teamplay_round_start", "scorestats_accumulated_update", "mvm_reset_stats", "stats_resetround", "mvm_wave_complete", "player_connect_client", "player_spawn", "player_changeclass", "player_hurt", "player_death", "vote_cast", "vote_maps_changed", "item_pickup", "revive_player_notify", "party_chat"
 	};
 
-	for (auto szEvent : vEvents)
+	for (const char* szEvent : s_aEvents)
 	{
 		I::GameEventManager->AddListener(this, szEvent, false);
 
