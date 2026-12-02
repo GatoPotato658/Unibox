@@ -132,6 +132,7 @@ int CBacktrack::GetRewindTick(float flTimeMod)
 
 void CBacktrack::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
+	PERF_SCOPE("Backtrack.CreateMove");
 	if (F::AntiCheatCompatibility.Active())
 		return;
 
@@ -1153,6 +1154,7 @@ void CBacktrack::AcceptBlock(int iStream)
 
 void CBacktrack::CacheDrawInfo(CTFPlayer* pLocal)
 {
+	PERF_SCOPE("Backtrack.CacheDrawInfo");
 	auto pResource = H::Entities.GetResource();
 	auto pNetChan = I::EngineClient->GetNetChannelInfo();
 	if (!(Vars::Menu::Indicators.Value & Vars::Menu::IndicatorsEnum::Ping)
@@ -1200,6 +1202,7 @@ void CBacktrack::CacheDrawInfo(CTFPlayer* pLocal)
 
 void CBacktrack::Draw()
 {
+	PERF_SCOPE("Backtrack.Draw");
 	static IndicatorAnim_t tAnim;
 	static std::shared_ptr<const DrawCache_t> s_pLastValidCache;
 

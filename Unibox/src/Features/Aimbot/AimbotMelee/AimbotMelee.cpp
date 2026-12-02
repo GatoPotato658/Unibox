@@ -1,4 +1,5 @@
 #include "AimbotMelee.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Aimbot.h"
 #include "../../Simulation/MovementSimulation/MovementSimulation.h"
@@ -433,6 +434,7 @@ bool CAimbotMelee::CanBackstab(CBaseEntity* pTarget, CTFPlayer* pLocal, CTFWeapo
 
 int CAimbotMelee::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 {
+	PERF_SCOPE("Melee.CanHit");
 	if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Unsimulated && H::Entities.GetChoke(tTarget.m_pEntity->entindex()) > Vars::Aimbot::General::TickTolerance.Value)
 		return false;
 
@@ -741,7 +743,8 @@ void CAimbotMelee::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd
 	if (RunSapper(pLocal, pWeapon, pCmd))
 		return;
 
-	auto vTargets = F::AimbotGlobal.ManageTargets(GetTargets, pLocal, pWeapon, Vars::Aimbot::General::TargetSelectionMelee.Value);
+	std::vector<Target_t> vTargets;
+	{ PERF_SCOPE("Melee.ManageTargets"); vTargets = F::AimbotGlobal.ManageTargets(GetTargets, pLocal, pWeapon, Vars::Aimbot::General::TargetSelectionMelee.Value); }
 	if (vTargets.empty())
 		return;
 
@@ -837,6 +840,7 @@ bool CAimbotMelee::FindNearestBuildPoint(CBaseObject* pBuilding, CTFPlayer* pLoc
 
 bool CAimbotMelee::RunSapper(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
+	PERF_SCOPE("Melee.RunSapper");
 	if (pWeapon->GetWeaponID() != TF_WEAPON_BUILDER || SDK::AttribHookValue(0, "set_dmg_apply_to_sapper", pWeapon) <= 0)
 		return false;
 

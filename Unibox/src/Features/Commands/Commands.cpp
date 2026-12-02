@@ -436,6 +436,11 @@ static std::unordered_map<uint32_t, CommandCallback> s_mCommands = {
 		const std::string sStatus = bSaved ? "Saved " + tPath.string() : "Export failed or no data yet";
 		SDK::Output("Profiler", sStatus.c_str(), bSaved ? INFO_COLOR : WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
 	})
+	AddCommand("cat_profiler_reset",
+	{
+		Profiler::Reset();
+		SDK::Output("Profiler", "Profiler counters cleared", INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
+	})
 };
 
 bool CCommands::Run(const char* sCmd, std::deque<const char*>& vArgs)

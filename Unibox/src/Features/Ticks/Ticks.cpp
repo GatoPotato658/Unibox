@@ -1,4 +1,5 @@
 #include "Ticks.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include "../PacketManip/AntiAim/AntiAim.h"
 #include "../EnginePrediction/EnginePrediction.h"
@@ -405,6 +406,7 @@ bool CTicks::ValidWeapon(CTFWeaponBase* pWeapon)
 
 void CTicks::SendMoveFunc()
 {
+	PERF_SCOPE("Ticks.SendMoveFunc");
 	CLC_Move moveMsg;
 	byte data[4000];
 	moveMsg.m_DataOut.StartWriting(data, sizeof(data));
@@ -447,6 +449,7 @@ void CTicks::SendMoveFunc()
 
 void CTicks::MoveFunc(float accumulated_extra_samples, bool bFinalTick)
 {
+	PERF_SCOPE("Ticks.MoveFunc");
 	m_iShiftedTicks--;
 	if (m_iWait > 0)
 		m_iWait--;
@@ -588,6 +591,7 @@ void CTicks::Move(float accumulated_extra_samples, bool bFinalTick)
 
 void CTicks::MoveManage()
 {
+	PERF_SCOPE("Ticks.MoveManage");
 	auto pLocal = H::Entities.GetLocal();
 	if (!pLocal)
 		return;

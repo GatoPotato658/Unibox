@@ -69,6 +69,7 @@
 #define OUTPUT_MENU			1 << 3
 #define OUTPUT_CHAT			1 << 4
 #define OUTPUT_PARTY		1 << 5
+#define OUTPUT_LOG			1 << 6
 
 #define MB_NONE				-1
 

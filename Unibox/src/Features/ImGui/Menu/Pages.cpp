@@ -9,14 +9,18 @@
 #include "../../Misc/AutoQueue/MvmQueue.h"
 #include "../../Misc/Radio/Radio.h"
 #include "../../Simulation/ProjectileSimulation/ProjectileSimulation.h"
+#include "../../../Utils/Log/Log.h"
 #include "../../../Utils/Profiler/Profiler.h"
 #if __has_include("../../Misc/ProfileStalker/ProfileStalker.h")
 #include "../../Misc/ProfileStalker/ProfileStalker.h"
 #define MENU_PROFILE_STALKER
 #endif
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <filesystem>
+#include <unordered_set>
 
 #pragma comment(lib, "comdlg32.lib")
 
@@ -1686,21 +1690,525 @@ static void PlayersLogging()
 	EndTable();
 }
 
+static bool ContainsCaseInsensitive(std::string_view sHaystack, std::string_view sNeedle)
+{
+	if (sNeedle.empty())
+		return true;
+	auto it = std::search(
+		sHaystack.begin(), sHaystack.end(),
+		sNeedle.begin(), sNeedle.end(),
+		[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+	return it != sHaystack.end();
+}
+
+static ImU32 HeatTextColor(const Profiler::Row& tRow, bool bGroup)
+{
+	if (bGroup)
+		return GetColorU32(F::Render.Active.Value);
+	if (tRow.idle)
+		return GetColorU32(F::Render.Inactive.Value);
+	if (tRow.avgMs >= 3.0 || tRow.peakMs >= 8.0)
+		return GetColorU32(F::Render.Danger.Value);
+	if (tRow.avgMs >= 0.75 || tRow.peakMs >= 2.0)
+		return IM_COL32(255, 200, 80, 255);
+	return GetColorU32(F::Render.Active.Value);
+}
+
+static void DrawProfilerGraph(const std::vector<Profiler::FrameSample>& vSamples)
+{
+	const float flHeight = H::Draw.Scale(46.f);
+	const float flWidth = std::max(GetContentRegionAvail().x, H::Draw.Scale(120.f));
+	const ImVec2 vPos = GetCursorScreenPos();
+	const ImVec2 vMax = { vPos.x + flWidth, vPos.y + flHeight };
+	ImDrawList* pDraw = GetWindowDrawList();
+
+	pDraw->AddRectFilled(vPos, vMax, GetColorU32(F::Render.Background0p5.Value), H::Draw.Scale(4.f));
+	pDraw->AddRect(vPos, vMax, GetColorU32(F::Render.Outline.Value), H::Draw.Scale(4.f));
+
+	if (vSamples.empty())
+	{
+		Dummy({ flWidth, flHeight });
+		return;
+	}
+
+	double flScaleMax = 16.67;
+	for (const auto& tSample : vSamples)
+		flScaleMax = std::max(flScaleMax, tSample.frameMs);
+	flScaleMax = std::min(flScaleMax, 100.0);
+
+	const auto DrawRefLine = [&](double flMs, ImU32 uCol)
+	{
+		if (flMs >= flScaleMax)
+			return;
+		const float y = vMax.y - float(flMs / flScaleMax) * (flHeight - 4.f) - 2.f;
+		pDraw->AddLine({ vPos.x + 1.f, y }, { vMax.x - 1.f, y }, uCol, 1.f);
+	};
+	DrawRefLine(6.94, IM_COL32(120, 220, 140, 50));
+	DrawRefLine(16.67, IM_COL32(255, 200, 80, 55));
+
+	const size_t uCount = vSamples.size();
+	const float flInnerW = flWidth - 4.f;
+	const float flInnerH = flHeight - 4.f;
+	const float flBarW = std::max(flInnerW / float(std::max<size_t>(uCount, 1)), 1.f);
+	const ImU32 uFrameCol = IM_COL32(170, 175, 190, 65);
+	ImVec4 vAccent = F::Render.Accent.Value;
+	vAccent.w = 0.85f;
+	const ImU32 uCheatCol = GetColorU32(vAccent);
+
+	for (size_t i = 0; i < uCount; ++i)
+	{
+		const auto& tS = vSamples[i];
+		const float x0 = vPos.x + 2.f + float(i) * (flInnerW / float(uCount));
+		const float x1 = std::min(x0 + std::max(flBarW - 0.5f, 1.f), vMax.x - 2.f);
+		const float hFrame = std::clamp(float(tS.frameMs / flScaleMax), 0.f, 1.f) * flInnerH;
+		const float hCheat = std::clamp(float(tS.featuresMs / flScaleMax), 0.f, 1.f) * flInnerH;
+		if (hFrame > 0.5f)
+			pDraw->AddRectFilled({ x0, vMax.y - 2.f - hFrame }, { x1, vMax.y - 2.f }, uFrameCol);
+		if (hCheat > 0.5f)
+			pDraw->AddRectFilled({ x0, vMax.y - 2.f - hCheat }, { x1, vMax.y - 2.f }, uCheatCol);
+	}
+
+	InvisibleButton("##PerfGraph", { flWidth, flHeight });
+	if (IsItemHovered())
+	{
+		const float flRel = std::clamp((GetMousePos().x - (vPos.x + 2.f)) / std::max(flInnerW, 1.f), 0.f, 0.9999f);
+		const size_t iIdx = size_t(flRel * float(uCount));
+		const auto& tS = vSamples[std::min(iIdx, uCount - 1)];
+		SetTooltip("Frame: %.2f ms (%.0f FPS)\nCheat: %.3f ms\nEngine: %.2f ms\nWorkers: %.2f ms",
+			tS.frameMs, tS.frameMs > 0.0 ? 1000.0 / tS.frameMs : 0.0, tS.featuresMs, tS.engineMs, tS.workersMs);
+	}
+}
+
+struct IndexedPerfRow
+{
+	const Profiler::Row* row;
+	std::string path;
+	bool hasChildren;
+	double usPerCall;
+};
+
+static std::vector<IndexedPerfRow> BuildIndexedRows(const Profiler::Snapshot& tSnapshot)
+{
+	std::vector<IndexedPerfRow> vOut;
+	vOut.reserve(tSnapshot.rows.size());
+	std::vector<const Profiler::Row*> vParents;
+	for (size_t i = 0; i < tSnapshot.rows.size(); ++i)
+	{
+		const auto& tRow = tSnapshot.rows[i];
+		vParents.resize(tRow.depth);
+		std::string sPath;
+		for (const auto* pParent : vParents)
+		{
+			if (!sPath.empty()) sPath += '/';
+			sPath += pParent->name;
+		}
+		if (!sPath.empty()) sPath += '/';
+		sPath += tRow.name;
+		vParents.push_back(&tRow);
+
+		const bool bHasChildren = (i + 1 < tSnapshot.rows.size()) && (tSnapshot.rows[i + 1].depth > tRow.depth);
+		const double flUs = tRow.totalCalls ? tRow.avgMs * 1000.0 * double(tSnapshot.frames) / double(tRow.totalCalls) : 0.0;
+		vOut.push_back({ &tRow, std::move(sPath), bHasChildren, flUs });
+	}
+	return vOut;
+}
+
+static bool MatchesPerfFilter(const IndexedPerfRow& tEntry, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+{
+	const auto& tRow = *tEntry.row;
+	if (bHideIdle && tRow.idle)
+		return false;
+	if (bHideEngine && tRow.isEngine)
+		return false;
+	return ContainsCaseInsensitive(tRow.name, sFilter) || ContainsCaseInsensitive(tEntry.path, sFilter);
+}
+
+static void DrawCellBar(const Profiler::Snapshot& tSnapshot, const Profiler::Row& tRow, ImU32 uBarColor)
+{
+	if (tSnapshot.frameMs <= 0.0 || tRow.avgMs <= 0.0)
+		return;
+	const ImRect tRect = TableGetCellBgRect(GetCurrentTable(), 0);
+	const float flRatio = std::clamp(float(tRow.avgMs / tSnapshot.frameMs), 0.f, 1.f);
+	const float flBarW = std::max((tRect.Max.x - tRect.Min.x) * flRatio, 2.f);
+	GetWindowDrawList()->AddRectFilled({ tRect.Min.x, tRect.Min.y + 1.f }, { tRect.Min.x + flBarW, tRect.Max.y - 1.f }, uBarColor);
+}
+
+static void DrawScopeTooltip(const IndexedPerfRow& tEntry)
+{
+	if (!IsItemHovered())
+		return;
+	const auto& tRow = *tEntry.row;
+	SetTooltip("%s\nSelf: %.3f ms (peak %.3f ms, session %.3f ms)\nIncl: %.3f ms (peak %.3f ms, max call %.3f ms)\nCalls: %.2f/f (%llu total, %.1f us/call)",
+		tEntry.path.c_str(), tRow.avgMs, tRow.peakMs, tRow.sessionPeakMs,
+		tRow.inclusiveAvgMs, tRow.inclusivePeakMs, tRow.maxCallMs,
+		tRow.callsPerFrame, static_cast<unsigned long long>(tRow.totalCalls), tEntry.usPerCall);
+}
+
+static ImU32 PerfBarColor()
+{
+	ImVec4 vBar = F::Render.Accent.Value;
+	vBar.w = 0.24f;
+	return GetColorU32(vBar);
+}
+
+static void DrawOverviewColumns(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vIndexed, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+{
+	struct OverviewItem
+	{
+		const IndexedPerfRow* entry;
+		bool group;
+	};
+	struct OverviewBlock
+	{
+		std::vector<OverviewItem> items;
+	};
+
+	std::vector<OverviewBlock> vBlocks;
+	for (const auto& tEntry : vIndexed)
+	{
+		const bool bVisible = MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine);
+		if (tEntry.row->depth == 0)
+		{
+			vBlocks.emplace_back();
+			if (bVisible)
+				vBlocks.back().items.push_back({ &tEntry, true });
+		}
+		else if (bVisible)
+		{
+			if (vBlocks.empty())
+				vBlocks.emplace_back();
+			vBlocks.back().items.push_back({ &tEntry, false });
+		}
+	}
+
+	std::erase_if(vBlocks, [](const OverviewBlock& b) { return b.items.empty(); });
+	if (vBlocks.empty())
+	{
+		TextDisabled("No scopes match the current filter.");
+		return;
+	}
+
+	std::vector<std::vector<const OverviewBlock*>> aCols(2);
+	size_t aLines[2] = { 0, 0 };
+	for (const auto& tBlock : vBlocks)
+	{
+		const int iCol = aLines[0] <= aLines[1] ? 0 : 1;
+		aCols[iCol].push_back(&tBlock);
+		aLines[iCol] += tBlock.items.size() + 1;
+	}
+
+	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
+	if (BeginChild("##PerfOverviewScroll", { 0.f, flHeight }, false))
+	{
+		if (BeginTable("##PerfOverviewCols", 2, ImGuiTableFlags_SizingStretchSame))
+		{
+			TableNextRow();
+			const ImU32 uBarColor = PerfBarColor();
+			const ImU32 uGroupBg = GetColorU32(F::Render.Background1.Value);
+
+			for (int iCol = 0; iCol < 2; ++iCol)
+			{
+				TableSetColumnIndex(iCol);
+				const std::string sTableId = std::format("##PerfCol{}", iCol);
+				if (BeginTable(sTableId.c_str(), 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit))
+				{
+					const float flAvail = std::max(GetContentRegionAvail().x, H::Draw.Scale(260));
+					const float flNumW = H::Draw.Scale(46.f);
+					const float flCallsW = H::Draw.Scale(42.f);
+					TableSetupColumn("Feature", ImGuiTableColumnFlags_WidthFixed, std::max(flAvail - flNumW * 2.f - flCallsW - H::Draw.Scale(12), H::Draw.Scale(110)));
+					TableSetupColumn("Calls", ImGuiTableColumnFlags_WidthFixed, flCallsW);
+					TableSetupColumn("Avg", ImGuiTableColumnFlags_WidthFixed, flNumW);
+					TableSetupColumn("Peak", ImGuiTableColumnFlags_WidthFixed, flNumW);
+					TableHeadersRow();
+
+					for (const OverviewBlock* pBlock : aCols[iCol])
+					{
+						for (const auto& tItem : pBlock->items)
+						{
+							const auto& tRow = *tItem.entry->row;
+							TableNextRow();
+							if (tItem.group)
+								TableSetBgColor(ImGuiTableBgTarget_RowBg0, uGroupBg);
+
+							TableSetColumnIndex(0);
+							DrawCellBar(tSnapshot, tRow, uBarColor);
+
+							const float flIndent = H::Draw.Scale(8.f) * float(std::min<unsigned>(tRow.depth, 5));
+							if (flIndent > 0.f)
+								Indent(flIndent);
+							PushStyleColor(ImGuiCol_Text, HeatTextColor(tRow, tItem.group));
+							TextUnformatted(tRow.name.c_str());
+							PopStyleColor();
+							DrawScopeTooltip(*tItem.entry);
+							if (flIndent > 0.f)
+								Unindent(flIndent);
+
+							PushStyleColor(ImGuiCol_Text, HeatTextColor(tRow, false));
+							TableSetColumnIndex(1);
+							if (tRow.idle) TextUnformatted("-");
+							else if (tRow.callsPerFrame >= 10.0) Text("%.0f", tRow.callsPerFrame);
+							else Text("%.1f", tRow.callsPerFrame);
+
+							TableSetColumnIndex(2);
+							if (tRow.idle) TextUnformatted("-");
+							else Text("%.3f", tRow.avgMs);
+
+							TableSetColumnIndex(3);
+							if (tRow.idle) TextUnformatted("-");
+							else Text("%.3f", tRow.peakMs);
+							PopStyleColor();
+						}
+					}
+					EndTable();
+				}
+			}
+			EndTable();
+		}
+	}
+	EndChild();
+}
+
+static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vEntries, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+{
+	static std::unordered_set<std::string> s_setCollapsed;
+
+	const bool bFiltering = !sFilter.empty();
+	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
+	const ImGuiTableFlags iFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable;
+	if (BeginTable("##PerformanceTree", 11, iFlags, { 0.f, flHeight }))
+	{
+		TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(280));
+		TableSetupColumn("Self avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(62));
+		TableSetupColumn("Self peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(64));
+		TableSetupColumn("Sess. peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Incl. avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(64));
+		TableSetupColumn("Incl. peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("Max call", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(62));
+		TableSetupColumn("us/call", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(62));
+		TableSetupColumn("Calls/f", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(58));
+		TableSetupColumn("Total", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("Work", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(90));
+		TableSetupScrollFreeze(1, 1);
+		TableHeadersRow();
+
+		const ImU32 uBarColor = PerfBarColor();
+		const ImU32 uRootBg = GetColorU32(F::Render.Background1.Value);
+
+		unsigned iHiddenAboveDepth = UINT_MAX;
+		for (const auto& tEntry : vEntries)
+		{
+			const auto& tRow = *tEntry.row;
+			if (!bFiltering)
+			{
+				if (tRow.depth > iHiddenAboveDepth)
+					continue;
+				iHiddenAboveDepth = UINT_MAX;
+				if (tEntry.hasChildren && s_setCollapsed.contains(tEntry.path))
+					iHiddenAboveDepth = tRow.depth;
+			}
+
+			if (!MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine))
+				continue;
+
+			TableNextRow();
+			if (tRow.depth == 0)
+				TableSetBgColor(ImGuiTableBgTarget_RowBg0, uRootBg);
+
+			TableSetColumnIndex(0);
+			DrawCellBar(tSnapshot, tRow, uBarColor);
+
+			const float flIndent = H::Draw.Scale(12.f) * float(tRow.depth);
+			if (flIndent > 0.f)
+				Indent(flIndent);
+			PushID(tEntry.path.c_str());
+			const bool bCollapsed = !bFiltering && tEntry.hasChildren && s_setCollapsed.contains(tEntry.path);
+			std::string sLabel = tEntry.hasChildren && !bFiltering ? (bCollapsed ? "> " : "v ") : "  ";
+			sLabel += tRow.name;
+			if (tRow.isEngine)
+				sLabel += " [E]";
+			else if (tRow.isWorker && tRow.depth > 0)
+				sLabel += " [W]";
+
+			PushStyleColor(ImGuiCol_Text, HeatTextColor(tRow, tRow.depth == 0));
+			if (Selectable(sLabel.c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+			{
+				if (tEntry.hasChildren && !bFiltering)
+				{
+					if (bCollapsed)
+						s_setCollapsed.erase(tEntry.path);
+					else
+						s_setCollapsed.insert(tEntry.path);
+				}
+			}
+			PopStyleColor();
+			PopID();
+			DrawScopeTooltip(tEntry);
+			if (flIndent > 0.f)
+				Unindent(flIndent);
+
+			PushStyleColor(ImGuiCol_Text, HeatTextColor(tRow, false));
+			TableSetColumnIndex(1); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.avgMs);
+			TableSetColumnIndex(2); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.peakMs);
+			TableSetColumnIndex(3); Text("%.3f", tRow.sessionPeakMs);
+			TableSetColumnIndex(4); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.inclusiveAvgMs);
+			TableSetColumnIndex(5); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.inclusivePeakMs);
+			TableSetColumnIndex(6); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.maxCallMs);
+			TableSetColumnIndex(7); if (tRow.idle) TextUnformatted("-"); else Text("%.1f", tEntry.usPerCall);
+			TableSetColumnIndex(8); if (tRow.idle) TextUnformatted("-"); else Text("%.2f", tRow.callsPerFrame);
+			TableSetColumnIndex(9); if (tRow.idle) TextUnformatted("-"); else Text("%llu", static_cast<unsigned long long>(tRow.totalCalls));
+			TableSetColumnIndex(10);
+			if (tRow.work.items || tRow.work.cacheHits || tRow.work.cacheMisses)
+				Text("%llu (%llu/%llu)", static_cast<unsigned long long>(tRow.work.items), static_cast<unsigned long long>(tRow.work.cacheHits), static_cast<unsigned long long>(tRow.work.cacheMisses));
+			else
+				TextUnformatted("-");
+			PopStyleColor();
+		}
+		EndTable();
+	}
+}
+
+static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vIndexed, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+{
+	std::vector<const IndexedPerfRow*> vRows;
+	vRows.reserve(vIndexed.size());
+	for (const auto& tEntry : vIndexed)
+	{
+		if (MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine))
+			vRows.push_back(&tEntry);
+	}
+
+	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
+	const ImGuiTableFlags iFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable;
+	if (BeginTable("##PerformanceHotspots", 10, iFlags, { 0.f, flHeight }))
+	{
+		TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(260));
+		TableSetupColumn("Self avg", ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("Self peak", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("Sess. peak", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Incl. avg", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("Max call", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("us/call", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(62));
+		TableSetupColumn("Calls/f", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(60));
+		TableSetupColumn("Total", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Share %", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(60));
+		TableSetupScrollFreeze(1, 1);
+		TableHeadersRow();
+
+		if (const ImGuiTableSortSpecs* pSort = TableGetSortSpecs(); pSort && pSort->SpecsCount > 0)
+		{
+			const auto& tSpec = pSort->Specs[0];
+			const bool bAsc = tSpec.SortDirection == ImGuiSortDirection_Ascending;
+			std::sort(vRows.begin(), vRows.end(), [&](const IndexedPerfRow* a, const IndexedPerfRow* b)
+			{
+				const auto Cmp = [&](auto v1, auto v2) { return bAsc ? (v1 < v2) : (v1 > v2); };
+				switch (tSpec.ColumnIndex)
+				{
+				case 0: return Cmp(a->row->name, b->row->name);
+				case 1: return Cmp(a->row->avgMs, b->row->avgMs);
+				case 2: return Cmp(a->row->peakMs, b->row->peakMs);
+				case 3: return Cmp(a->row->sessionPeakMs, b->row->sessionPeakMs);
+				case 4: return Cmp(a->row->inclusiveAvgMs, b->row->inclusiveAvgMs);
+				case 5: return Cmp(a->row->maxCallMs, b->row->maxCallMs);
+				case 6: return Cmp(a->usPerCall, b->usPerCall);
+				case 7: return Cmp(a->row->callsPerFrame, b->row->callsPerFrame);
+				case 8: return Cmp(a->row->totalCalls, b->row->totalCalls);
+				default: return Cmp(a->row->avgMs, b->row->avgMs);
+				}
+			});
+		}
+
+		const ImU32 uBarColor = PerfBarColor();
+		for (const auto* pEntry : vRows)
+		{
+			const auto& tRow = *pEntry->row;
+			TableNextRow();
+			TableSetColumnIndex(0);
+			DrawCellBar(tSnapshot, tRow, uBarColor);
+
+			PushStyleColor(ImGuiCol_Text, HeatTextColor(tRow, false));
+			TextUnformatted(tRow.name.c_str());
+			DrawScopeTooltip(*pEntry);
+			TableSetColumnIndex(1); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.avgMs);
+			TableSetColumnIndex(2); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.peakMs);
+			TableSetColumnIndex(3); Text("%.3f", tRow.sessionPeakMs);
+			TableSetColumnIndex(4); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.inclusiveAvgMs);
+			TableSetColumnIndex(5); if (tRow.idle) TextUnformatted("-"); else Text("%.3f", tRow.maxCallMs);
+			TableSetColumnIndex(6); if (tRow.idle) TextUnformatted("-"); else Text("%.1f", pEntry->usPerCall);
+			TableSetColumnIndex(7); if (tRow.idle) TextUnformatted("-"); else Text("%.2f", tRow.callsPerFrame);
+			TableSetColumnIndex(8); if (tRow.idle) TextUnformatted("-"); else Text("%llu", static_cast<unsigned long long>(tRow.totalCalls));
+			TableSetColumnIndex(9);
+			if (tRow.idle || tSnapshot.frameMs <= 0.0)
+				TextUnformatted("-");
+			else
+				Text("%.1f%%", tRow.avgMs * 100.0 / tSnapshot.frameMs);
+			PopStyleColor();
+		}
+		EndTable();
+	}
+}
+
 static void SettingsPerformance()
 {
-	const auto tSnapshot = Profiler::GetSnapshot();
-	const auto tPath = std::filesystem::path(F::Configs.m_sConfigPath) / "profiler-history.csv";
-	static std::string sStatus;
+	static bool s_bPaused = false;
+	static int s_iViewMode = 0;
+	static bool s_bHideIdle = false;
+	static bool s_bHideEngine = false;
+	static std::string s_sFilter;
+	static std::string s_sStatus;
+	static Profiler::Snapshot s_tPausedSnapshot = {};
+	static std::vector<Profiler::FrameSample> s_vPausedGraph = {};
 
-	if (FButton("Export profiler CSV", FButtonEnum::Fit))
+	const auto tLiveSnapshot = Profiler::GetSnapshot();
+	const auto vLiveGraph = Profiler::GetFrameHistory();
+	const auto& tSnapshot = (s_bPaused && s_tPausedSnapshot.frames) ? s_tPausedSnapshot : tLiveSnapshot;
+	const auto& vGraph = (s_bPaused && !s_vPausedGraph.empty()) ? s_vPausedGraph : vLiveGraph;
+	const auto tPath = std::filesystem::path(F::Configs.m_sConfigPath) / "profiler-history.csv";
+
+	if (FButton("Export CSV", FButtonEnum::Fit))
 	{
 		const bool bSaved = Profiler::ExportCSV(tPath);
-		sStatus = bSaved ? "Saved " + tPath.string() : "Export failed or no data yet";
-		SDK::Output("Profiler", sStatus.c_str(), bSaved ? INFO_COLOR : WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
+		s_sStatus = bSaved ? "Saved " + tPath.string() : "Export failed or no data yet";
+		SDK::Output("Profiler", s_sStatus.c_str(), bSaved ? INFO_COLOR : WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_DEBUG);
 	}
-	if (FButton("Open log folder", FButtonEnum::Fit | FButtonEnum::SameLine))
+	if (FButton("Copy summary", FButtonEnum::Fit | FButtonEnum::SameLine))
+	{
+		SDK::SetClipboard(Profiler::FormatSummary(tSnapshot));
+		s_sStatus = "Copied profiler summary to clipboard";
+	}
+	if (FButton(s_bPaused ? "Resume" : "Pause", FButtonEnum::Fit | FButtonEnum::SameLine | (s_bPaused ? FButtonEnum::Primary : FButtonEnum::None)))
+	{
+		s_bPaused = !s_bPaused;
+		if (s_bPaused)
+		{
+			s_tPausedSnapshot = tLiveSnapshot;
+			s_vPausedGraph = vLiveGraph;
+		}
+	}
+	if (FButton("Reset", FButtonEnum::Fit | FButtonEnum::SameLine))
+	{
+		Profiler::Reset();
+		s_tPausedSnapshot = {};
+		s_vPausedGraph.clear();
+		s_sStatus = "Profiler counters cleared";
+	}
+	if (FButton("Open folder", FButtonEnum::Fit | FButtonEnum::SameLine))
 		ShellExecuteA(nullptr, nullptr, F::Configs.m_sConfigPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-	TextWrapped("%s", sStatus.empty() ? "History: 1200 half-second windows, recorded even with the menu closed." : sStatus.c_str());
+	if (FButton("Open log", FButtonEnum::Fit | FButtonEnum::SameLine))
+		ShellExecuteW(nullptr, L"open", Log::GetPath().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+
+	const int iOverviewFlags = FButtonEnum::Fit | (s_iViewMode == 0 ? FButtonEnum::Primary : FButtonEnum::None);
+	const int iTreeFlags = FButtonEnum::Fit | FButtonEnum::SameLine | (s_iViewMode == 1 ? FButtonEnum::Primary : FButtonEnum::None);
+	const int iHotFlags = FButtonEnum::Fit | FButtonEnum::SameLine | (s_iViewMode == 2 ? FButtonEnum::Primary : FButtonEnum::None);
+	if (FButton("Overview", iOverviewFlags)) s_iViewMode = 0;
+	if (FButton("Tree", iTreeFlags)) s_iViewMode = 1;
+	if (FButton("Hotspots", iHotFlags)) s_iViewMode = 2;
+	if (FButton(s_bHideIdle ? "Idle: hidden" : "Idle: shown", FButtonEnum::Fit | FButtonEnum::SameLine | (s_bHideIdle ? FButtonEnum::Primary : FButtonEnum::None)))
+		s_bHideIdle = !s_bHideIdle;
+	if (FButton(s_bHideEngine ? "Engine: hidden" : "Engine: shown", FButtonEnum::Fit | FButtonEnum::SameLine | (s_bHideEngine ? FButtonEnum::Primary : FButtonEnum::None)))
+		s_bHideEngine = !s_bHideEngine;
+	SameLine();
+	FInputText("Filter scopes...", s_sFilter, std::max(GetContentRegionAvail().x, H::Draw.Scale(110.f)));
+
 	if (!tSnapshot.frames)
 	{
 		TextUnformatted("Waiting for profiler data...");
@@ -1709,45 +2217,24 @@ static void SettingsPerformance()
 
 	const double flFPS = tSnapshot.frameMs > 0.0 ? 1000.0 / tSnapshot.frameMs : 0.0;
 	const double flShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.featuresMs / tSnapshot.frameMs : 0.0;
+	const double flEngineShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.engineMs / tSnapshot.frameMs : 0.0;
 	const double flCPUCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
-	Text("Frame: %.2f ms (%.0f FPS) | Peak: %.2f ms", tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs);
-	Text("Profiled: %.3f ms (%.1f%%) | Process CPU: %.2f cores", tSnapshot.featuresMs, flShare, flCPUCores);
-	TextWrapped("Times are milliseconds per frame. Self excludes nested scopes. Parallel work can exceed frame wall time.");
+	Text("Frame: %.2f ms (%.0f FPS) | Peak: %.2f ms (Session: %.2f ms) | CPU: %.2f cores",
+		tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs, tSnapshot.sessionFramePeakMs, flCPUCores);
+	Text("Cheat: %.3f ms (%.1f%%) | Engine: %.2f ms (%.1f%%) | Workers: %.2f ms | Win #%llu (%u frames)",
+		tSnapshot.featuresMs, flShare, tSnapshot.engineMs, flEngineShare, tSnapshot.workersMs,
+		static_cast<unsigned long long>(tSnapshot.sequence), tSnapshot.frames);
+	TextWrapped("%s", s_sStatus.empty() ? "0.5 s windows (1200 history). Self excludes child scopes; [E] = engine original, [W] = worker thread." : s_sStatus.c_str());
 
-	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
-	const ImGuiTableFlags iFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
-	if (BeginTable("##Performance", 7, iFlags, { 0.f, flHeight }))
-	{
-		TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(290));
-		TableSetupColumn("Self avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
-		TableSetupColumn("Self peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
-		TableSetupColumn("Incl. avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
-		TableSetupColumn("Incl. peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
-		TableSetupColumn("Calls/frame", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(78));
-		TableSetupColumn("Total calls", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(78));
-		TableSetupScrollFreeze(1, 1);
-		TableHeadersRow();
-		for (const auto& tRow : tSnapshot.rows)
-		{
-			TableNextRow();
-			TableSetColumnIndex(0);
-			const float flIndent = H::Draw.Scale(12.f) * float(tRow.depth);
-			if (flIndent)
-				Indent(flIndent);
-			TextUnformatted(tRow.name.c_str());
-			if (IsItemHovered())
-				SetTooltip("%s", tRow.name.c_str());
-			if (flIndent)
-				Unindent(flIndent);
-			TableSetColumnIndex(1); Text("%.3f", tRow.avgMs);
-			TableSetColumnIndex(2); Text("%.3f", tRow.peakMs);
-			TableSetColumnIndex(3); Text("%.3f", tRow.inclusiveAvgMs);
-			TableSetColumnIndex(4); Text("%.3f", tRow.inclusivePeakMs);
-			TableSetColumnIndex(5); Text("%.2f", tRow.callsPerFrame);
-			TableSetColumnIndex(6); Text("%llu", static_cast<unsigned long long>(tRow.totalCalls));
-		}
-		EndTable();
-	}
+	DrawProfilerGraph(vGraph);
+
+	const auto vIndexed = BuildIndexedRows(tSnapshot);
+	if (s_iViewMode == 0)
+		DrawOverviewColumns(tSnapshot, vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+	else if (s_iViewMode == 1)
+		DrawTreeTable(tSnapshot, vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+	else
+		DrawHotspotsTable(tSnapshot, vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
 }
 
 bool Pages::Draw(int iPage, int iSub)

@@ -793,6 +793,7 @@ void CNeuralPrediction::Initialize()
 
 	m_tInferThread = std::jthread([this, tInitWeights](std::stop_token tStop) mutable
 	{
+		PERF_THREAD("NeuralInfer", true);
 		NeuralCompute::ComputeDispatcher tRt;
 		tRt.init(BackendFromVar(Vars::Aimbot::Projectile::NeuralBackend.Value), 64);
 		tRt.load_weights(tInitWeights, 32);
@@ -912,6 +913,7 @@ void CNeuralPrediction::Initialize()
 
 	m_tTrainThread = std::jthread([this, tInitWeights](std::stop_token tStop) mutable
 	{
+		PERF_THREAD("NeuralTrain", true);
 		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 
 		NeuralCompute::ComputeDispatcher tRt;
@@ -1250,7 +1252,11 @@ void CNeuralPrediction::Initialize()
 				tRt.train_cfg.lr = std::clamp(Vars::Aimbot::Projectile::NeuralOnlineLR.Value, 1e-5f, 3e-3f);
 				tRt.train_cfg.lambda_anchor = 1e-2f;
 				tRt.train_cfg.max_grad_norm = 1.f;
-				const auto tMetrics = tRt.train_step(vXSeq.data(), vXCtx.data(), vTarget.data(), kBatch);
+				const auto tMetrics = [&]()
+				{
+					PERF_SCOPE("Worker.NeuralTrainStep");
+					return tRt.train_step(vXSeq.data(), vXCtx.data(), vTarget.data(), kBatch);
+				}();
 
 				bool bPromote = tMetrics.applied;
 				if (bPromote)

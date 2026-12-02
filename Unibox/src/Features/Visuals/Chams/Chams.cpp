@@ -1,5 +1,6 @@
 #include "Chams.h"
 #include "D3DMaterials.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Visuals.h"
 #include "../Groups/Groups.h"
@@ -350,6 +351,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 
 void CChams::Store(CTFPlayer* pLocal)
 {
+	PERF_SCOPE("Chams.Store");
 	m_vEntities.clear();
 	if (!pLocal || !F::Groups.GroupsActive())
 		return;
@@ -411,6 +413,7 @@ void CChams::Store(CTFPlayer* pLocal)
 
 void CChams::RenderMain()
 {
+	PERF_SCOPE("Chams.RenderMain");
 	auto pRenderContext = I::MaterialSystem->GetRenderContext();
 	if (!pRenderContext)
 		return;
@@ -499,6 +502,7 @@ void CChams::RenderMain()
 
 		if (vPrepared.empty())
 		return;
+	PERF_WORK(vPrepared.size(), 0, 0, 0);
 
 		std::ranges::stable_partition(vPrepared, [](const PreparedEntity_t& tEntry) { return !tEntry.m_tInfo.m_iFlags; });
 

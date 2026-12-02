@@ -1,4 +1,5 @@
 #include "ESP.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Groups/Groups.h"
 #include "../../Players/PlayerUtils.h"
@@ -977,6 +978,7 @@ static inline void StoreMisc(CBaseEntity* pEntity, CTFPlayer* pLocal, Group_t* p
 
 void CESP::Store(CTFPlayer* pLocal)
 {
+	PERF_SCOPE("ESP.Store");
 	if (!pLocal || !F::Groups.GroupsActive())
 	{
 		m_mPlayerCache.clear();
@@ -2404,10 +2406,14 @@ void CESP::Draw(ImDrawList* pDrawList)
 
 	const auto pCache = m_tDrawCache.Get();
 	m_flAnimTime += std::clamp(ImGui::GetIO().DeltaTime, 0.f, 0.1f);
+	PERF_WORK(pCache->m_vPlayers.size() + pCache->m_vBuildings.size() + pCache->m_vWorld.size(), 0, 0, 0);
 
-	DrawEntities(pDrawList, pCache->m_vWorld, false);
-	DrawEntities(pDrawList, pCache->m_vBuildings, false);
-	DrawEntities(pDrawList, pCache->m_vPlayers, true);
+	if (!pCache->m_vWorld.empty())
+		{ PERF_SCOPE("ESP.DrawWorld"); DrawEntities(pDrawList, pCache->m_vWorld, false); }
+	if (!pCache->m_vBuildings.empty())
+		{ PERF_SCOPE("ESP.DrawBuildings"); DrawEntities(pDrawList, pCache->m_vBuildings, false); }
+	if (!pCache->m_vPlayers.empty())
+		{ PERF_SCOPE("ESP.DrawPlayers"); DrawEntities(pDrawList, pCache->m_vPlayers, true); }
 
 	CleanupAnims();
 }

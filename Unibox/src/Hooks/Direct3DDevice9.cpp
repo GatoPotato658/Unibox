@@ -59,7 +59,11 @@ MAKE_HOOK(Direct3DDevice9_Reset, U::Memory.GetVirtual(I::DirectXDevice, 16), HRE
 	InvalidateESPIconTextures();
 	F::SteamProfileCache.ReleaseTextures();
 	F::Render.OnDeviceLost();
-	const HRESULT Original = CALL_ORIGINAL(pDevice, pPresentationParameters);
+	HRESULT Original;
+	{
+		PERF_ENGINE_SCOPE("Engine.DeviceReset");
+		Original = CALL_ORIGINAL(pDevice, pPresentationParameters);
+	}
 	if (SUCCEEDED(Original))
 		F::Render.OnDeviceReset();
 	return Original;

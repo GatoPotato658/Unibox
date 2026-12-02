@@ -1,4 +1,5 @@
 #include "ExceptionHandler.h"
+#include "../Log/Log.h"
 
 #include "../../Features/Configs/Configs.h"
 
@@ -349,6 +350,12 @@ static void WriteCrashLog(PEXCEPTION_POINTERS ExceptionInfo, const char* sError,
 	ssErrorStream << "\nCtrl + C to copy.\n";
 	const std::string sReport = ssErrorStream.str() + "\n\n";
 	const bool bLogWritten = !sLogPath.empty() && WriteTextFile(sLogPath, sReport);
+	Log::Error("crash", "{} at {} (dump={}, crash_log={})",
+		sError ? sError : "Unhandled exception",
+		FormatAddress(reinterpret_cast<uintptr_t>(pRecord->ExceptionAddress)),
+		sDumpPath.empty() ? "none" : sDumpPath,
+		bLogWritten ? sLogPath : "none");
+	Log::Flush();
 
 	std::string sOutput = sReport;
 	if (!sLogPath.empty())

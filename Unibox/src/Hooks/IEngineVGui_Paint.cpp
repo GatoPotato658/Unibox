@@ -51,7 +51,7 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 		{
 			CTFPlayer* pCacheFor = SDK::TakingScreenshot() ? nullptr : pLocal;
 			{
-				PROJ_FRAME("ESP CacheDrawInfo", -1);
+				PERF_SCOPE("ESP.CacheDrawInfo");
 				F::ESP.CacheDrawInfo(pCacheFor);
 			}
 			{ PERF_SCOPE("Aimbot.CacheDrawInfo"); F::Aimbot.CacheDrawInfo(pCacheFor); }

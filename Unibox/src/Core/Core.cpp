@@ -27,6 +27,7 @@
 #endif
 #include "../SDK/Events/Events.h"
 #include "../Utils/Hooks/Hooks.h"
+#include "../Utils/Log/Log.h"
 #ifdef TEXTMODE
 #include "../Features/Misc/NamedPipe/NamedPipe.h"
 #endif
@@ -139,6 +140,7 @@ static bool ModulesLoaded()
 
 void CCore::Load()
 {
+	Log::Initialize(F::Configs.m_sConfigPath);
 	SDK::Output("unibox", "Starting (built " __DATE__ ", " __TIME__ ", " __CONFIGURATION__ ")", INFO_COLOR, OUTPUT_DEBUG);
 	SDK::CInitTimingScope tTotal("Core.Load total");
 
@@ -225,9 +227,13 @@ void CCore::Load()
 	const auto sVisualConfig = F::Configs.m_sCurrentVisuals;
 	{
 		SDK::CInitTimingScope tConfig("Core.Load config");
-		F::Configs.LoadConfig(F::Configs.m_sCurrentConfig, false);
+		const bool bConfigLoaded = F::Configs.LoadConfig(F::Configs.m_sCurrentConfig, false);
+		Log::Info("config", "Loaded config '{}' ({})", F::Configs.m_sCurrentConfig, bConfigLoaded ? "ok" : "failed");
 		if (!sVisualConfig.empty())
-			F::Configs.LoadVisual(sVisualConfig, false);
+		{
+			const bool bVisualLoaded = F::Configs.LoadVisual(sVisualConfig, false);
+			Log::Info("config", "Loaded visual config '{}' ({})", sVisualConfig, bVisualLoaded ? "ok" : "failed");
+		}
 	}
 #ifndef TEXTMODE
 	F::Render.SetStartupStage(CRender::StartupStage::Features);

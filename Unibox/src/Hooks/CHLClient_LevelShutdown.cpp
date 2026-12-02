@@ -1,4 +1,6 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Log/Log.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Aimbot/AimbotProjectile/AimbotProjectile.h"
 #include "../Features/Backtrack/Backtrack.h"
@@ -23,6 +25,8 @@ MAKE_HOOK(CHLClient_LevelShutdown, U::Memory.GetVirtual(I::Client, 7), void,
 	void* rcx)
 {
 	DEBUG_RETURN(CHLClient_LevelShutdown, rcx);
+	PERF_SCOPE("Hook.LevelShutdown");
+	Log::Info("level", "LevelShutdown");
 
 	F::AimbotProjectile.ResetShotDiagnostics();
 	F::Backtrack.Reset();
@@ -53,5 +57,8 @@ MAKE_HOOK(CHLClient_LevelShutdown, U::Memory.GetVirtual(I::Client, 7), void,
 	F::SkinChanger.OnLevelShutdown();
 #endif
 
-	CALL_ORIGINAL(rcx);
+	{
+		PERF_ENGINE_SCOPE("Engine.LevelShutdown");
+		CALL_ORIGINAL(rcx);
+	}
 }

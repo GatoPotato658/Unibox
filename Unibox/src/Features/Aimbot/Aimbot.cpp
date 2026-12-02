@@ -79,7 +79,7 @@ void CAimbot::RunAimbot(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCm
 	switch (eWeaponType)
 	{
 	case EWeaponType::HITSCAN: { PERF_SCOPE("Aimbot.Hitscan"); F::AimbotHitscan.Run(pLocal, pWeapon, pCmd); break; }
-	case EWeaponType::PROJECTILE: F::AimbotProjectile.Run(pLocal, pWeapon, pCmd); break;
+	case EWeaponType::PROJECTILE: { PERF_SCOPE("Aimbot.Projectile"); F::AimbotProjectile.Run(pLocal, pWeapon, pCmd); break; }
 	case EWeaponType::MELEE: { PERF_SCOPE("Aimbot.Melee"); F::AimbotMelee.Run(pLocal, pWeapon, pCmd); break; }
 	}
 
@@ -89,6 +89,7 @@ void CAimbot::RunAimbot(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCm
 
 void CAimbot::RunMain(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
+	PERF_SCOPE("Aimbot.RunMain");
 	F::AimbotProjectile.ResetMainSearch();
 
 	if (F::AimbotProjectile.m_iLastTickCancel)
@@ -143,7 +144,7 @@ void CAimbot::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
 	F::ProjProfiler.Update();
 
-	Store(false);
+	{ PERF_SCOPE("Aimbot.Store"); Store(false); }
 
 	G::AimbotSteering = false;
 
@@ -151,7 +152,7 @@ void CAimbot::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 
 #ifndef TEXTMODE
 	if (!F::AutoRocketJump.IsRunning() && (G::PrimaryWeaponType == EWeaponType::PROJECTILE || G::SecondaryWeaponType == EWeaponType::PROJECTILE))
-		F::AimbotProjectile.RunPreview(pLocal, pWeapon);
+		{ PERF_SCOPE("Aimbot.ProjectilePreview"); F::AimbotProjectile.RunPreview(pLocal, pWeapon); }
 #endif
 
 	if ((G::Attacking = SDK::IsAttacking(pLocal, pWeapon, pCmd, true)) == 1 

@@ -1,4 +1,5 @@
 #include "Visuals.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include "../Simulation/ProjectileSimulation/ProjectileSimulation.h"
 #include "../Aimbot/AimbotProjectile/AimbotProjectile.h"
@@ -376,7 +377,7 @@ void CVisuals::ProjectileTrace(CTFPlayer* pPlayer, CTFWeaponBase* pWeapon, const
 		: !Vars::Visuals::Simulation::ShotPath.Value)
 		return;
 
-	PROJ_FRAME(bInterp ? "VisualsTrajectory" : "VisualsShotPath", pWeapon ? pWeapon->GetWeaponID() : -1);
+	PROJ_FRAME(bInterp ? "Visuals.Trajectory" : "Visuals.ShotPath", pWeapon ? pWeapon->GetWeaponID() : -1);
 
 	Vec3 vAngles = bInterp ? I::EngineClient->GetViewAngles() : G::CurrentUserCmd->viewangles;
 	int iFlags = bInterp ? ProjSimEnum::Redirect | ProjSimEnum::InitCheck | ProjSimEnum::Interp : ProjSimEnum::Redirect | ProjSimEnum::InitCheck;
@@ -826,6 +827,7 @@ std::vector<DrawBox_t> CVisuals::GetHitboxes(matrix3x4* aBones, CBaseAnimating* 
 
 void CVisuals::DrawEffects()
 {
+	PERF_SCOPE("Visuals.DrawEffects");
 	auto is_finite_vec3 = [](const Vec3& v) -> bool
 	{
 		return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -983,6 +985,7 @@ void CVisuals::DrawHitboxes(int iStore)
 {
 	if (!Vars::Debug::DrawHitboxes.Value)
 		return;
+	PERF_SCOPE("Visuals.DrawHitboxes");
 
 	switch (iStore)
 	{
@@ -1358,6 +1361,7 @@ void CVisuals::Event(IGameEvent* pEvent, uint32_t uHash)
 
 void CVisuals::Store()
 {
+	PERF_SCOPE("Visuals.Store");
 	m_vSightLines.clear();
 	if (!F::Groups.GroupsActive())
 		return;

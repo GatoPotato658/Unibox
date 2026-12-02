@@ -1,4 +1,5 @@
 #include "AudioDevice.h"
+#include "../Profiler/Profiler.h"
 
 #include <algorithm>
 #include <chrono>
@@ -74,6 +75,7 @@ bool CAudioDevice::Startup()
 
 void CAudioDevice::Run()
 {
+	PERF_THREAD("AudioDevice", true);
 	if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
 	{
 		m_iReady.store(-1);

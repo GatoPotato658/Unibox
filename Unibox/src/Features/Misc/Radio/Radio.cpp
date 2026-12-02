@@ -134,6 +134,7 @@ void CRadio::SetPhase(int iPhase)
 
 void CRadio::Run()
 {
+	PERF_THREAD("Radio", true);
 	while (!m_bStop.load())
 	{
 		Profiler::Scope tRadio("Worker.Radio");

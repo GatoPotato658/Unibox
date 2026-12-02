@@ -1,5 +1,6 @@
 #ifndef TEXTMODE
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Killstreak/Killstreak.h"
 
@@ -7,6 +8,7 @@ MAKE_HOOK(CGameEventManager_FireEventClientSide, U::Memory.GetVirtual(I::GameEve
 	IGameEventManager2* rcx, IGameEvent* event)
 {
 	DEBUG_RETURN(CGameEventManager_FireEventClientSide, rcx, event);
+	PERF_SCOPE("Hook.FireEventClientSide");
 
 	// We have to do it here because our own event listener runs after game event manager
 	if (Vars::Visuals::Other::KillstreakWeapons.Value)
@@ -16,6 +18,7 @@ MAKE_HOOK(CGameEventManager_FireEventClientSide, U::Memory.GetVirtual(I::GameEve
 			F::Killstreak.PlayerDeath(event);
 	}
 
+	PERF_ENGINE_SCOPE("Engine.FireEventClientSide");
 	return CALL_ORIGINAL(rcx, event);
 }
 #endif

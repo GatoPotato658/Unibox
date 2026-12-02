@@ -4250,7 +4250,7 @@ void CAimbotProjectile::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd*
 	if (m_iWeaponID == TF_WEAPON_PASSTIME_GUN)
 		return;
 
-	PROJ_FRAME("Run", m_iWeaponID);
+	PROJ_FRAME("Projectile.Run", m_iWeaponID);
 	m_vBestPlayerPath.clear();
 	m_bBestPlayerPathSet = false;
 	m_bBlockAimAnglesDraw = false;
@@ -4407,7 +4407,7 @@ void CAimbotProjectile::RunPreview(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 		return;
 	}
 	m_iLastPreviewTick = I::GlobalVars->tickcount;
-	PROJ_FRAME("Preview", m_iWeaponID);
+	PROJ_FRAME("Projectile.Preview", m_iWeaponID);
 	if (auto pSentryGun = pLocal->GetObjectOfType(OBJ_SENTRYGUN))
 		m_pSentryGun = pSentryGun->As<CObjectSentrygun>();
 	else
@@ -4457,7 +4457,7 @@ void CAimbotProjectile::RunPreview(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 void CAimbotProjectile::RunGrapplingHook(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
-	PROJ_FRAME("GrapplingHook", pWeapon->GetWeaponID());
+	PROJ_FRAME("Projectile.GrapplingHook", pWeapon->GetWeaponID());
 
 	static auto tf_grapplinghook_enable = H::ConVars.FindVar("tf_grapplinghook_enable");
 	if (!tf_grapplinghook_enable->GetBool())

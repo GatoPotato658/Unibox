@@ -1,4 +1,5 @@
 #include "Materials.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Glow/Glow.h"
 #include "../Chams/D3DMaterials.h"
@@ -133,6 +134,7 @@ static inline void StoreVars(Material_t& tMaterial)
 
 void CMaterials::ServicePendingOperation()
 {
+	PERF_SCOPE("Materials.ServicePending");
 	const PendingOperation operation = m_ePendingOperation.exchange(PendingOperation::None);
 	if (operation == PendingOperation::None)
 	{

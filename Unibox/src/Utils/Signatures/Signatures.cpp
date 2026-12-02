@@ -3,6 +3,7 @@
 #include "../Memory/Memory.h"
 #include "../../Core/Core.h"
 #include "../../SDK/SDK.h"
+#include "../Log/Log.h"
 #include <string>
 #include <format>
 #include <vector>
@@ -67,14 +68,25 @@ bool CSignatures::Initialize()
 	SDK::CInitTimingScope tTotal("Signatures.Initialize");
 
 	m_bFailed = false;
+	size_t uTotal = 0;
+	size_t uFailed = 0;
 	for (CSignature* pSignature : SignatureRegistry())
 	{
 		if (!pSignature)
 			continue;
 
+		++uTotal;
 		if (!pSignature->Initialize())
+		{
 			m_bFailed = true;
+			++uFailed;
+		}
 	}
+
+	if (uFailed)
+		Log::Error("signatures", "Initialized {}/{} signatures ({} failed)", uTotal - uFailed, uTotal, uFailed);
+	else
+		Log::Info("signatures", "Initialized {} signatures", uTotal);
 
 	return !m_bFailed;
 }

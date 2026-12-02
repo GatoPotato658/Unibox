@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/CritHack/CritHack.h"
 
@@ -8,6 +9,7 @@ MAKE_HOOK(CTFWeaponBase_CalcIsAttackCritical, S::CTFWeaponBase_CalcIsAttackCriti
 	void* rcx)
 {
 	DEBUG_RETURN(CTFWeaponBase_CalcIsAttackCritical, rcx);
+	PERF_SCOPE("Hook.CalcIsAttackCritical");
 
 	auto pWeapon = reinterpret_cast<CTFWeaponBase*>(rcx);
 
@@ -15,7 +17,10 @@ MAKE_HOOK(CTFWeaponBase_CalcIsAttackCritical, S::CTFWeaponBase_CalcIsAttackCriti
 	pWeapon->m_iWeaponMode() = TF_WEAPON_PRIMARY_MODE;
 	if (I::Prediction->m_bFirstTimePredicted)
 	{
-		CALL_ORIGINAL(rcx);
+		{
+			PERF_ENGINE_SCOPE("Engine.CalcIsAttackCritical");
+			CALL_ORIGINAL(rcx);
+		}
 		s_iCurrentSeed = pWeapon->m_iCurrentSeed();
 	}
 	else // fixes minigun and flamethrower buggy crit sounds for the most part
@@ -25,7 +30,10 @@ MAKE_HOOK(CTFWeaponBase_CalcIsAttackCritical, S::CTFWeaponBase_CalcIsAttackCriti
 		int nOldCritSeedRequests = pWeapon->m_nCritSeedRequests();
 		float flOldLastRapidFireCritCheckTime = pWeapon->m_flLastRapidFireCritCheckTime();
 		float flOldCritTime = pWeapon->m_flCritTime();
-		CALL_ORIGINAL(rcx);
+		{
+			PERF_ENGINE_SCOPE("Engine.CalcIsAttackCritical");
+			CALL_ORIGINAL(rcx);
+		}
 		pWeapon->m_flCritTokenBucket() = flOldCritTokenBucket;
 		pWeapon->m_nCritChecks() = nOldCritChecks;
 		pWeapon->m_nCritSeedRequests() = nOldCritSeedRequests;

@@ -1,4 +1,5 @@
 #include "Glow.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Visuals.h"
 #include "../Groups/Groups.h"
@@ -400,6 +401,7 @@ void CGlow::DrawModel(CBaseEntity* pEntity)
 
 void CGlow::Store(CTFPlayer* pLocal)
 {
+	PERF_SCOPE("Glow.Store");
 	if (!pLocal || !F::Groups.GroupsActive())
 	{
 		m_mEntities.clear();
@@ -485,6 +487,7 @@ void CGlow::Store(CTFPlayer* pLocal)
 
 void CGlow::RenderFirst()
 {
+	PERF_SCOPE("Glow.RenderFirst");
 	if (m_mEntities.empty() || !LegacyReady())
 		return;
 	if (std::ranges::none_of(m_mEntities, [](const auto& tEntry) { return !tEntry.first.Style && !tEntry.second.empty(); }))
@@ -511,6 +514,7 @@ void CGlow::RenderFirst()
 
 void CGlow::RenderLegacy(IMatRenderContext* pRenderContext)
 {
+	PERF_SCOPE("Glow.RenderLegacy");
 	if (std::ranges::none_of(m_mEntities, [](const auto& tEntry) { return !tEntry.first.Style && !tEntry.second.empty(); }))
 		return;
 
@@ -557,6 +561,7 @@ void CGlow::RenderLegacy(IMatRenderContext* pRenderContext)
 
 void CGlow::MarkEnhanced(IMatRenderContext* pRenderContext)
 {
+	PERF_SCOPE("Glow.MarkEnhanced");
 	FirstBegin(pRenderContext);
 	for (auto& [tGlow, vInfo] : m_mEntities)
 	{
@@ -574,6 +579,7 @@ void CGlow::MarkEnhanced(IMatRenderContext* pRenderContext)
 
 void CGlow::RenderSecond()
 {
+	PERF_SCOPE("Glow.RenderSecond");
 	if (m_mEntities.empty())
 		return;
 	const auto tContext = GetGlowContext();

@@ -10,7 +10,10 @@ MAKE_HOOK(CViewRender_RenderView, U::Memory.GetVirtual(I::ViewRender, 6), void,
 
 #ifndef TEXTMODE
 	PERF_SCOPE("Hook.RenderView");
-	CALL_ORIGINAL(rcx, view, nClearFlags, whatToDraw);
+	{
+		PERF_ENGINE_SCOPE("Engine.RenderView");
+		CALL_ORIGINAL(rcx, view, nClearFlags, whatToDraw);
+	}
 	if (SDK::CleanScreenshot() || G::Unload || F::CameraWindow.m_bDrawing)
 		return;
 

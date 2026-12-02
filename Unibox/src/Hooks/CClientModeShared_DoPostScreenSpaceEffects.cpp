@@ -20,7 +20,10 @@ MAKE_HOOK(CClientModeShared_DoPostScreenSpaceEffects, U::Memory.GetVirtual(I::Cl
 #else
 	PERF_SCOPE("Hook.PostScreenEffects");
 	if (SDK::CleanScreenshot() || G::Unload || F::CameraWindow.m_bDrawing)
+	{
+		PERF_ENGINE_SCOPE("Engine.PostScreenEffects");
 		return CALL_ORIGINAL(rcx, pSetup);
+	}
 
 	auto pLocal = H::Entities.GetLocal();
 	{ PERF_SCOPE("Visuals.ProjectileTrace"); F::Visuals.ProjectileTrace(pLocal, H::Entities.GetWeapon()); }
@@ -30,10 +33,14 @@ MAKE_HOOK(CClientModeShared_DoPostScreenSpaceEffects, U::Memory.GetVirtual(I::Cl
 	{ PERF_SCOPE("Visuals.Triggers"); F::Visuals.Triggers(pLocal); }
 	{ PERF_SCOPE("Visuals.DrawEffects"); F::Visuals.DrawEffects(); }
 	if (I::EngineVGui->IsGameUIVisible() || !F::Materials.m_bLoaded)
+	{
+		PERF_ENGINE_SCOPE("Engine.PostScreenEffects");
 		return CALL_ORIGINAL(rcx, pSetup);
+	}
 
 	{ PERF_SCOPE("Chams.RenderMain"); F::Chams.RenderMain(); }
 	{ PERF_SCOPE("Glow.RenderFirst"); F::Glow.RenderFirst(); }
+	PERF_ENGINE_SCOPE("Engine.PostScreenEffects");
 	return CALL_ORIGINAL(rcx, pSetup);
 #endif
 }
@@ -45,7 +52,10 @@ MAKE_HOOK(CViewRender_DrawViewModels, S::CViewRender_DrawViewModels(), void,
 
 #ifndef TEXTMODE
 	PERF_SCOPE("Hook.DrawViewModels");
-	CALL_ORIGINAL(rcx, viewRender, F::Spectate.HasTarget() && !I::EngineClient->IsHLTV() ? false : drawViewmodel);
+	{
+		PERF_ENGINE_SCOPE("Engine.DrawViewModels");
+		CALL_ORIGINAL(rcx, viewRender, F::Spectate.HasTarget() && !I::EngineClient->IsHLTV() ? false : drawViewmodel);
+	}
 	if (SDK::CleanScreenshot() || F::CameraWindow.m_bDrawing || I::EngineVGui->IsGameUIVisible() || !F::Materials.m_bLoaded)
 		return;
 

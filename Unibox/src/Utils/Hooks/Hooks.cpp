@@ -3,6 +3,7 @@
 #include "../../Core/Core.h"
 #include "../../SDK/SDK.h"
 #include "../../Hooks/Direct3DDevice9.h"
+#include "../Log/Log.h"
 #include <vector>
 
 static std::vector<CHook*>& HookRegistry()
@@ -82,10 +83,12 @@ bool CHooks::Initialize()
 		if (MH_DisableHook(MH_ALL_HOOKS) != MH_OK)
 			m_bCleanupFailed = true;
 		U::Core.AppendFailText("Hook initialization failed!");
+		Log::Error("hooks", "Hook initialization failed ({} registered)", HookRegistry().size());
 		return false;
 	}
 
 	m_bInitialized = true;
+	Log::Info("hooks", "Initialized {} hooks", HookRegistry().size());
 	return true;
 }
 
@@ -143,8 +146,10 @@ bool CHooks::Unload()
 	{
 		m_bCleanupFailed = true;
 		U::Core.AppendFailText("MinHook failed to unload all hooks!");
+		Log::Error("hooks", "Failed to unload hooks");
 		return false;
 	}
 
+	Log::Info("hooks", "Unloaded {} hooks", HookRegistry().size());
 	return true;
 }

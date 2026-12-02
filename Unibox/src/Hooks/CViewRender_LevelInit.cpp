@@ -1,4 +1,6 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Log/Log.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Visuals/Materials/Materials.h"
 #include "../Features/Visuals/Visuals.h"
@@ -21,10 +23,15 @@ MAKE_HOOK(CViewRender_LevelInit, U::Memory.GetVirtual(I::ViewRender, 1), void,
 	void* rcx)
 {
 	DEBUG_RETURN(CViewRender_LevelInit, rcx);
+	PERF_SCOPE("Hook.LevelInit");
 
-	CALL_ORIGINAL(rcx);
+	{
+		PERF_ENGINE_SCOPE("Engine.LevelInit");
+		CALL_ORIGINAL(rcx);
+	}
 	if (G::Unload)
 		return;
+	Log::Info("level", "LevelInit: {}", I::EngineClient && I::EngineClient->GetLevelName() ? I::EngineClient->GetLevelName() : "unknown");
 
 #ifndef TEXTMODE
 	F::Materials.RefreshMaterials();

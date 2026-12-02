@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Misc/Misc.h"
 #include "../Features/Output/Output.h"
@@ -14,6 +15,7 @@ MAKE_HOOK(CHLClient_DispatchUserMessage, U::Memory.GetVirtual(I::Client, 36), bo
 	void* rcx, UserMessageType type, bf_read& msgData)
 {
 	DEBUG_RETURN(CHLClient_DispatchUserMessage, rcx, type, msgData);
+	PERF_SCOPE("Hook.DispatchUserMessage");
 
 	auto bufData = reinterpret_cast<const char*>(msgData.m_pData);
 	msgData.SetAssertOnOverflow(false);
@@ -136,5 +138,6 @@ MAKE_HOOK(CHLClient_DispatchUserMessage, U::Memory.GetVirtual(I::Client, 36), bo
 	}
 
 	msgData.Reset();
+	PERF_ENGINE_SCOPE("Engine.DispatchUserMessage");
 	return CALL_ORIGINAL(rcx, type, msgData);
 }

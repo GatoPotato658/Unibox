@@ -1,6 +1,8 @@
 #include "Events.h"
 
 #include "../../Core/Core.h"
+#include "../../Utils/Log/Log.h"
+#include "../../Utils/Profiler/Profiler.h"
 #include "../../Features/Aimbot/AutoHeal/AutoHeal.h"
 #include "../../Features/Backtrack/Backtrack.h"
 #include "../../Features/CritHack/CritHack.h"
@@ -41,6 +43,11 @@ bool CEventListener::Initialize()
 		}
 	}
 
+	if (m_bFailed)
+		Log::Error("events", "Event listener initialization failed");
+	else
+		Log::Info("events", "Registered {} game event listeners", sizeof(s_aEvents) / sizeof(s_aEvents[0]));
+
 	return !m_bFailed;
 }
 
@@ -52,6 +59,7 @@ void CEventListener::Unload()
 void CEventListener::FireGameEvent(IGameEvent* pEvent)
 {
 	TRACK_HOOK;
+	PERF_SCOPE("Events.FireGameEvent");
 
 	if (!pEvent || G::Unload)
 		return;
@@ -77,9 +85,15 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 	switch (uHash)
 	{
 	case FNV1A::Hash32Const("client_disconnect"):
-	case FNV1A::Hash32Const("game_newmap"):
+		Log::Info("event", "client_disconnect");
 		F::NeuralPred.OnLevelChange();
-		[[fallthrough]];
+		bAutoAbandonedMannUp = false;
+		return;
+	case FNV1A::Hash32Const("game_newmap"):
+		Log::Info("event", "game_newmap ({})", pEvent->GetString("mapname"));
+		F::NeuralPred.OnLevelChange();
+		bAutoAbandonedMannUp = false;
+		return;
 	case FNV1A::Hash32Const("teamplay_round_start"):
 	case FNV1A::Hash32Const("mvm_reset_stats"):
 	{

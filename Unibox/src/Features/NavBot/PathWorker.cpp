@@ -90,6 +90,7 @@ namespace PathWorker
 
 	void CPathWorker::WorkerMain()
 	{
+		PERF_THREAD("PathWorker", true);
 		while (m_bRunning.load(std::memory_order_acquire))
 		{
 			PathRequest tRequest;

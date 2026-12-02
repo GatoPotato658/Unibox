@@ -1,4 +1,5 @@
 #include "Profiler.h"
+#include "../Log/Log.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -7,76 +8,112 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <fstream>
-#include <functional>
+#include <cstdio>
+#include <format>
 #include <locale>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string_view>
 
 namespace Profiler
 {
 	namespace
 	{
-		struct Counter
-		{
-			std::atomic_flag locked = ATOMIC_FLAG_INIT;
-			std::int64_t self = 0, inclusive = 0;
-			std::uint64_t calls = 0;
-
-			void lock() noexcept
-			{
-				while (locked.test_and_set(std::memory_order_acquire))
-					YieldProcessor();
-			}
-
-			void unlock() noexcept
-			{
-				locked.clear(std::memory_order_release);
-			}
-		};
-
-		struct Node
-		{
-			std::string name;
-			Node* parent = nullptr;
-			std::vector<std::unique_ptr<Node>> children;
-			Counter counter;
-			double sumMs = 0, peakMs = 0, inclusiveSumMs = 0, inclusivePeakMs = 0;
-			std::uint64_t totalCalls = 0;
-		};
 		constexpr size_t HistoryCapacity = 1200;
+		constexpr size_t FrameGraphCapacity = 180;
 		constexpr double WindowMs = 500.0;
 		constexpr unsigned MaxDepth = 128;
+		constexpr size_t CacheSize = 256;
 
-		struct State
+		struct AtomicCounter
 		{
-			std::mutex mutex;
-			std::vector<std::unique_ptr<Node>> roots;
-			std::array<Snapshot, HistoryCapacity> history;
-			std::uint64_t sequence = 0, cpuAtStart = 0;
-			std::int64_t lastFrame = 0;
-			double elapsedMs = 0, framePeakMs = 0;
-			unsigned frames = 0;
+			std::atomic<std::int64_t> self{ 0 };
+			std::atomic<std::int64_t> inclusive{ 0 };
+			std::atomic<std::int64_t> maxCall{ 0 };
+			std::atomic<std::uint64_t> calls{ 0 };
+			std::atomic<std::uint64_t> items{ 0 };
+			std::atomic<std::uint64_t> hits{ 0 };
+			std::atomic<std::uint64_t> misses{ 0 };
+			std::atomic<std::uint64_t> growths{ 0 };
+
+			void UpdateMaxCall(std::int64_t iValue) noexcept
+			{
+				auto iCur = maxCall.load(std::memory_order_relaxed);
+				while (iValue > iCur && !maxCall.compare_exchange_weak(iCur, iValue, std::memory_order_relaxed))
+				{
+				}
+			}
+		};
+
+		struct ThreadNode
+		{
+			std::string name;
+			bool isEngine = false;
+			ThreadNode* parent = nullptr;
+			std::vector<std::unique_ptr<ThreadNode>> children;
+			AtomicCounter pending;
+		};
+
+		struct MergedNode
+		{
+			std::string name;
+			bool isEngine = false;
+			bool isWorker = false;
+			std::vector<std::unique_ptr<MergedNode>> children;
+			double sumMs = 0, peakMs = 0, sessionPeakMs = 0;
+			double inclusiveSumMs = 0, inclusivePeakMs = 0, maxCallMs = 0;
+			std::uint64_t totalCalls = 0;
+			WorkCounts work = {};
+		};
+
+		struct ThreadSlot
+		{
+			std::mutex treeMutex;
+			std::vector<std::unique_ptr<ThreadNode>> roots;
+			std::string threadName;
+			bool isWorker = false;
+			std::uint64_t epoch = 0;
+			bool registered = false;
+
+			~ThreadSlot();
 		};
 
 		struct ActiveScope
 		{
-			Node* node = nullptr;
+			ThreadNode* node = nullptr;
 			std::int64_t start = 0, child = 0;
 			std::uint64_t token = 0;
+			WorkCounts work = {};
+		};
+
+		struct State
+		{
+			std::mutex mutex;
+			std::vector<ThreadSlot*> slots;
+			std::vector<std::unique_ptr<MergedNode>> roots;
+			std::array<Snapshot, HistoryCapacity> history;
+			std::array<FrameSample, FrameGraphCapacity> frameGraph;
+			size_t frameGraphHead = 0, frameGraphCount = 0;
+			std::uint64_t sequence = 0, cpuAtStart = 0;
+			std::int64_t lastFrame = 0;
+			double elapsedMs = 0, framePeakMs = 0, sessionFramePeakMs = 0;
+			double windowWorkersMs = 0;
+			unsigned frames = 0;
 		};
 
 		std::atomic<bool> s_bShutdown = false;
+		std::atomic<std::uint64_t> s_uResetEpoch = 1;
+		thread_local ThreadSlot s_tSlot = {};
 		thread_local std::array<ActiveScope, MaxDepth> s_aScopes = {};
 		thread_local unsigned s_iDepth = 0;
 		thread_local std::uint64_t s_iToken = 0;
-		thread_local std::array<Node*, 64> s_aCache = {};
+		thread_local std::array<ThreadNode*, CacheSize> s_aCache = {};
 
 		State& GetState()
 		{
-			static State tState;
-			return tState;
+			static State* s_pState = new State();
+			return *s_pState;
 		}
 
 		std::int64_t Now() noexcept
@@ -109,95 +146,229 @@ namespace Profiler
 			return Ticks(tKernel) + Ticks(tUser);
 		}
 
-		Node* FindNode(Node* pParent, std::string_view sName)
+		bool IsEngineName(std::string_view sName) noexcept
 		{
-			const size_t iHash = std::hash<std::string_view>{}(sName) ^ std::hash<Node*>{}(pParent);
-			auto& pCached = s_aCache[iHash % s_aCache.size()];
+			return sName.starts_with("Engine.") || sName.starts_with("Engine::");
+		}
+
+		int RootSortOrder(std::string_view sName, bool bWorker) noexcept
+		{
+			if (bWorker || sName == "Workers")
+				return 900;
+			if (sName == "Hook.CL_Move") return 10;
+			if (sName == "CreateMove") return 15;
+			if (sName == "Engine.RunSimulation") return 20;
+			if (sName == "Hook.FrameStageNotify") return 30;
+			if (sName == "Hook.VGuiPaint") return 40;
+			if (sName == "Hook.PaintTraverse") return 45;
+			if (sName == "Hook.PostScreenEffects") return 50;
+			if (sName == "Hook.RenderView") return 55;
+			if (sName == "Hook.DrawViewModels") return 60;
+			if (sName == "Hook.DrawModelExecute") return 70;
+			if (sName == "Hook.DrawModelSetup") return 72;
+			if (sName == "Hook.SelectLod") return 74;
+			if (sName == "Hook.InternalDrawModel") return 76;
+			if (sName == "Hook.ViewModelDrawModel") return 78;
+			if (sName == "Hook.ForcedMaterialOverride") return 80;
+			if (sName == "Hook.Present") return 90;
+			if (sName == "Hook.DeviceReset") return 95;
+			if (sName.starts_with("Network.")) return 110;
+			if (sName == "Hook.DispatchUserMessage") return 120;
+			if (sName == "Hook.FireEventClientSide" || sName == "Events.FireGameEvent") return 125;
+			if (sName == "Hook.ExecuteCommand") return 130;
+			if (sName.starts_with("Hook.")) return 200;
+			return 500;
+		}
+
+		void EnsureSlotRegistered(ThreadSlot& tSlot)
+		{
+			if (tSlot.registered || s_bShutdown.load(std::memory_order_acquire))
+				return;
+			auto& tState = GetState();
+			std::lock_guard tLock(tState.mutex);
+			if (!tSlot.registered && !s_bShutdown.load(std::memory_order_acquire))
+			{
+				tState.slots.push_back(&tSlot);
+				tSlot.registered = true;
+			}
+		}
+
+		void EnsureSlotEpoch(ThreadSlot& tSlot)
+		{
+			const auto uEpoch = s_uResetEpoch.load(std::memory_order_acquire);
+			if (tSlot.epoch == uEpoch || s_iDepth != 0)
+				return;
+			std::lock_guard tLock(tSlot.treeMutex);
+			tSlot.roots.clear();
+			s_aCache.fill(nullptr);
+			tSlot.epoch = uEpoch;
+		}
+
+		ThreadNode* FindThreadNode(ThreadSlot& tSlot, ThreadNode* pParent, std::string_view sName, bool bEngine)
+		{
+			const size_t iHash = std::hash<std::string_view>{}(sName) ^ std::hash<ThreadNode*>{}(pParent);
+			auto& pCached = s_aCache[iHash & (CacheSize - 1)];
 			if (pCached && pCached->parent == pParent && pCached->name == sName)
 				return pCached;
 
-			auto& tState = GetState();
-			std::lock_guard tLock(tState.mutex);
-			auto& vNodes = pParent ? pParent->children : tState.roots;
+			EnsureSlotRegistered(tSlot);
+			std::lock_guard tLock(tSlot.treeMutex);
+			auto& vNodes = pParent ? pParent->children : tSlot.roots;
 			for (const auto& pNode : vNodes)
+			{
 				if (pNode->name == sName)
 					return pCached = pNode.get();
+			}
 
-			auto pNode = std::make_unique<Node>();
+			auto pNode = std::make_unique<ThreadNode>();
 			pNode->name = sName;
+			pNode->isEngine = bEngine || IsEngineName(sName);
 			pNode->parent = pParent;
 			vNodes.push_back(std::move(pNode));
 			return pCached = vNodes.back().get();
 		}
 
-		void Accumulate(Node& tNode, bool bFirstFrame) noexcept
+		MergedNode* FindOrCreateMerged(std::vector<std::unique_ptr<MergedNode>>& vNodes, std::string_view sName, bool bEngine, bool bWorker)
 		{
-			std::int64_t iSelf, iInclusive;
-			std::uint64_t iCalls;
+			for (const auto& pNode : vNodes)
 			{
-				std::lock_guard tLock(tNode.counter);
-				iSelf = tNode.counter.self;
-				iInclusive = tNode.counter.inclusive;
-				iCalls = tNode.counter.calls;
-				tNode.counter.self = tNode.counter.inclusive = 0;
-				tNode.counter.calls = 0;
+				if (pNode->name == sName && pNode->isWorker == bWorker)
+					return pNode.get();
 			}
-			if (!bFirstFrame)
-			{
-				const double flSelf = ToMs(iSelf), flInclusive = ToMs(iInclusive);
-				tNode.sumMs += flSelf;
-				tNode.peakMs = std::max(tNode.peakMs, flSelf);
-				tNode.inclusiveSumMs += flInclusive;
-				tNode.inclusivePeakMs = std::max(tNode.inclusivePeakMs, flInclusive);
-				tNode.totalCalls += iCalls;
-			}
-			for (const auto& pChild : tNode.children)
-				Accumulate(*pChild, bFirstFrame);
+			auto pNode = std::make_unique<MergedNode>();
+			pNode->name = sName;
+			pNode->isEngine = bEngine;
+			pNode->isWorker = bWorker;
+			vNodes.push_back(std::move(pNode));
+			return vNodes.back().get();
 		}
 
-		void AppendRows(Snapshot& tSnapshot, const Node& tNode, unsigned iDepth)
+		struct FrameDrainTotals
 		{
-			const double flFrames = double(tSnapshot.frames);
+			double featuresMs = 0;
+			double engineMs = 0;
+			double workersMs = 0;
+		};
+
+		void DrainThreadNode(ThreadNode& tSource, std::vector<std::unique_ptr<MergedNode>>& vTarget, bool bWorker, bool bDiscard, FrameDrainTotals& tTotals)
+		{
+			const auto iSelf = tSource.pending.self.exchange(0, std::memory_order_relaxed);
+			const auto iInclusive = tSource.pending.inclusive.exchange(0, std::memory_order_relaxed);
+			const auto iMaxCall = tSource.pending.maxCall.exchange(0, std::memory_order_relaxed);
+			const auto iCalls = tSource.pending.calls.exchange(0, std::memory_order_relaxed);
+			const auto iItems = tSource.pending.items.exchange(0, std::memory_order_relaxed);
+			const auto iHits = tSource.pending.hits.exchange(0, std::memory_order_relaxed);
+			const auto iMisses = tSource.pending.misses.exchange(0, std::memory_order_relaxed);
+			const auto iGrowths = tSource.pending.growths.exchange(0, std::memory_order_relaxed);
+
+			MergedNode* pMerged = FindOrCreateMerged(vTarget, tSource.name, tSource.isEngine, bWorker);
+			if (!bDiscard && (iCalls || iSelf || iInclusive || iItems || iHits || iMisses || iGrowths))
+			{
+				const double flSelf = ToMs(iSelf);
+				const double flInclusive = ToMs(iInclusive);
+				const double flMaxCall = ToMs(iMaxCall);
+				pMerged->sumMs += flSelf;
+				pMerged->peakMs = std::max(pMerged->peakMs, flSelf);
+				pMerged->sessionPeakMs = std::max(pMerged->sessionPeakMs, flSelf);
+				pMerged->inclusiveSumMs += flInclusive;
+				pMerged->inclusivePeakMs = std::max(pMerged->inclusivePeakMs, flInclusive);
+				pMerged->maxCallMs = std::max(pMerged->maxCallMs, flMaxCall);
+				pMerged->totalCalls += iCalls;
+				pMerged->work.items += iItems;
+				pMerged->work.cacheHits += iHits;
+				pMerged->work.cacheMisses += iMisses;
+				pMerged->work.capacityGrowths += iGrowths;
+
+				if (bWorker)
+					tTotals.workersMs += flSelf;
+				else if (pMerged->isEngine)
+					tTotals.engineMs += flSelf;
+				else
+					tTotals.featuresMs += flSelf;
+			}
+
+			for (const auto& pChild : tSource.children)
+				DrainThreadNode(*pChild, pMerged->children, bWorker, bDiscard, tTotals);
+		}
+
+		void SortMergedRoots(std::vector<std::unique_ptr<MergedNode>>& vRoots)
+		{
+			std::stable_sort(vRoots.begin(), vRoots.end(), [](const std::unique_ptr<MergedNode>& a, const std::unique_ptr<MergedNode>& b)
+			{
+				const int iOrderA = RootSortOrder(a->name, a->isWorker);
+				const int iOrderB = RootSortOrder(b->name, b->isWorker);
+				if (iOrderA != iOrderB)
+					return iOrderA < iOrderB;
+				return a->name < b->name;
+			});
+		}
+
+		void AppendRows(Snapshot& tSnapshot, const MergedNode& tNode, unsigned iDepth)
+		{
+			const double flFrames = double(std::max(tSnapshot.frames, 1u));
 			auto& tRow = tSnapshot.rows.emplace_back();
 			tRow.name = tNode.name;
 			tRow.depth = iDepth;
+			tRow.isEngine = tNode.isEngine;
+			tRow.isWorker = tNode.isWorker;
+			tRow.idle = tNode.totalCalls == 0;
 			tRow.avgMs = tNode.sumMs / flFrames;
 			tRow.peakMs = tNode.peakMs;
+			tRow.sessionPeakMs = tNode.sessionPeakMs;
 			tRow.inclusiveAvgMs = tNode.inclusiveSumMs / flFrames;
 			tRow.inclusivePeakMs = tNode.inclusivePeakMs;
+			tRow.maxCallMs = tNode.maxCallMs;
 			tRow.callsPerFrame = double(tNode.totalCalls) / flFrames;
 			tRow.totalCalls = tNode.totalCalls;
-			tSnapshot.featuresMs += tRow.avgMs;
+			tRow.work = tNode.work;
+
+			if (tNode.isWorker)
+				tSnapshot.workersMs += tRow.avgMs;
+			else if (tNode.isEngine)
+				tSnapshot.engineMs += tRow.avgMs;
+			else
+				tSnapshot.featuresMs += tRow.avgMs;
+
 			for (const auto& pChild : tNode.children)
 				AppendRows(tSnapshot, *pChild, iDepth + 1);
 		}
 
-		void ResetWindow(Node& tNode) noexcept
+		void ResetWindow(MergedNode& tNode) noexcept
 		{
-			tNode.sumMs = tNode.peakMs = tNode.inclusiveSumMs = tNode.inclusivePeakMs = 0;
+			tNode.sumMs = tNode.peakMs = tNode.inclusiveSumMs = tNode.inclusivePeakMs = tNode.maxCallMs = 0;
 			tNode.totalCalls = 0;
+			tNode.work = {};
 			for (const auto& pChild : tNode.children)
 				ResetWindow(*pChild);
 		}
 
-		void Publish(State& tState)
+		Snapshot BuildSnapshotLocked(const State& tState, std::uint64_t iCpuNow)
 		{
 			Snapshot tSnapshot;
 			tSnapshot.sequence = tState.sequence + 1;
-			tSnapshot.frames = tState.frames;
+			tSnapshot.frames = std::max(tState.frames, 1u);
 			tSnapshot.elapsedMs = tState.elapsedMs;
-			tSnapshot.frameMs = tState.elapsedMs / double(tState.frames);
+			tSnapshot.frameMs = tState.elapsedMs / double(tSnapshot.frames);
 			tSnapshot.framePeakMs = tState.framePeakMs;
-			const auto iCpu = ProcessCpu();
-			if (tState.cpuAtStart && iCpu >= tState.cpuAtStart)
-				tSnapshot.processCpuMs = double(iCpu - tState.cpuAtStart) / 10000.0;
+			tSnapshot.sessionFramePeakMs = tState.sessionFramePeakMs;
+			if (tState.cpuAtStart && iCpuNow >= tState.cpuAtStart)
+				tSnapshot.processCpuMs = double(iCpuNow - tState.cpuAtStart) / 10000.0;
 			for (const auto& pNode : tState.roots)
 				AppendRows(tSnapshot, *pNode, 0);
+			return tSnapshot;
+		}
+
+		void Publish(State& tState)
+		{
+			SortMergedRoots(tState.roots);
+			const auto iCpu = ProcessCpu();
+			Snapshot tSnapshot = BuildSnapshotLocked(tState, iCpu);
 
 			tState.history[tState.sequence % HistoryCapacity] = std::move(tSnapshot);
 			++tState.sequence;
 			tState.cpuAtStart = iCpu;
 			tState.elapsedMs = tState.framePeakMs = 0;
+			tState.windowWorkersMs = 0;
 			tState.frames = 0;
 			for (const auto& pNode : tState.roots)
 				ResetWindow(*pNode);
@@ -215,15 +386,28 @@ namespace Profiler
 			tFile << '"';
 		}
 
+		const char* RowKind(const Row& tRow) noexcept
+		{
+			if (tRow.isWorker) return "worker";
+			if (tRow.isEngine) return "engine";
+			return "feature";
+		}
+
 		void WriteRow(std::ostream& tFile, const Snapshot& tSnapshot, const Row& tRow, const std::vector<const Row*>& vParents)
 		{
+			const double flCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
+			const double flShare = tSnapshot.frameMs > 0.0 ? (tRow.avgMs * 100.0 / tSnapshot.frameMs) : 0.0;
+			const double flUsPerCall = tRow.totalCalls ? 1000.0 * double(tSnapshot.frames) / double(tRow.totalCalls) : 0.0;
+
 			tFile << tSnapshot.sequence << ',' << tSnapshot.frames << ',' << tSnapshot.elapsedMs << ','
-				<< tSnapshot.processCpuMs << ',' << tSnapshot.frameMs << ',' << tSnapshot.framePeakMs << ','
-				<< tSnapshot.featuresMs << ',' << tRow.depth << ',';
+				<< tSnapshot.processCpuMs << ',' << flCores << ',' << tSnapshot.frameMs << ',' << tSnapshot.framePeakMs << ','
+				<< tSnapshot.featuresMs << ',' << tSnapshot.engineMs << ',' << tSnapshot.workersMs << ','
+				<< tRow.depth << ',' << RowKind(tRow) << ',';
 			WriteField(tFile, tRow.name);
 			tFile << ',';
 			WriteField(tFile, vParents.empty() ? std::string_view{} : std::string_view(vParents.back()->name));
 			tFile << ',';
+
 			std::string sPath;
 			const auto AppendName = [&](std::string_view sName)
 			{
@@ -240,30 +424,67 @@ namespace Profiler
 				AppendName(pParent->name);
 			AppendName(tRow.name);
 			WriteField(tFile, sPath);
-			const double flUsPerCall = tRow.totalCalls ? 1000.0 * double(tSnapshot.frames) / double(tRow.totalCalls) : 0.0;
-			tFile << ',' << tRow.avgMs << ',' << tRow.peakMs << ',' << tRow.inclusiveAvgMs << ','
-				<< tRow.inclusivePeakMs << ',' << tRow.callsPerFrame << ',' << tRow.totalCalls << ','
+
+			tFile << ',' << tRow.avgMs << ',' << tRow.peakMs << ',' << tRow.sessionPeakMs << ','
+				<< tRow.inclusiveAvgMs << ',' << tRow.inclusivePeakMs << ',' << tRow.maxCallMs << ','
+				<< tRow.callsPerFrame << ',' << tRow.totalCalls << ','
 				<< tRow.avgMs * flUsPerCall << ',' << tRow.inclusiveAvgMs * flUsPerCall << ','
-				<< (tSnapshot.elapsedMs > 0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0) << '\n';
+				<< flShare << ','
+				<< tRow.work.items << ',' << tRow.work.cacheHits << ',' << tRow.work.cacheMisses << ',' << tRow.work.capacityGrowths << '\n';
 		}
 	}
 
-	Scope::Scope(const char* name) noexcept
+	ThreadSlot::~ThreadSlot()
 	{
-		if (!name || !*name || s_iDepth == MaxDepth || s_bShutdown.load(std::memory_order_relaxed))
+		if (s_bShutdown.load(std::memory_order_acquire))
 			return;
 		try
 		{
-			auto pNode = FindNode(s_iDepth ? s_aScopes[s_iDepth - 1].node : nullptr, name);
+			auto& tState = GetState();
+			std::lock_guard tStateLock(tState.mutex);
+			std::lock_guard tTreeLock(treeMutex);
+			FrameDrainTotals tDummy = {};
+			for (const auto& pNode : roots)
+			{
+				if (isWorker)
+				{
+					MergedNode* pWorkers = FindOrCreateMerged(tState.roots, "Workers", false, true);
+					if (!threadName.empty())
+					{
+						MergedNode* pThread = FindOrCreateMerged(pWorkers->children, threadName, false, true);
+						DrainThreadNode(*pNode, pThread->children, true, false, tDummy);
+					}
+					else
+					{
+						DrainThreadNode(*pNode, pWorkers->children, true, false, tDummy);
+					}
+				}
+				else
+				{
+					DrainThreadNode(*pNode, tState.roots, false, false, tDummy);
+				}
+			}
+			std::erase(tState.slots, this);
+			registered = false;
+		}
+		catch (...) {}
+	}
+
+	Scope::Scope(const char* name, bool isEngine) noexcept
+	{
+		if (!name || !*name || s_iDepth == MaxDepth || s_bShutdown.load(std::memory_order_acquire))
+			return;
+		try
+		{
+			EnsureSlotEpoch(s_tSlot);
+			auto pNode = FindThreadNode(s_tSlot, s_iDepth ? s_aScopes[s_iDepth - 1].node : nullptr, name, isEngine);
 			if (!++s_iToken)
 				++s_iToken;
 			m_iToken = s_iToken;
 			m_iIndex = s_iDepth;
-			s_aScopes[s_iDepth++] = { pNode, Now(), 0, m_iToken };
+			s_aScopes[s_iDepth++] = { pNode, Now(), 0, m_iToken, {} };
 		}
-		catch (...)
-		{
-		}
+		catch (...) {}
 	}
 
 	void Scope::Close() noexcept
@@ -272,21 +493,50 @@ namespace Profiler
 			return;
 		const auto iToken = m_iToken;
 		m_iToken = 0;
-		if (s_bShutdown.load(std::memory_order_relaxed) || m_iIndex >= s_iDepth || s_aScopes[m_iIndex].token != iToken)
+		if (s_bShutdown.load(std::memory_order_acquire) || m_iIndex >= s_iDepth || s_aScopes[m_iIndex].token != iToken)
 			return;
 		const auto iNow = Now();
 		while (s_iDepth > m_iIndex)
 		{
 			const auto& tScope = s_aScopes[--s_iDepth];
 			const auto iInclusive = std::max<std::int64_t>(0, iNow - tScope.start);
+			const auto iSelf = std::max<std::int64_t>(0, iInclusive - tScope.child);
 			if (s_iDepth)
 				s_aScopes[s_iDepth - 1].child += iInclusive;
-			auto& tCounter = tScope.node->counter;
-			std::lock_guard tLock(tCounter);
-			tCounter.self += std::max<std::int64_t>(0, iInclusive - tScope.child);
-			tCounter.inclusive += iInclusive;
-			++tCounter.calls;
+			auto& tPending = tScope.node->pending;
+			tPending.self.fetch_add(iSelf, std::memory_order_relaxed);
+			tPending.inclusive.fetch_add(iInclusive, std::memory_order_relaxed);
+			tPending.UpdateMaxCall(iInclusive);
+			tPending.calls.fetch_add(1, std::memory_order_relaxed);
+			if (tScope.work.items) tPending.items.fetch_add(tScope.work.items, std::memory_order_relaxed);
+			if (tScope.work.cacheHits) tPending.hits.fetch_add(tScope.work.cacheHits, std::memory_order_relaxed);
+			if (tScope.work.cacheMisses) tPending.misses.fetch_add(tScope.work.cacheMisses, std::memory_order_relaxed);
+			if (tScope.work.capacityGrowths) tPending.growths.fetch_add(tScope.work.capacityGrowths, std::memory_order_relaxed);
 		}
+	}
+
+	void SetThreadInfo(const char* name, bool isWorker) noexcept
+	{
+		if (s_bShutdown.load(std::memory_order_acquire))
+			return;
+		try
+		{
+			s_tSlot.threadName = name ? name : "";
+			s_tSlot.isWorker = isWorker;
+			EnsureSlotRegistered(s_tSlot);
+		}
+		catch (...) {}
+	}
+
+	void AddWork(WorkCounts work) noexcept
+	{
+		if (!s_iDepth || s_bShutdown.load(std::memory_order_acquire))
+			return;
+		auto& tWork = s_aScopes[s_iDepth - 1].work;
+		tWork.items += work.items;
+		tWork.cacheHits += work.cacheHits;
+		tWork.cacheMisses += work.cacheMisses;
+		tWork.capacityGrowths += work.capacityGrowths;
 	}
 
 	unsigned CaptureDepth() noexcept
@@ -301,7 +551,7 @@ namespace Profiler
 
 	void EndFrame() noexcept
 	{
-		if (s_bShutdown.load(std::memory_order_relaxed))
+		if (s_bShutdown.load(std::memory_order_acquire))
 			return;
 		try
 		{
@@ -309,44 +559,161 @@ namespace Profiler
 			std::lock_guard tLock(tState.mutex);
 			const auto iNow = Now();
 			const bool bFirstFrame = !tState.lastFrame;
-			for (const auto& pNode : tState.roots)
-				Accumulate(*pNode, bFirstFrame);
+
+			FrameDrainTotals tTotals = {};
+			for (ThreadSlot* pSlot : tState.slots)
+			{
+				if (!pSlot)
+					continue;
+				std::lock_guard tTreeLock(pSlot->treeMutex);
+				if (pSlot->epoch != s_uResetEpoch.load(std::memory_order_acquire))
+					continue;
+				for (const auto& pNode : pSlot->roots)
+				{
+					if (pSlot->isWorker)
+					{
+						MergedNode* pWorkers = FindOrCreateMerged(tState.roots, "Workers", false, true);
+						if (!pSlot->threadName.empty())
+						{
+							MergedNode* pThread = FindOrCreateMerged(pWorkers->children, pSlot->threadName, false, true);
+							DrainThreadNode(*pNode, pThread->children, true, bFirstFrame, tTotals);
+						}
+						else
+						{
+							DrainThreadNode(*pNode, pWorkers->children, true, bFirstFrame, tTotals);
+						}
+					}
+					else
+					{
+						DrainThreadNode(*pNode, tState.roots, false, bFirstFrame, tTotals);
+					}
+				}
+			}
+
 			if (bFirstFrame)
 			{
 				tState.lastFrame = iNow;
 				tState.cpuAtStart = ProcessCpu();
 				return;
 			}
+
 			const double flFrame = ToMs(iNow - tState.lastFrame);
 			tState.lastFrame = iNow;
 			tState.elapsedMs += flFrame;
 			tState.framePeakMs = std::max(tState.framePeakMs, flFrame);
+			tState.sessionFramePeakMs = std::max(tState.sessionFramePeakMs, flFrame);
+			tState.windowWorkersMs += tTotals.workersMs;
 			++tState.frames;
+
+			tState.frameGraph[tState.frameGraphHead] = { flFrame, tTotals.featuresMs, tTotals.engineMs, tTotals.workersMs };
+			tState.frameGraphHead = (tState.frameGraphHead + 1) % FrameGraphCapacity;
+			tState.frameGraphCount = std::min(tState.frameGraphCount + 1, FrameGraphCapacity);
+
 			if (tState.elapsedMs >= WindowMs)
 				Publish(tState);
 		}
-		catch (...)
+		catch (...) {}
+	}
+
+	void Reset() noexcept
+	{
+		if (s_bShutdown.load(std::memory_order_acquire))
+			return;
+		try
 		{
+			auto& tState = GetState();
+			std::lock_guard tLock(tState.mutex);
+			s_uResetEpoch.fetch_add(1, std::memory_order_acq_rel);
+			tState.roots.clear();
+			tState.sequence = 0;
+			tState.cpuAtStart = ProcessCpu();
+			tState.lastFrame = Now();
+			tState.elapsedMs = tState.framePeakMs = tState.sessionFramePeakMs = tState.windowWorkersMs = 0;
+			tState.frames = 0;
+			tState.frameGraphHead = tState.frameGraphCount = 0;
+			for (auto& tSnap : tState.history)
+				tSnap = Snapshot{};
+			Log::Info("profiler", "Profiler counters and history reset");
 		}
+		catch (...) {}
 	}
 
 	Snapshot GetSnapshot()
 	{
 		auto& tState = GetState();
 		std::lock_guard tLock(tState.mutex);
-		return tState.sequence ? tState.history[(tState.sequence - 1) % HistoryCapacity] : Snapshot{};
+		if (tState.sequence)
+			return tState.history[(tState.sequence - 1) % HistoryCapacity];
+		if (tState.frames)
+		{
+			SortMergedRoots(tState.roots);
+			return BuildSnapshotLocked(tState, ProcessCpu());
+		}
+		return Snapshot{};
+	}
+
+	std::vector<FrameSample> GetFrameHistory()
+	{
+		auto& tState = GetState();
+		std::lock_guard tLock(tState.mutex);
+		std::vector<FrameSample> vOut;
+		vOut.reserve(tState.frameGraphCount);
+		const size_t iStart = (tState.frameGraphHead + FrameGraphCapacity - tState.frameGraphCount) % FrameGraphCapacity;
+		for (size_t i = 0; i < tState.frameGraphCount; ++i)
+			vOut.push_back(tState.frameGraph[(iStart + i) % FrameGraphCapacity]);
+		return vOut;
+	}
+
+	std::string FormatSummary(const Snapshot& tSnapshot, size_t iMaxHotspots)
+	{
+		if (!tSnapshot.frames)
+			return "No profiler data yet.";
+
+		const double flFPS = tSnapshot.frameMs > 0.0 ? 1000.0 / tSnapshot.frameMs : 0.0;
+		const double flShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.featuresMs / tSnapshot.frameMs : 0.0;
+		const double flCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
+
+		std::ostringstream tStream;
+		tStream.imbue(std::locale::classic());
+		tStream << std::format(
+			"Frame: {:.2f} ms ({:.0f} FPS) | Peak: {:.2f} ms (Session: {:.2f} ms)\n"
+			"Cheat: {:.3f} ms ({:.1f}%) | Engine: {:.2f} ms | Workers: {:.2f} ms | CPU: {:.2f} cores\n\n",
+			tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs, tSnapshot.sessionFramePeakMs,
+			tSnapshot.featuresMs, flShare, tSnapshot.engineMs, tSnapshot.workersMs, flCores);
+
+		std::vector<const Row*> vHot;
+		vHot.reserve(tSnapshot.rows.size());
+		for (const auto& tRow : tSnapshot.rows)
+		{
+			if (!tRow.isEngine && !tRow.isWorker && !tRow.idle)
+				vHot.push_back(&tRow);
+		}
+		std::sort(vHot.begin(), vHot.end(), [](const Row* a, const Row* b) { return a->avgMs > b->avgMs; });
+		if (vHot.size() > iMaxHotspots)
+			vHot.resize(iMaxHotspots);
+
+		tStream << "Top Cheat Hotspots (self ms/frame):\n";
+		for (const Row* pRow : vHot)
+		{
+			tStream << std::format(
+				"  {:<36} avg {:>7.3f} ms  peak {:>7.3f} ms  incl {:>7.3f} ms  calls/f {:>6.2f}\n",
+				pRow->name, pRow->avgMs, pRow->peakMs, pRow->inclusiveAvgMs, pRow->callsPerFrame);
+		}
+		return tStream.str();
 	}
 
 	bool ExportCSV(const std::filesystem::path& path)
 	{
-		if (path.empty() || s_bShutdown.load(std::memory_order_relaxed))
+		if (path.empty() || s_bShutdown.load(std::memory_order_acquire))
 			return false;
+
 		std::filesystem::path tTemporary;
 		bool bTemporaryCreated = false;
 		try
 		{
 			static std::mutex tExportMutex;
 			std::lock_guard tExportLock(tExportMutex);
+
 			std::vector<Snapshot> vHistory;
 			{
 				auto& tState = GetState();
@@ -355,59 +722,86 @@ namespace Profiler
 				vHistory.reserve(size_t(iCount));
 				for (auto i = tState.sequence - iCount; i < tState.sequence; ++i)
 					vHistory.push_back(tState.history[i % HistoryCapacity]);
+				if (vHistory.empty() && tState.frames)
+				{
+					SortMergedRoots(tState.roots);
+					vHistory.push_back(BuildSnapshotLocked(tState, ProcessCpu()));
+				}
 			}
 			if (vHistory.empty())
 				return false;
 
+			std::error_code tError;
+			if (path.has_parent_path())
+				std::filesystem::create_directories(path.parent_path(), tError);
+
 			tTemporary = path;
 			tTemporary += L".tmp";
-			std::ofstream tFile(tTemporary, std::ios::binary | std::ios::trunc);
-			if (!tFile)
-				return false;
-			bTemporaryCreated = true;
-			tFile.imbue(std::locale::classic());
-			tFile.precision(9);
-			tFile << "sequence,frames,elapsed_ms,process_cpu_ms,frame_avg_ms,frame_peak_ms,features_avg_ms,depth,section,section_parent,section_path,avg_ms,peak_ms,scope_inclusive_avg_ms,scope_inclusive_peak_ms,calls_per_frame,calls_total,exclusive_us_per_call,inclusive_us_per_call,process_cpu_cores\n";
+
+			std::ostringstream tBuffer;
+			tBuffer.imbue(std::locale::classic());
+			tBuffer.precision(9);
+			tBuffer << "sequence,frames,elapsed_ms,process_cpu_ms,process_cpu_cores,frame_avg_ms,frame_peak_ms,features_avg_ms,engine_avg_ms,workers_avg_ms,depth,kind,section,section_parent,section_path,avg_ms,peak_ms,session_peak_ms,scope_inclusive_avg_ms,scope_inclusive_peak_ms,max_call_ms,calls_per_frame,calls_total,exclusive_us_per_call,inclusive_us_per_call,frame_share_pct,items,cache_hits,cache_misses,capacity_growth_observations\n";
+
 			std::vector<const Row*> vParents;
 			vParents.reserve(MaxDepth);
 			for (const auto& tSnapshot : vHistory)
 			{
 				vParents.clear();
 				if (tSnapshot.rows.empty())
-					WriteRow(tFile, tSnapshot, Row{}, vParents);
+					WriteRow(tBuffer, tSnapshot, Row{}, vParents);
 				else
+				{
 					for (const auto& tRow : tSnapshot.rows)
 					{
 						vParents.resize(tRow.depth);
-						WriteRow(tFile, tSnapshot, tRow, vParents);
+						WriteRow(tBuffer, tSnapshot, tRow, vParents);
 						vParents.push_back(&tRow);
 					}
+				}
 			}
-			tFile.close();
-			if (tFile && MoveFileExW(tTemporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+
+			const std::string sData = tBuffer.str();
+			FILE* pFile = nullptr;
+			if (_wfopen_s(&pFile, tTemporary.c_str(), L"wb") != 0 || !pFile)
+				return false;
+			bTemporaryCreated = true;
+
+			const bool bWrote = std::fwrite(sData.data(), 1, sData.size(), pFile) == sData.size();
+			const bool bClosed = std::fclose(pFile) == 0;
+			if (bWrote && bClosed && MoveFileExW(tTemporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+			{
+				Log::Info("profiler", "Exported {} window(s) to {}", vHistory.size(), path.string());
 				return true;
+			}
 		}
-		catch (...)
-		{
-		}
+		catch (...) {}
+
 		if (bTemporaryCreated)
 			DeleteFileW(tTemporary.c_str());
+		Log::Warn("profiler", "Failed to export profiler CSV to {}", path.string());
 		return false;
 	}
 
 	void Shutdown() noexcept
 	{
-		s_bShutdown.store(true, std::memory_order_relaxed);
-		auto& tState = GetState();
-		std::lock_guard tLock(tState.mutex);
-		for (auto& tSnapshot : tState.history)
-			tSnapshot = Snapshot{};
-		std::vector<std::unique_ptr<Node>>{}.swap(tState.roots);
-		tState.sequence = tState.cpuAtStart = 0;
-		tState.lastFrame = 0;
-		tState.elapsedMs = tState.framePeakMs = 0;
-		tState.frames = 0;
-		s_iDepth = 0;
-		s_aCache = {};
+		s_bShutdown.store(true, std::memory_order_release);
+		try
+		{
+			auto& tState = GetState();
+			std::lock_guard tLock(tState.mutex);
+			for (auto& tSnapshot : tState.history)
+				tSnapshot = Snapshot{};
+			std::vector<std::unique_ptr<MergedNode>>{}.swap(tState.roots);
+			tState.slots.clear();
+			tState.sequence = tState.cpuAtStart = 0;
+			tState.lastFrame = 0;
+			tState.elapsedMs = tState.framePeakMs = tState.sessionFramePeakMs = tState.windowWorkersMs = 0;
+			tState.frames = 0;
+			tState.frameGraphHead = tState.frameGraphCount = 0;
+			s_iDepth = 0;
+			s_aCache.fill(nullptr);
+		}
+		catch (...) {}
 	}
 }

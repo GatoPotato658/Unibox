@@ -1,6 +1,7 @@
 #include "BytePatches.h"
 
 #include "../Core/Core.h"
+#include "../Utils/Log/Log.h"
 #include <cstring>
 #include <format>
 
@@ -139,6 +140,11 @@ bool CBytePatches::Initialize()
 		if (!tPatch.Initialize())
 			bFail = true;
 	}
+
+	if (bFail)
+		Log::Error("patches", "BytePatch initialization failed ({} patches)", m_vPatches.size());
+	else
+		Log::Info("patches", "Applied {} byte patches", m_vPatches.size());
 
 	return !bFail;
 }

@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 
 struct animevent_t
@@ -68,11 +69,15 @@ MAKE_HOOK(CBasePlayer_ItemPostFrame, S::CBasePlayer_ItemPostFrame(), void,
 	void* rcx)
 {
 	DEBUG_RETURN(CBasePlayer_ItemPostFrame, rcx);
+	PERF_SCOPE("Hook.ItemPostFrame");
 
 	auto pLocal = reinterpret_cast<CTFPlayer*>(rcx);
 	auto pWeapon = H::Entities.GetWeapon();
 	if (!pWeapon)
+	{
+		PERF_ENGINE_SCOPE("Engine.ItemPostFrame");
 		return CALL_ORIGINAL(rcx);
+	}
 
 	switch (pWeapon->GetWeaponID())
 	{
@@ -115,7 +120,10 @@ MAKE_HOOK(CBasePlayer_ItemPostFrame, S::CBasePlayer_ItemPostFrame(), void,
 			return CALL_ORIGINAL(rcx);
 	}
 
-	CALL_ORIGINAL(rcx);
+	{
+		PERF_ENGINE_SCOPE("Engine.ItemPostFrame");
+		CALL_ORIGINAL(rcx);
+	}
 	pWeapon->IncrementAmmo();
 	pWeapon->m_bReloadedThroughAnimEvent() = true;
 }

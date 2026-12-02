@@ -2,6 +2,7 @@
 #include "../Memory/Memory.h"
 #include "../../Core/Core.h"
 #include "../../SDK/Definitions/Interfaces.h"
+#include "../Log/Log.h"
 #include <string>
 #include <format>
 #include <vector>
@@ -134,6 +135,11 @@ bool CInterfaces::Initialize()
 	}
 
 	m_bFailed = !H::Interfaces.Initialize() || m_bFailed; // initialize any null interfaces
+
+	if (m_bFailed)
+		Log::Error("interfaces", "Interface initialization failed ({} registered)", InterfaceRegistry().size());
+	else
+		Log::Info("interfaces", "Initialized {} interfaces", InterfaceRegistry().size());
 
 	return !m_bFailed;
 }

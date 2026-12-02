@@ -1,5 +1,6 @@
 #ifndef TEXTMODE
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 #include "../Features/Visuals/UltraToaster/UltraToaster.h"
 
 
@@ -9,12 +10,16 @@ MAKE_HOOK(CStaticPropMgr_DrawStaticProps, S::CStaticPropMgr_DrawStaticProps(), v
 	void* rcx, IClientRenderable** pProps, int count, bool bShadowDepth, bool drawVCollideWireframe)
 {
 	DEBUG_RETURN(CStaticPropMgr_DrawStaticProps, rcx, pProps, count, bShadowDepth, drawVCollideWireframe);
+	PERF_SCOPE("Hook.DrawStaticProps");
 
 	if (bShadowDepth && !drawVCollideWireframe && Vars::Visuals::UltraToaster::PropShadows.Value && UltraToaster::IsActive())
 		return;
 
 	s_bDrawingProps = true;
-	CALL_ORIGINAL(rcx, pProps, count, bShadowDepth, drawVCollideWireframe);
+	{
+		PERF_ENGINE_SCOPE("Engine.DrawStaticProps");
+		CALL_ORIGINAL(rcx, pProps, count, bShadowDepth, drawVCollideWireframe);
+	}
 	s_bDrawingProps = false;
 }
 

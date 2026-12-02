@@ -1,4 +1,6 @@
 #include "../World/World.h"
+#include "../../Utils/Log/Log.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include <numeric>
 
@@ -143,10 +145,14 @@ void CWorld::Cache()
 	if (!m_iNeedsCache)
 		return;
 
-	CacheBoxBrushes();
-	CachePlaneBrushes();
-	CacheProps();
-	CacheEntities();
+	PERF_SCOPE("World.Cache");
+	const size_t uBefore = m_mFaceCache.size();
+	{ PERF_SCOPE("World.CacheBoxBrushes"); CacheBoxBrushes(); }
+	{ PERF_SCOPE("World.CachePlaneBrushes"); CachePlaneBrushes(); }
+	{ PERF_SCOPE("World.CacheProps"); CacheProps(); }
+	{ PERF_SCOPE("World.CacheEntities"); CacheEntities(); }
+	if (m_mFaceCache.size() != uBefore)
+		Log::Info("world", "Cached {} geometry entries (remaining mask: {:#x})", m_mFaceCache.size(), m_iNeedsCache);
 }
 
 void CWorld::CacheBoxBrushes()

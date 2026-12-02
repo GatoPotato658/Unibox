@@ -119,7 +119,7 @@ void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 		{ PERF_SCOPE("Visuals.LocalAnimations"); F::Visuals.LocalAnimations(pLocal, pWeapon, pCmd); }
 #endif
 	}
-	F::EnginePrediction.End(pLocal, pCmd);
+	{ PERF_SCOPE("EnginePrediction.End"); F::EnginePrediction.End(pLocal, pCmd); }
 		{ PERF_SCOPE("Resolver.CreateMove"); F::Resolver.CreateMove(); }
 		{ PERF_SCOPE("NoSpreadHitscan.AskForPlayerPerf"); F::NoSpreadHitscan.AskForPlayerPerf(); }
 	G::Choking = !G::SendPacket, G::LastUserCmd = pCmd;

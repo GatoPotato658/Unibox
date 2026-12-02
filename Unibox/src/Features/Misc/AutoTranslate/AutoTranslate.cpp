@@ -406,6 +406,7 @@ void CAutoTranslate::PushResult(int iEntIndex, const std::string& sName, const s
 
 void CAutoTranslate::WorkerLoop()
 {
+	PERF_THREAD("AutoTranslate", true);
 	while (true)
 	{
 		TranslateJob_t tJob;

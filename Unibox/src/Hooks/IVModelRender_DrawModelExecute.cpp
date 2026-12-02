@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Visuals/Chams/Chams.h"
 #include "../Features/Visuals/Glow/Glow.h"
@@ -16,16 +17,26 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 	IVModelRender* rcx, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld)
 {
 	DEBUG_RETURN(IVModelRender_DrawModelExecute, rcx, pState, pInfo, pBoneToWorld);
+	PERF_SCOPE("Hook.DrawModelExecute");
 
 #ifndef TEXTMODE
 	if (I::EngineVGui->IsGameUIVisible() || SDK::CleanScreenshot()
 		|| F::CameraWindow.m_bDrawing || !F::Materials.m_bLoaded || G::Unload)
+	{
+		PERF_ENGINE_SCOPE("Engine.DrawModelExecute");
 		return CALL_ORIGINAL(rcx, pState, pInfo, pBoneToWorld);
+	}
 
 	if (F::Chams.m_bRendering)
+	{
+		PERF_SCOPE("Chams.RenderHandler");
 		return F::Chams.RenderHandler(rcx, pState, pInfo, pBoneToWorld);
+	}
 	if (F::Glow.m_bRendering)
+	{
+		PERF_SCOPE("Glow.RenderHandler");
 		return F::Glow.RenderHandler(rcx, pState, pInfo, pBoneToWorld);
+	}
 
 	if (F::Chams.m_mEntities.contains(pInfo.entity_index))
 		return;
@@ -34,12 +45,17 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 	auto pEntity = pEntityBase ? pEntityBase->As<CBaseEntity>() : nullptr;
 	if (pEntity && pEntity->IsWearableVM())
 	{
-		F::Glow.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld);
-		if (F::Chams.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld))
+		{ PERF_SCOPE("Glow.RenderViewmodel"); F::Glow.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld); }
+		bool bDrawn = false;
+		{ PERF_SCOPE("Chams.RenderViewmodel"); bDrawn = F::Chams.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld); }
+		if (bDrawn)
 			return;
 	}
 
-	CALL_ORIGINAL(rcx, pState, pInfo, pBoneToWorld);
+	{
+		PERF_ENGINE_SCOPE("Engine.DrawModelExecute");
+		CALL_ORIGINAL(rcx, pState, pInfo, pBoneToWorld);
+	}
 #endif
 }
 
@@ -62,8 +78,13 @@ MAKE_HOOK(CModelRender_SelectLod, S::CModelRender_SelectLod(), int,
 	IVModelRender* rcx, const ModelRenderInfo_t& tInfo, studiohwdata_t* pHardware)
 {
 	DEBUG_RETURN(CModelRender_SelectLod, rcx, tInfo, pHardware);
+	PERF_SCOPE("Hook.SelectLod");
 
-	const int iLod = CALL_ORIGINAL(rcx, tInfo, pHardware);
+	int iLod;
+	{
+		PERF_ENGINE_SCOPE("Engine.SelectLod");
+		iLod = CALL_ORIGINAL(rcx, tInfo, pHardware);
+	}
 	const int iBias = Vars::Visuals::UltraToaster::PlayerLODBias.Value;
 	if (iBias <= 0 || !(tInfo.flags & STUDIO_RENDER)
 		|| (tInfo.flags & (STUDIO_SHADOWDEPTHTEXTURE | STUDIO_SSAODEPTHTEXTURE | STUDIO_WIREFRAME))
@@ -77,6 +98,7 @@ MAKE_HOOK(IVModelRender_DrawModelSetup, U::Memory.GetVirtual(I::ModelRender, 18)
 	IVModelRender* rcx, ModelRenderInfo_t& tInfo, DrawModelState_t* pState, matrix3x4* pCustomBones, matrix3x4** ppBonesOut)
 {
 	DEBUG_RETURN(IVModelRender_DrawModelSetup, rcx, tInfo, pState, pCustomBones, ppBonesOut);
+	PERF_SCOPE("Hook.DrawModelSetup");
 
 	if ((tInfo.flags & STUDIO_SHADOWDEPTHTEXTURE) && Vars::Visuals::UltraToaster::PlayerShadows.Value
 		&& UltraToaster::IsActive() && IsOtherPlayer(tInfo))
@@ -85,6 +107,7 @@ MAKE_HOOK(IVModelRender_DrawModelSetup, U::Memory.GetVirtual(I::ModelRender, 18)
 		return false;
 	}
 
+	PERF_ENGINE_SCOPE("Engine.DrawModelSetup");
 	return CALL_ORIGINAL(rcx, tInfo, pState, pCustomBones, ppBonesOut);
 }
 
@@ -118,6 +141,7 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 	CBaseAnimating* rcx, int flags)
 {
 	DEBUG_RETURN(CBaseAnimating_InternalDrawModel, rcx, flags);
+	PERF_SCOPE("Hook.InternalDrawModel");
 
 	if (Vars::Visuals::UltraToaster::Enabled.Value && Vars::Visuals::UltraToaster::Cosmetics.Value
 		&& rcx->GetClassID() == ETFClassID::CTFWearable && UltraToaster::IsActive()
@@ -133,13 +157,19 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 	}
 
 	if (!s_bDrawingViewmodel)
+	{
+		PERF_ENGINE_SCOPE("Engine.InternalDrawModel");
 		return CALL_ORIGINAL(rcx, flags);
+	}
 
 	int iReturn;
-	F::Glow.RenderViewmodel(rcx, flags);
-	if (F::Chams.RenderViewmodel(rcx, flags, &iReturn))
+	{ PERF_SCOPE("Glow.RenderViewmodel"); F::Glow.RenderViewmodel(rcx, flags); }
+	bool bDrawn = false;
+	{ PERF_SCOPE("Chams.RenderViewmodel"); bDrawn = F::Chams.RenderViewmodel(rcx, flags, &iReturn); }
+	if (bDrawn)
 		return iReturn;
 
+	PERF_ENGINE_SCOPE("Engine.InternalDrawModel");
 	return CALL_ORIGINAL(rcx, 1);
 }
 
@@ -148,13 +178,21 @@ MAKE_HOOK(CBaseViewModel_DrawModel, S::CBaseViewModel_DrawModel(), int,
 	void* rcx, int flags)
 {
 	DEBUG_RETURN(CBaseViewModel_DrawModel, rcx, flags);
+	PERF_SCOPE("Hook.ViewModelDrawModel");
 
 	if (s_bDrawingViewmodel || I::EngineVGui->IsGameUIVisible() || SDK::CleanScreenshot()
 		|| F::CameraWindow.m_bDrawing || !F::Materials.m_bLoaded || G::Unload)
+	{
+		PERF_ENGINE_SCOPE("Engine.ViewModelDrawModel");
 		return CALL_ORIGINAL(rcx, flags);
+	}
 
 	s_bDrawingViewmodel = true;
-	int iReturn = CALL_ORIGINAL(rcx, flags);
+	int iReturn;
+	{
+		PERF_ENGINE_SCOPE("Engine.ViewModelDrawModel");
+		iReturn = CALL_ORIGINAL(rcx, flags);
+	}
 	s_bDrawingViewmodel = false;
 	return iReturn;
 }

@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Visuals/Visuals.h"
 
@@ -8,12 +9,16 @@ MAKE_HOOK(CClientModeShared_OverrideView, U::Memory.GetVirtual(I::ClientModeShar
 	DEBUG_RETURN(CClientModeShared_OverrideView, rcx, pView);
 
 #ifndef TEXTMODE
-	CALL_ORIGINAL(rcx, pView);
+	PERF_SCOPE("Hook.OverrideView");
+	{
+		PERF_ENGINE_SCOPE("Engine.OverrideView");
+		CALL_ORIGINAL(rcx, pView);
+	}
 
 	if (auto pLocal = H::Entities.GetLocal(); pLocal && pView)
 	{
-		F::Visuals.FOV(pLocal, pView);
-		F::Visuals.ThirdPerson(pLocal, pView);
+		{ PERF_SCOPE("Visuals.FOV"); F::Visuals.FOV(pLocal, pView); }
+		{ PERF_SCOPE("Visuals.ThirdPerson"); F::Visuals.ThirdPerson(pLocal, pView); }
 	}
 #endif
 }

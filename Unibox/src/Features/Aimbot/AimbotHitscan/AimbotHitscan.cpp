@@ -1,5 +1,6 @@
 #include "AimbotHitscan.h"
 #include "SpreadOptimizer.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Aimbot.h"
 #include "../../Ticks/Ticks.h"
@@ -440,6 +441,7 @@ TickRecord* CAimbotHitscan::BuildForwardRecord(CTFPlayer* pTarget, const TickRec
 
 int CAimbotHitscan::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const CUserCmd* pCmd)
 {
+	PERF_SCOPE("Hitscan.CanHit");
 	if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Unsimulated && H::Entities.GetChoke(tTarget.m_pEntity->entindex()) > Vars::Aimbot::General::TickTolerance.Value)
 		return false;
 
@@ -916,7 +918,8 @@ void CAimbotHitscan::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pC
 		break;
 	}
 
-	auto vTargets = F::AimbotGlobal.ManageTargets(GetTargets, pLocal, pWeapon, Vars::Aimbot::General::TargetSelectionHitscan.Value);
+	std::vector<Target_t> vTargets;
+	{ PERF_SCOPE("Hitscan.ManageTargets"); vTargets = F::AimbotGlobal.ManageTargets(GetTargets, pLocal, pWeapon, Vars::Aimbot::General::TargetSelectionHitscan.Value); }
 	if (vTargets.empty())
 		return;
 
