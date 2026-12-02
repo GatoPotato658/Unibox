@@ -15,6 +15,7 @@ void CTicks::Reset()
 {
 	m_bDoubletap = m_bRecharge = m_bWarp = m_bRechargeQueue = m_bAntiWarp = m_bTimingUnsure = m_bShifted = false;
 	m_bGoalReached = true;
+	m_bFinalTick = false;
 	m_iShiftedTicks = m_iShiftedGoal = m_iShiftStart = 0;
 	m_iWait = m_iDeficit = 0;
 	m_vShootPos = {};
@@ -292,7 +293,7 @@ void CTicks::Recharge(CTFPlayer* pLocal)
 	}
 
 	if (!Vars::Doubletap::RechargeTicks.Value && !bPassive && !m_bRechargeQueue
-		|| m_bDoubletap || m_bWarp || m_iShiftedTicks == m_iMaxShift)
+		|| m_bDoubletap || m_bWarp || m_iShiftedTicks >= m_iMaxShift)
 		return;
 
 	m_bRecharge = true;
@@ -311,12 +312,15 @@ void CTicks::Warp()
 		return;
 
 	m_bWarp = false;
+	if (!m_bFinalTick || !CanSendMove(true))
+		return;
 	if (!Vars::Doubletap::Warp.Value && !ShouldPeekWarp()
 		|| !m_iShiftedTicks || m_bDoubletap || m_bRecharge)
 		return;
 
 	m_bWarp = true;
-	m_iShiftedGoal = std::max(m_iShiftedTicks - Vars::Doubletap::WarpRate.Value + 1, 0);
+	const int iShift = std::min(Vars::Doubletap::WarpRate.Value, std::max(std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - I::ClientState->chokedcommands, 0));
+	m_iShiftedGoal = std::max(m_iShiftedTicks - iShift + 1, 0);
 }
 
 void CTicks::Doubletap(CTFPlayer* pLocal, CUserCmd* pCmd)
@@ -324,6 +328,10 @@ void CTicks::Doubletap(CTFPlayer* pLocal, CUserCmd* pCmd)
 	if (!m_bGoalReached)
 		return;
 
+	if (m_bDoubletap && m_iShiftedTicks != m_iShiftStart)
+		return;
+	if (!m_bFinalTick || !CanSendMove(true))
+		return;
 	if (!Vars::Doubletap::Doubletap.Value
 		|| m_iWait || m_bWarp || m_bRecharge)
 		return;
@@ -336,7 +344,8 @@ void CTicks::Doubletap(CTFPlayer* pLocal, CUserCmd* pCmd)
 		return;
 
 	m_bDoubletap = true;
-	m_iShiftedGoal = std::max(m_iShiftedTicks - Vars::Doubletap::TickLimit.Value + 1, 0);
+	const int iShift = std::min(Vars::Doubletap::TickLimit.Value, std::max(std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - I::ClientState->chokedcommands, 0));
+	m_iShiftedGoal = std::max(m_iShiftedTicks - iShift + 1, 0);
 	if (Vars::Doubletap::AntiWarp.Value)
 		m_bAntiWarp = pLocal->m_hGroundEntity();
 }
@@ -447,6 +456,18 @@ void CTicks::SendMoveFunc()
 	}
 }
 
+bool CTicks::CanSendMove(bool bFinalTick)
+{
+	if (!I::ClientState->m_NetChannel || I::DemoPlayer->IsPlayingBack())
+		return false;
+
+	static auto host_limitlocal = H::ConVars.FindVar("host_limitlocal");
+	if (I::ClientState->m_NetChannel->IsLoopback() && !host_limitlocal->GetInt())
+		return true;
+
+	return bFinalTick && PacketTime(true) >= I::ClientState->m_flNextCmdTime && I::ClientState->m_NetChannel->CanPacket();
+}
+
 void CTicks::MoveFunc(float accumulated_extra_samples, bool bFinalTick)
 {
 	PERF_SCOPE("Ticks.MoveFunc");
@@ -462,7 +483,8 @@ void CTicks::MoveFunc(float accumulated_extra_samples, bool bFinalTick)
 	if (I::ClientState->m_nSignonState < SIGNONSTATE_CONNECTED || !S::Host_ShouldRun.Call<bool>())
 		return;
 
-	G::SendPacket = true;
+	const bool bCanSendPacket = CanSendMove(bFinalTick);
+	G::SendPacket = bCanSendPacket;
 
 	if (I::DemoPlayer->IsPlayingBack())
 	{
@@ -472,11 +494,7 @@ void CTicks::MoveFunc(float accumulated_extra_samples, bool bFinalTick)
 		G::SendPacket = false;
 	}
 
-	static auto host_limitlocal = H::ConVars.FindVar("host_limitlocal");
 	double net_time = *reinterpret_cast<double*>(U::Memory.RelToAbs(S::net_time(), 4));
-	if ((!I::ClientState->m_NetChannel->IsLoopback() || host_limitlocal->GetInt()) &&
-		(net_time < I::ClientState->m_flNextCmdTime || !I::ClientState->m_NetChannel->CanPacket() || !bFinalTick))
-		G::SendPacket = false;
 
 	if (I::ClientState->m_nSignonState == SIGNONSTATE_FULL)
 	{
@@ -484,6 +502,12 @@ void CTicks::MoveFunc(float accumulated_extra_samples, bool bFinalTick)
 		if (RecordFix(I::ClientState->lastoutgoingcommand + 1, I::ClientState->chokedcommands + 1) && I::ClientState->chokedcommands)
 			I::Prediction->m_nCommandsPredicted = 0;
 		F::CreateMove.Run(nNextCommandNr, TICK_INTERVAL - accumulated_extra_samples);
+		if (!bCanSendPacket)
+			G::SendPacket = false;
+		else if (I::ClientState->chokedcommands >= std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - 1)
+			G::SendPacket = true;
+		else if (m_bDoubletap || m_bWarp && G::Attacking != 1)
+			G::SendPacket = bFinalTick && m_iShiftedTicks == m_iShiftedGoal;
 
 		if (I::DemoRecorder->IsRecording())
 			I::DemoRecorder->RecordUserInput(nNextCommandNr);
@@ -554,37 +578,51 @@ void CTicks::MoveFunc(float accumulated_extra_samples, bool bFinalTick)
 
 void CTicks::Move(float accumulated_extra_samples, bool bFinalTick)
 {
+	m_bFinalTick = bFinalTick;
 	m_iSendTick++;
 	m_dSendClock = m_iLastSendTick < 0 ? ClockNow() : m_dLastSendClock + (m_iSendTick - m_iLastSendTick);
 
 	MoveManage();
 
-	while (m_iShiftedTicks > m_iMaxShift)
-		MoveFunc(accumulated_extra_samples, false);
+	m_iShiftedTicks = std::min(m_iShiftedTicks, m_iMaxShift);
 	m_iShiftedTicks = std::max(m_iShiftedTicks, 0) + 1;
 
 	m_iShiftedGoal = std::clamp(m_iShiftedGoal, 0, m_iMaxShift);
 	if (m_iShiftedTicks > m_iShiftedGoal) // normal use/doubletap/teleport
 	{
-		m_iShiftStart = m_iShiftedTicks - 1;
-		m_bShifted = false;
-
-		while (m_iShiftedTicks > m_iShiftedGoal)
+		if (m_bGoalReached)
 		{
-			m_bShifted |= m_iShiftedTicks - 1 != m_iShiftedGoal;
-			MoveFunc(accumulated_extra_samples, m_iShiftedTicks - 1 == m_iShiftedGoal);
+			m_iShiftStart = m_iShiftedTicks - 1;
+			m_bShifted = false;
 		}
 
-		m_bGoalReached = true;
-		m_bAntiWarp = m_bTimingUnsure = false;
-		if (m_bWarp)
-			m_iDeficit = 0;
+		int iAvailable = std::max(std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - I::ClientState->chokedcommands, 0);
+		if (!CanSendMove(bFinalTick))
+			iAvailable = std::max(iAvailable - 1, 0);
+		int iMade = 0;
+		while (m_iShiftedTicks > m_iShiftedGoal && iMade < iAvailable)
+		{
+			m_bShifted |= m_iShiftedTicks - 1 != m_iShiftedGoal;
+			const bool bLast = iMade + 1 == iAvailable || m_iShiftedTicks - 1 == m_iShiftedGoal;
+			MoveFunc(accumulated_extra_samples, bFinalTick && bLast);
+			iMade++;
+		}
 
-		m_bDoubletap = m_bWarp = false;
+		m_bGoalReached = m_iShiftedTicks == m_iShiftedGoal
+			&& (!(m_bDoubletap || m_bWarp) || !I::ClientState->chokedcommands);
+		if (m_bGoalReached)
+		{
+			m_bAntiWarp = m_bTimingUnsure = false;
+			if (m_bWarp)
+				m_iDeficit = 0;
+
+			m_bDoubletap = m_bWarp = false;
+		}
 	}
 	else // else recharge, run once if we have any choked ticks
 	{
-		if (I::ClientState->chokedcommands)
+		if (I::ClientState->chokedcommands
+			&& I::ClientState->chokedcommands < std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - !CanSendMove(bFinalTick))
 			MoveFunc(accumulated_extra_samples, bFinalTick);
 	}
 }
@@ -595,6 +633,14 @@ void CTicks::MoveManage()
 	auto pLocal = H::Entities.GetLocal();
 	if (!pLocal)
 		return;
+
+	static auto sv_maxusrcmdprocessticks = H::ConVars.FindVar("sv_maxusrcmdprocessticks");
+	m_iMaxUsrCmdProcessTicks = sv_maxusrcmdprocessticks->GetInt();
+	if (m_iMaxUsrCmdProcessTicks <= 0)
+		m_iMaxUsrCmdProcessTicks = MAX_COMMANDS;
+	if (F::AntiCheatCompatibility.Active())
+		m_iMaxUsrCmdProcessTicks = std::min(m_iMaxUsrCmdProcessTicks, 8);
+	m_iMaxShift = std::max(std::min({ m_iMaxUsrCmdProcessTicks - (F::AntiAim.YawOn() ? F::AntiAim.AntiAimTicks() : 0), Vars::Doubletap::RechargeLimit.Value, MAX_COMMANDS }), 1);
 
 	Recharge(pLocal);
 	Warp();
@@ -619,23 +665,17 @@ void CTicks::MoveManage()
 	}
 	else
 		m_iWait = -1;
-
-	static auto sv_maxusrcmdprocessticks = H::ConVars.FindVar("sv_maxusrcmdprocessticks");
-	m_iMaxUsrCmdProcessTicks = sv_maxusrcmdprocessticks->GetInt();
-	if (F::AntiCheatCompatibility.Active())
-		m_iMaxUsrCmdProcessTicks = std::min(m_iMaxUsrCmdProcessTicks, 8);
-	m_iMaxShift = m_iMaxUsrCmdProcessTicks - std::max(m_iMaxUsrCmdProcessTicks - Vars::Doubletap::RechargeLimit.Value, 0) - (F::AntiAim.YawOn() ? F::AntiAim.AntiAimTicks() : 0);
-	m_iMaxShift = std::max(m_iMaxShift, 1);
 }
 
 void CTicks::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
 	Doubletap(pLocal, pCmd);
 	const bool bPeekWarp = ShouldPeekWarp();
-	if (bPeekWarp && !m_bDoubletap && !m_bRecharge && !m_bWarp && m_iShiftedTicks > 0)
+	if (bPeekWarp && m_bFinalTick && CanSendMove(true) && !m_bDoubletap && !m_bRecharge && !m_bWarp && m_iShiftedTicks > 0)
 	{
 		m_bWarp = true;
-		m_iShiftedGoal = std::max(m_iShiftedTicks - Vars::Doubletap::WarpRate.Value + 1, 0);
+		const int iShift = std::min(Vars::Doubletap::WarpRate.Value, std::max(std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - I::ClientState->chokedcommands, 0));
+		m_iShiftedGoal = std::max(m_iShiftedTicks - iShift + 1, 0);
 	}
 	else if (m_bWarp && !Vars::Doubletap::Warp.Value && !bPeekWarp)
 		m_iShiftedGoal = m_iShiftedTicks;
@@ -673,7 +713,7 @@ void CTicks::ManagePacket(CUserCmd* pCmd)
 		}
 
 		G::SendPacket = m_iShiftedGoal == m_iShiftedTicks;
-		if (I::ClientState->chokedcommands >= 21) // prevent overchoking
+		if (I::ClientState->chokedcommands >= std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - 1) // prevent overchoking
 			G::SendPacket = true;
 	}
 }
@@ -709,7 +749,7 @@ void CTicks::End(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 bool CTicks::CanChoke(bool bCanShift, int iMaxTicks)
 {
-	bool bCanChoke = I::ClientState->chokedcommands < 21;
+	bool bCanChoke = I::ClientState->chokedcommands < std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - 1;
 	if (bCanChoke && !bCanShift)
 		bCanChoke = m_iShiftedTicks + I::ClientState->chokedcommands < iMaxTicks;
 	return bCanChoke;
@@ -731,18 +771,20 @@ int CTicks::GetTicks(CTFWeaponBase* pWeapon)
 	if (!CanShift(pWeapon))
 		return 0;
 
-	return std::min(Vars::Doubletap::TickLimit.Value - 1, m_iMaxShift);
+	return std::max(std::min({ Vars::Doubletap::TickLimit.Value - 1, m_iShiftedTicks, m_iMaxShift, m_iMaxUsrCmdProcessTicks - I::ClientState->chokedcommands - 1, MAX_COMMANDS - I::ClientState->chokedcommands - 1 }), 0);
 }
 
 bool CTicks::CanShift(CTFWeaponBase* pWeapon)
 {
-	const int iTicks = std::min(m_iShiftedTicks + 1, MAX_PACKET_COMMANDS);
-	return iTicks >= Vars::Doubletap::TickLimit.Value || pWeapon && GetShotsWithinPacket(pWeapon, iTicks) > 1;
+	if (!m_bFinalTick || !CanSendMove(true))
+		return false;
+	const int iTicks = std::min(m_iShiftedTicks + 1, std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - I::ClientState->chokedcommands);
+	return iTicks >= std::min(Vars::Doubletap::TickLimit.Value, MAX_COMMANDS) || pWeapon && iTicks > 0 && GetShotsWithinPacket(pWeapon, iTicks) > 1;
 }
 
 int CTicks::GetShotsWithinPacket(CTFWeaponBase* pWeapon, int iTicks)
 {
-	iTicks = std::min(m_iMaxShift + 1, iTicks);
+	iTicks = std::min({ m_iMaxShift + 1, iTicks, m_iMaxUsrCmdProcessTicks, MAX_COMMANDS });
 
 	int iDelay = 1;
 	switch (pWeapon->GetWeaponID())
@@ -801,7 +843,7 @@ void CTicks::CacheDrawInfo(CTFPlayer* pLocal)
 
 	const int iAntiAimTicks = std::clamp(F::AntiAim.YawOn() ? F::AntiAim.AntiAimTicks() : 0, 0, std::max(m_iMaxUsrCmdProcessTicks, 0));
 	const int iChokedTicks = std::max(I::ClientState->chokedcommands - iAntiAimTicks, 0);
-	const int iMaxTicks = std::max(m_iMaxUsrCmdProcessTicks - iAntiAimTicks, 0);
+	const int iMaxTicks = std::clamp(m_iMaxUsrCmdProcessTicks - iAntiAimTicks, 0, MAX_COMMANDS);
 	m_tDrawCache.Set({ std::clamp(m_iShiftedTicks + iChokedTicks, 0, iMaxTicks), iMaxTicks, m_iWait != 0, true });
 }
 

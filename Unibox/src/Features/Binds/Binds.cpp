@@ -17,7 +17,8 @@ static inline void SetMain(BaseVar*& pBase, int iBind)
 	if (const auto it = pVar->Map.find(iBind); it != pVar->Map.end())
 	{
 		pVar->Value = it->second;
-		s_mVars.emplace(pBase, iBind);
+		if (iBind != DEFAULT_BIND)
+			s_mVars.emplace(pBase, iBind);
 	}
 }
 #define Set(t, b) if (IsType(t)) SetMain<t>(pBase, b);

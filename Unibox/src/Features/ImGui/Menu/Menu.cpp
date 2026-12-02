@@ -2099,7 +2099,7 @@ namespace
 				return false;
 		}
 
-		if (!MoveFileExW(tTemporary.c_str(), tPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+		if (!MoveFileExW(tTemporary.c_str(), tPath.c_str(), MOVEFILE_REPLACE_EXISTING))
 		{
 			std::filesystem::remove(tTemporary, tError);
 			return false;
@@ -3906,6 +3906,9 @@ void CMenu::DrawBinds()
 
 	static IndicatorAnim_t tAnim;
 	static std::vector<BindInfo_t> s_vLastValidBinds;
+	const bool bEnabled = F::Binds.m_bDisplay;
+	if (!bEnabled && !tAnim.ShouldDraw(false))
+		return;
 
 	std::vector<BindInfo_t> vInfo;
 	std::function<void(int)> fGetBinds = [&](int iParent)
@@ -3997,18 +4000,18 @@ void CMenu::DrawBinds()
 	};
 	fGetBinds(DEFAULT_BIND);
 
-	if (!vInfo.empty())
-		s_vLastValidBinds = vInfo;
+	const bool bHasInfo = !vInfo.empty();
+	if (bHasInfo)
+		s_vLastValidBinds = std::move(vInfo);
 
-	const bool bEnabled = F::Binds.m_bDisplay;
-	const bool bVisible = bEnabled && (!vInfo.empty() || m_bIsOpen);
+	const bool bVisible = bEnabled && (bHasInfo || m_bIsOpen);
 
 	bool bOpening = true;
 	const float flAnim = tAnim.Update(bVisible, bOpening);
 	if (!tAnim.ShouldDraw(bVisible))
 		return;
 
-	const auto& vActiveInfo = !vInfo.empty() ? vInfo : s_vLastValidBinds;
+	const auto& vActiveInfo = s_vLastValidBinds;
 	if (vActiveInfo.empty())
 		return;
 

@@ -566,7 +566,7 @@ NAMESPACE_BEGIN(Vars)
 		CVar(AntiWarp, "Anti-warp", true);
 		CVar(TickLimit, "Tick limit", 22, SLIDER_CLAMP, 2, 22);
 		CVar(WarpRate, "Warp rate", 22, SLIDER_CLAMP, 2, 22);
-		CVar(RechargeLimit, "Recharge limit", 24, SLIDER_MIN, 1, 24);
+		CVar(RechargeLimit, "Recharge limit", 22, SLIDER_CLAMP, 1, 22);
 		CVar(PassiveRecharge, "Passive recharge", 0, SLIDER_CLAMP, 0, 67);
 	NAMESPACE_END(Doubletap)
 

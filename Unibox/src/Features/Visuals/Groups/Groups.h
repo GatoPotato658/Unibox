@@ -53,7 +53,12 @@ class CGroups
 private:
 	std::unordered_map<CBaseEntity*, Group_t*> m_mEntities = {};
 	std::unordered_map<CBaseEntity*, Group_t*> m_mModels = {};
-	std::unordered_map<CBaseEntity*, bool> m_mModelOnScreen = {};
+	struct ModelOnScreen_t
+	{
+		bool m_bOnScreen = false;
+		bool m_bChecked = false;
+	};
+	std::unordered_map<CBaseEntity*, ModelOnScreen_t> m_mModelOnScreen = {};
 
 public:
 	void Store(CTFPlayer* pLocal);

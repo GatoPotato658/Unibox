@@ -24,8 +24,6 @@ struct SentBatch_t
 	int m_iBy = -1;
 };
 
-constexpr int MAX_PACKET_COMMANDS = 22;
-
 class CTicks
 {
 private:
@@ -39,6 +37,7 @@ private:
 	CIndicatorCache<DrawCache_t> m_tDrawCache = {};
 
 	void SendMoveFunc();
+	bool CanSendMove(bool bFinalTick);
 	void MoveFunc(float accumulated_extra_samples, bool bFinalTick);
 	void MoveManage();
 
@@ -50,6 +49,7 @@ private:
 	void ManagePacket(CUserCmd* pCmd);
 
 	bool m_bGoalReached = true;
+	bool m_bFinalTick = false;
 	Vec3 m_vShootPos = {};
 	std::optional<Vec3> m_vShootAngle = std::nullopt;
 
@@ -120,7 +120,7 @@ public:
 
 	int m_iWait = 0;
 	int m_iMaxUsrCmdProcessTicks = 24;
-	int m_iMaxShift = 24;
+	int m_iMaxShift = MAX_COMMANDS;
 	int m_iDeficit = 0;
 };
 

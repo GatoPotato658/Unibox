@@ -414,11 +414,17 @@ static inline bool ShouldTarget(Group_t& tGroup, CBaseEntity* pEntity, CTFPlayer
 
 void CGroups::Store(CTFPlayer* pLocal)
 {
-	m_mEntities.clear();
-	m_mModels.clear();
-	m_mModelOnScreen.clear();
 	if (!pLocal || !GroupsActive())
+	{
+		m_mEntities.clear();
+		m_mModels.clear();
+		m_mModelOnScreen.clear();
 		return;
+	}
+
+	std::erase_if(m_mModelOnScreen, [](const auto& tEntry) { return !tEntry.second.m_bChecked; });
+	for (auto& [pEntity, tCache] : m_mModelOnScreen)
+		tCache.m_bChecked = false;
 
 	bool bAnyEntityVisuals = false;
 	bool bAnyModelVisuals = false;
@@ -445,7 +451,26 @@ void CGroups::Store(CTFPlayer* pLocal)
 	}
 	bAnyModelVisuals &= bAnyModelConsumers;
 	if (!bAnyEntityVisuals && !bAnyModelVisuals)
+	{
+		m_mEntities.clear();
+		m_mModels.clear();
 		return;
+	}
+
+	if (bAnyEntityVisuals)
+	{
+		for (auto& [pEntity, pGroup] : m_mEntities)
+			pGroup = nullptr;
+	}
+	else
+		m_mEntities.clear();
+	if (bAnyModelVisuals)
+	{
+		for (auto& [pEntity, pGroup] : m_mModels)
+			pGroup = nullptr;
+	}
+	else
+		m_mModels.clear();
 
 	auto fGetGroup = [&](CBaseEntity* pEntity, bool bModels) -> Group_t*
 		{
@@ -463,11 +488,13 @@ void CGroups::Store(CTFPlayer* pLocal)
 
 		if (bAnyEntityVisuals)
 			if (auto pGroup = fGetGroup(pEntity, false))
-				m_mEntities.emplace(pEntity, pGroup);
+				m_mEntities.insert_or_assign(pEntity, pGroup);
 		if (bAnyModelVisuals)
 			if (auto pGroup = fGetGroup(pEntity, true))
-				m_mModels.emplace(pEntity, pGroup);
+				m_mModels.insert_or_assign(pEntity, pGroup);
 	}
+	std::erase_if(m_mEntities, [](const auto& tEntry) { return !tEntry.second; });
+	std::erase_if(m_mModels, [](const auto& tEntry) { return !tEntry.second; });
 }
 
 bool CGroups::GetGroup(CBaseEntity* pEntity, Group_t*& pGroup, bool bModels)
@@ -492,10 +519,13 @@ const std::unordered_map<CBaseEntity*, Group_t*>& CGroups::GetGroup(bool bModels
 
 bool CGroups::IsModelOnScreen(CBaseEntity* pEntity)
 {
-	auto [it, bNew] = m_mModelOnScreen.try_emplace(pEntity);
-	if (bNew)
-		it->second = SDK::IsOnScreen(pEntity, false);
-	return it->second;
+	auto& tCache = m_mModelOnScreen[pEntity];
+	if (!tCache.m_bChecked)
+	{
+		tCache.m_bOnScreen = SDK::IsOnScreen(pEntity, false);
+		tCache.m_bChecked = true;
+	}
+	return tCache.m_bOnScreen;
 }
 
 bool CGroups::GetGroup(int iType, Group_t*& pGroup, CBaseEntity* pEntity)
