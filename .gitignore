@@ -33,6 +33,7 @@ bld/
 [Oo]bj/
 [Oo]ut/
 [Ll]og/
+!Unibox/src/Utils/Log/
 [Ll]ogs/
 /tools/
 
