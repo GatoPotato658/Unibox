@@ -2,6 +2,7 @@
 #include "Direct3DDevice9.h"
 
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 #include "../Features/ImGui/Render.h"
 #include "../Features/ImGui/Menu/Menu.h"
 #include "../Features/ImGui/Overlay/CaptureOverlay.h"
@@ -17,10 +18,13 @@ MAKE_HOOK(Direct3DDevice9_Present, U::Memory.GetVirtual(I::DirectXDevice, 17), H
 {
 	DEBUG_RETURN(Direct3DDevice9_Present, pDevice, pSource, pDestination, hDestWindowOverride, pDirtyRegion);
 
+	static thread_local unsigned uPresentDepth = 0;
+	++uPresentDepth;
+	Profiler::Scope tPresent("Hook.Present");
 	if (!G::Unload)
 	{
 		if (!F::Render.IsConfigStage())
-			F::D3DMaterials.Initialize(pDevice);
+			{ PERF_SCOPE("Render.Materials"); F::D3DMaterials.Initialize(pDevice); }
 		F::Render.Render(pDevice);
 		SDK::TickCleanScreenshot();
 	}
@@ -32,13 +36,22 @@ MAKE_HOOK(Direct3DDevice9_Present, U::Memory.GetVirtual(I::DirectXDevice, 17), H
 		F::SteamProfileCache.ReleaseTextures();
 	}
 
-	return CALL_ORIGINAL(pDevice, pSource, pDestination, hDestWindowOverride, pDirtyRegion);
+	HRESULT hResult;
+	{
+		PERF_SCOPE("Engine.Present");
+		hResult = CALL_ORIGINAL(pDevice, pSource, pDestination, hDestWindowOverride, pDirtyRegion);
+	}
+	tPresent.Close();
+	if (!--uPresentDepth && !G::Unload)
+		Profiler::EndFrame();
+	return hResult;
 }
 
 MAKE_HOOK(Direct3DDevice9_Reset, U::Memory.GetVirtual(I::DirectXDevice, 16), HRESULT,
 	LPDIRECT3DDEVICE9 pDevice, D3DPRESENT_PARAMETERS* pPresentationParameters)
 {
 	DEBUG_RETURN(Direct3DDevice9_Reset, pDevice, pPresentationParameters);
+	PERF_SCOPE("Hook.DeviceReset");
 
 	F::D3DMaterials.Unload();
 	F::Glow.OnDeviceLost();

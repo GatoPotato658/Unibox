@@ -1,6 +1,7 @@
 #include "SkinChanger.h"
 #include "SkinData.h"
 #include "CrateLootData.h"
+#include "../../../Utils/Profiler/Profiler.h"
 #include "../../Misc/AutoItem/AutoItem.h"
 #ifndef TEXTMODE
 #include "../UltraToaster/UltraToaster.h"
@@ -317,6 +318,7 @@ namespace
 	void* ResolveUncachedAttrDef(int iIndex)
 	{
 		void* pDef = nullptr;
+		const unsigned iDepth = Profiler::CaptureDepth();
 		__try
 		{
 			if (auto pSchema = CEconItemSchema::GetInstance())
@@ -324,6 +326,7 @@ namespace
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER)
 		{
+			Profiler::RestoreDepth(iDepth);
 			pDef = nullptr;
 		}
 		return pDef;

@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Ticks/Ticks.h"
 #include "../Features/Backtrack/Backtrack.h"
@@ -10,6 +11,7 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 	CNetChannel* pNetChan, INetMessage& msg, bool bForceReliable, bool bVoice)
 {
 	DEBUG_RETURN(CNetChannel_SendNetMsg, pNetChan, msg, bForceReliable, bVoice);
+	PERF_SCOPE("Network.SendNetMsg");
 	
 	if (G::Unload)
 		return CALL_ORIGINAL(pNetChan, msg, bForceReliable, bVoice);

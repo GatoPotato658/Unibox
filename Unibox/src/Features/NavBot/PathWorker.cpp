@@ -1,4 +1,5 @@
 #include "PathWorker.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 namespace PathWorker
 {
@@ -104,6 +105,7 @@ namespace PathWorker
 				m_uActiveGeneration = tRequest.m_uGeneration;
 			}
 
+			PERF_SCOPE("Worker.PathRequest");
 			PathResult tResult{};
 			tResult.m_uRequestId = tRequest.m_uRequestId;
 			tResult.m_uWorldGeneration = tRequest.m_uWorldGeneration;

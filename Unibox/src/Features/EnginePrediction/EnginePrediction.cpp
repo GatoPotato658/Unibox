@@ -1,4 +1,5 @@
 #include "EnginePrediction.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include "Doors.h"
 #include "../Ticks/Ticks.h"
@@ -40,6 +41,7 @@ void CEnginePrediction::RestorePlayers()
 
 void CEnginePrediction::Simulate(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
+	PERF_SCOPE("Prediction.Simulate");
 	const int nOldTickBase = pLocal->m_nTickBase();
 	const bool bOldIsFirstPrediction = I::Prediction->m_bFirstTimePredicted;
 	const bool bOldInPrediction = I::Prediction->m_bInPrediction;
@@ -77,6 +79,7 @@ void CEnginePrediction::Simulate(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 void CEnginePrediction::Start(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
+	PERF_SCOPE("Prediction.Start");
 	m_bInPrediction = true;
 	if (!pLocal->IsAlive())
 		return;
@@ -115,6 +118,7 @@ void CEnginePrediction::Start(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 void CEnginePrediction::End(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
+	PERF_SCOPE("Prediction.End");
 	m_bInPrediction = false;
 	if (!pLocal->IsAlive())
 		return;

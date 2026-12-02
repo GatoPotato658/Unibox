@@ -46,6 +46,8 @@ MAKE_HOOK(Cbuf_ExecuteCommand, S::Cbuf_ExecuteCommand(), void,
 		}
 
         const char* sCommand = args[0];
+		if (source != src_command && !_stricmp(sCommand, "cat_profiler_export"))
+			return;
 		std::deque<const char*> vArgs;
 		for (int i = 1; i < args.ArgC(); i++)
 			vArgs.push_back(args[i]);

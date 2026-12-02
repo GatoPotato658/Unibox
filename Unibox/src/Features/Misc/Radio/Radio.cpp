@@ -1,4 +1,5 @@
 #include "Radio.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../../Binds/Binds.h"
 
@@ -135,6 +136,7 @@ void CRadio::Run()
 {
 	while (!m_bStop.load())
 	{
+		Profiler::Scope tRadio("Worker.Radio");
 		if (!Vars::Misc::Radio::Enabled.Value)
 			Silence();
 		else if (m_bPaused.load())
@@ -172,6 +174,7 @@ void CRadio::Run()
 		}
 
 		RetireFade(false);
+		tRadio.Close();
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}
 
@@ -213,6 +216,7 @@ void CRadio::StartConnect(size_t uStation)
 
 void CRadio::Connect(int iGeneration, size_t uStation)
 {
+	PERF_SCOPE("Worker.RadioConnect");
 	HANDLE hThread = nullptr;
 	if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &hThread, 0, FALSE, DUPLICATE_SAME_ACCESS))
 	{

@@ -1,4 +1,5 @@
 #include "Misc.h"
+#include "../../Utils/Profiler/Profiler.h"
 #include "../Configs/Configs.h"
 #include "AutoItem/AutoItem.h"
 
@@ -21,65 +22,65 @@
 
 void CMisc::RunPre(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
-	EnsureChatUtilsDoc();
-	NoiseSpam(pLocal);
-	VoiceCommandSpam(pLocal);
-	ChatSpam(pLocal);
-	AutoDisguise(pLocal);
-	AchievementSpam(pLocal);
-	CallVoteSpam(pLocal);
-	CheatsBypass();
-	WeaponSway();
-	AutoReport();
-	AutoRetry(pLocal);
+	{ PERF_SCOPE("Misc.EnsureChatUtilsDoc"); EnsureChatUtilsDoc(); }
+	{ PERF_SCOPE("Misc.NoiseSpam"); NoiseSpam(pLocal); }
+	{ PERF_SCOPE("Misc.VoiceCommandSpam"); VoiceCommandSpam(pLocal); }
+	{ PERF_SCOPE("Misc.ChatSpam"); ChatSpam(pLocal); }
+	{ PERF_SCOPE("Misc.AutoDisguise"); AutoDisguise(pLocal); }
+	{ PERF_SCOPE("Misc.AchievementSpam"); AchievementSpam(pLocal); }
+	{ PERF_SCOPE("Misc.CallVoteSpam"); CallVoteSpam(pLocal); }
+	{ PERF_SCOPE("Misc.CheatsBypass"); CheatsBypass(); }
+	{ PERF_SCOPE("Misc.WeaponSway"); WeaponSway(); }
+	{ PERF_SCOPE("Misc.AutoReport"); AutoReport(); }
+	{ PERF_SCOPE("Misc.AutoRetry"); AutoRetry(pLocal); }
 
 #ifdef TEXTMODE
-	F::NamedPipe.Store(pLocal, true);
+	{ PERF_SCOPE("NamedPipe.Store"); F::NamedPipe.Store(pLocal, true); }
 #endif
-	AntiAFK(pLocal, pCmd);
-	InstantRespawnMVM(pLocal);
-	ExecBuyBot(pLocal, pCmd);
+	{ PERF_SCOPE("Misc.AntiAFK"); AntiAFK(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.InstantRespawnMVM"); InstantRespawnMVM(pLocal); }
+	{ PERF_SCOPE("Misc.BuyBot"); ExecBuyBot(pLocal, pCmd); }
 
 	if (!pLocal->IsAlive() || pLocal->IsAGhost() || pLocal->m_MoveType() != MOVETYPE_WALK || pLocal->IsSwimming()
 		|| pLocal->IsTaunting() || pLocal->InCond(TF_COND_SHIELD_CHARGE))
 		return;
 
-	AutoJump(pLocal, pCmd);
-	EdgeJump(pLocal, pCmd);
+	{ PERF_SCOPE("Misc.AutoJump"); AutoJump(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.EdgeJump"); EdgeJump(pLocal, pCmd); }
 	if (pLocal->InCond(TF_COND_HALLOWEEN_KART))
 		return;
 
-	AutoJumpbug(pLocal, pCmd);
-	AutoRevJump(pLocal, pCmd);
-	AutoStrafe(pLocal, pCmd);
-	AutoPeek(pLocal, pCmd);
-	BreakJump(pLocal, pCmd);
+	{ PERF_SCOPE("Misc.AutoJumpbug"); AutoJumpbug(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.AutoRevJump"); AutoRevJump(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.AutoStrafe"); AutoStrafe(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.AutoPeek"); AutoPeek(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.BreakJump"); BreakJump(pLocal, pCmd); }
 }
 
 void CMisc::RunPost(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
 	m_bDuckSpeedActive = false;
-	AutoCrouchNavbot(pLocal, pCmd);
+	{ PERF_SCOPE("Misc.AutoCrouchNavbot"); AutoCrouchNavbot(pLocal, pCmd); }
 
 	if (!pLocal->IsAlive() || pLocal->IsAGhost() || pLocal->m_MoveType() != MOVETYPE_WALK || pLocal->IsSwimming()
 		|| pLocal->InCond(TF_COND_SHIELD_CHARGE))
 		return;
 
 	if (pLocal->IsTaunting() || pLocal->InCond(TF_COND_HALLOWEEN_KART))
-		TauntKartControl(pLocal, pCmd);
+		{ PERF_SCOPE("Misc.TauntKartControl"); TauntKartControl(pLocal, pCmd); }
 	else
 	{
 		F::EnginePrediction.End(pLocal, nullptr);
-		AutoEdgebug(pLocal, pCmd);
+		{ PERF_SCOPE("Misc.AutoEdgebug"); AutoEdgebug(pLocal, pCmd); }
 		F::EnginePrediction.Start(pLocal, pCmd);
 		if (!m_bEdgeBug)
 		{
-			EdgeJump(pLocal, pCmd, true);
-			AutoPeek(pLocal, pCmd, true);
-			FastMovement(pLocal, pCmd);
-			AutoHeatmakerFocus(pLocal, pCmd);
-			BreakShootSound(pLocal, pCmd);
-			MovementLock(pLocal, pCmd);
+			{ PERF_SCOPE("Misc.EdgeJumpPost"); EdgeJump(pLocal, pCmd, true); }
+			{ PERF_SCOPE("Misc.AutoPeekPost"); AutoPeek(pLocal, pCmd, true); }
+			{ PERF_SCOPE("Misc.FastMovement"); FastMovement(pLocal, pCmd); }
+			{ PERF_SCOPE("Misc.AutoHeatmakerFocus"); AutoHeatmakerFocus(pLocal, pCmd); }
+			{ PERF_SCOPE("Misc.BreakShootSound"); BreakShootSound(pLocal, pCmd); }
+			{ PERF_SCOPE("Misc.MovementLock"); MovementLock(pLocal, pCmd); }
 		}
 	}
 }

@@ -1,11 +1,13 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 
 static int CallRefreshOriginal(void* pOriginal, void* rcx)
 {
 	int iReturn;
+	const unsigned iDepth = Profiler::CaptureDepth();
 	__try { iReturn = reinterpret_cast<int(__fastcall*)(void*)>(pOriginal)(rcx); }
-	__except (EXCEPTION_EXECUTE_HANDLER) { iReturn = 0; }
+	__except (EXCEPTION_EXECUTE_HANDLER) { Profiler::RestoreDepth(iDepth); iReturn = 0; }
 	return iReturn;
 }
 

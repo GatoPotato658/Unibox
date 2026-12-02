@@ -662,8 +662,13 @@ void CBacktrack::Store()
 
 	bool bBacktrackVisuals = false;
 	bool bTeamBacktrackVisuals = false;
-	for (const auto& tGroup : F::Groups.m_vGroups)
+	const auto uActiveGroups = static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value);
+	const auto nGroups = std::min(F::Groups.m_vGroups.size(), size_t(MAX_GROUPS));
+	for (size_t i = 0; i < nGroups; ++i)
 	{
+		if (!(uActiveGroups & (1u << i)))
+			continue;
+		const auto& tGroup = F::Groups.m_vGroups[i];
 		if (!(tGroup.m_iTargets & TargetsEnum::Players) || !(tGroup.m_iBacktrack & BacktrackEnum::Enabled))
 			continue;
 		if (!tGroup.m_tBacktrackChams(false) && !tGroup.m_tBacktrackGlow())

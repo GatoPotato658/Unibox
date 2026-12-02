@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/EnginePrediction/EnginePrediction.h"
 #include "../Features/EnginePrediction/Doors.h"
@@ -10,6 +11,7 @@ MAKE_HOOK(CPrediction_RunSimulation, S::CPrediction_RunSimulation(), void,
 	void* rcx, int current_command, float curtime, CUserCmd* cmd, CTFPlayer* localPlayer)
 {
 	DEBUG_RETURN(CPrediction_RunSimulation, rcx, current_command, curtime, cmd, localPlayer);
+	PERF_SCOPE("Engine.RunSimulation");
 
 	if (G::Unload)
 		return CALL_ORIGINAL(rcx, current_command, curtime, cmd, localPlayer);

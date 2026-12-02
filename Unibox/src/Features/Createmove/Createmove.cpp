@@ -1,4 +1,5 @@
 #include "Createmove.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include "../Aimbot/Aimbot.h"
 #include "../Aimbot/AutoDetonate/AutoDetonate.h"
@@ -45,7 +46,9 @@ void CCreateMove::UpdateInfo(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd
 
 void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 {
+	PERF_SCOPE("CreateMove");
 	{
+		PERF_SCOPE("Engine.CreateMove");
 		char autoallow[16];
 		S::C_BaseAnimating_AutoAllowBoneAccess.Call<void>(autoallow, true, false);
 		I::MDLCache->BeginLock();
@@ -65,55 +68,59 @@ void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 
 	auto pWeapon = H::Entities.GetWeapon();
 	CUserCmd* pCmd = &I::Input->m_pCommands[nSequenceNum % MULTIPLAYER_BACKUP];
-	I::Prediction->Update(I::ClientState->m_nDeltaTick, I::ClientState->m_nDeltaTick > 0, I::ClientState->last_command_ack, I::ClientState->lastoutgoingcommand + I::ClientState->chokedcommands);
+	{
+		PERF_SCOPE("Engine.PredictionUpdate");
+		I::Prediction->Update(I::ClientState->m_nDeltaTick, I::ClientState->m_nDeltaTick > 0, I::ClientState->last_command_ack, I::ClientState->lastoutgoingcommand + I::ClientState->chokedcommands);
+	}
 
 	UpdateInfo(pLocal, pWeapon, pCmd);
 #ifndef TEXTMODE
-	F::Spectate.CreateMove(pCmd);
+	{ PERF_SCOPE("Spectate.CreateMove"); F::Spectate.CreateMove(pCmd); }
 #endif
-	F::Misc.RunPre(pLocal, pCmd);
-	F::AutoJoin.Run(pLocal);
-	F::AutoItem.Run(pLocal);
-	SDK::RefreshTriggerStorage();
-	F::GameObjectiveController.Update();
-	F::BotUtils.Run(pLocal, pWeapon, pCmd);
-	F::AutoVote.Run(pLocal);
-	F::Backtrack.CreateMove(pLocal, pWeapon, pCmd);
+	{ PERF_SCOPE("Misc.Pre"); F::Misc.RunPre(pLocal, pCmd); }
+	{ PERF_SCOPE("AutoJoin.Run"); F::AutoJoin.Run(pLocal); }
+	{ PERF_SCOPE("AutoItem.Run"); F::AutoItem.Run(pLocal); }
+	{ PERF_SCOPE("Triggers.Refresh"); SDK::RefreshTriggerStorage(); }
+	{ PERF_SCOPE("Objectives.Update"); F::GameObjectiveController.Update(); }
+	{ PERF_SCOPE("BotUtils.Run"); F::BotUtils.Run(pLocal, pWeapon, pCmd); }
+	{ PERF_SCOPE("AutoVote.Run"); F::AutoVote.Run(pLocal); }
+	{ PERF_SCOPE("Backtrack.CreateMove"); F::Backtrack.CreateMove(pLocal, pWeapon, pCmd); }
 
-	F::Ticks.Start(pLocal, pCmd);
+	{ PERF_SCOPE("Ticks.Start"); F::Ticks.Start(pLocal, pCmd); }
 	{
+		PERF_SCOPE("Aimbot.Run");
 		F::Aimbot.Run(pLocal, pWeapon, pCmd);
 	}
-	F::Ticks.End(pLocal, pCmd);
+	{ PERF_SCOPE("Ticks.End"); F::Ticks.End(pLocal, pCmd); }
 	{
-		F::FollowBot.Run(pLocal, pCmd);
-		F::NavBotCore.Run(pLocal, pWeapon, pCmd);
-		F::NavEngine.Run(pLocal, pWeapon, pCmd);
-		F::BotUtils.ApplySlot(pLocal, pCmd);
-		F::VSHController.RunBoss(pLocal, pCmd);
-		F::ZIController.CreateMove(pLocal, pCmd);
-		F::BotUtils.HandleSmartJump(pLocal, pCmd);
-		F::CritHack.Run(pLocal, pWeapon, pCmd);
-		F::CritHack.CacheDrawInfo(pLocal);
-		F::NoSpread.Run(pLocal, pWeapon, pCmd);
-		F::AutoDetonate.Capture(pLocal, pWeapon, pCmd);
-		F::Misc.RunPost(pLocal, pCmd);
-		F::Misc.AutoFaNJump(pLocal, pWeapon, pCmd);
-		F::PacketManip.Run(pLocal, pWeapon, pCmd);
-		F::Ticks.CreateMove(pLocal, pWeapon, pCmd);
-		F::AntiAim.Run(pLocal, pWeapon, pCmd);
-		F::AntiCheatCompatibility.CreateMove(pCmd);
+		{ PERF_SCOPE("FollowBot.Run"); F::FollowBot.Run(pLocal, pCmd); }
+		{ PERF_SCOPE("NavBot.Run"); F::NavBotCore.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("NavEngine.Run"); F::NavEngine.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("BotUtils.ApplySlot"); F::BotUtils.ApplySlot(pLocal, pCmd); }
+		{ PERF_SCOPE("VSHController.RunBoss"); F::VSHController.RunBoss(pLocal, pCmd); }
+		{ PERF_SCOPE("ZIController.CreateMove"); F::ZIController.CreateMove(pLocal, pCmd); }
+		{ PERF_SCOPE("BotUtils.HandleSmartJump"); F::BotUtils.HandleSmartJump(pLocal, pCmd); }
+		{ PERF_SCOPE("CritHack.Run"); F::CritHack.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("CritHack.CacheDrawInfo"); F::CritHack.CacheDrawInfo(pLocal); }
+		{ PERF_SCOPE("NoSpread.Run"); F::NoSpread.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("AutoDetonate.Capture"); F::AutoDetonate.Capture(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("Misc.Post"); F::Misc.RunPost(pLocal, pCmd); }
+		{ PERF_SCOPE("Misc.AutoFaNJump"); F::Misc.AutoFaNJump(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("PacketManip.Run"); F::PacketManip.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("Ticks.CreateMove"); F::Ticks.CreateMove(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("AntiAim.Run"); F::AntiAim.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("Compatibility.CreateMove"); F::AntiCheatCompatibility.CreateMove(pCmd); }
 #ifndef TEXTMODE
-		F::SkinChanger.FakeTauntMove(pLocal, pCmd);
+		{ PERF_SCOPE("SkinChanger.FakeTauntMove"); F::SkinChanger.FakeTauntMove(pLocal, pCmd); }
 #endif
 		
 #ifndef TEXTMODE
-		F::Visuals.CreateMove(pLocal, pWeapon, pCmd);
-		F::Visuals.LocalAnimations(pLocal, pWeapon, pCmd);
+		{ PERF_SCOPE("Visuals.CreateMove"); F::Visuals.CreateMove(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("Visuals.LocalAnimations"); F::Visuals.LocalAnimations(pLocal, pWeapon, pCmd); }
 #endif
 	}
 	F::EnginePrediction.End(pLocal, pCmd);
-		F::Resolver.CreateMove();
-		F::NoSpreadHitscan.AskForPlayerPerf();
+		{ PERF_SCOPE("Resolver.CreateMove"); F::Resolver.CreateMove(); }
+		{ PERF_SCOPE("NoSpreadHitscan.AskForPlayerPerf"); F::NoSpreadHitscan.AskForPlayerPerf(); }
 	G::Choking = !G::SendPacket, G::LastUserCmd = pCmd;
 }

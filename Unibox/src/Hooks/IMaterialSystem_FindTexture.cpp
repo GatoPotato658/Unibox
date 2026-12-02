@@ -1,11 +1,13 @@
 #ifndef TEXTMODE
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 static ITexture* CallFindTextureOriginal(void* pOriginal, void* rcx, char const* pTextureName, const char* pTextureGroupName, bool complain, int nAdditionalCreationFlags)
 {
 	ITexture* pReturn;
+	const unsigned iDepth = Profiler::CaptureDepth();
 	__try { pReturn = reinterpret_cast<ITexture*(__fastcall*)(void*, char const*, const char*, bool, int)>(pOriginal)(rcx, pTextureName, pTextureGroupName, complain, nAdditionalCreationFlags); }
-	__except (EXCEPTION_EXECUTE_HANDLER) { pReturn = nullptr; }
+	__except (EXCEPTION_EXECUTE_HANDLER) { Profiler::RestoreDepth(iDepth); pReturn = nullptr; }
 	return pReturn;
 }
 

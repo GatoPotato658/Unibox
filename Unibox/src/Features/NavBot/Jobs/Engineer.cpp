@@ -24,7 +24,6 @@ constexpr float kWrenchHull = 18.f;
 constexpr float kSmackApproachDist = 150.f;
 constexpr float kBuildHalfWidth = 24.f;
 constexpr float kBuildDistance = kBuildHalfWidth * 1.41421356f + TFGame::HULL_HALF_WIDTH * 1.41421356f + 4.f;
-constexpr float kBuildDistanceTolerance = 12.f;
 constexpr float kSentryMaxRange = 1100.f;
 constexpr float kBuildingThreatRange = 1000.f;
 constexpr float kRecentDamageWindow = 3.5f;
@@ -80,7 +79,9 @@ static bool CanBuildAtPosition(CTFPlayer* pLocal, const Vector& vPos)
 	if (IsInAnyRespawnRoom(vRaised + Vector(0, 0, 24.f)))
 		return false;
 
-	SDK::TraceHull(vRaised, vRaised, vFlatMins, { kBuildHalfWidth, kBuildHalfWidth, flHeight }, MASK_PLAYERSOLID, &filter, &trace);
+	CTraceFilterCollideable placementFilter(pLocal);
+	placementFilter.m_iPlayer = PLAYER_ALL;
+	SDK::TraceHull(vRaised, vRaised, vFlatMins, { kBuildHalfWidth, kBuildHalfWidth, flHeight }, MASK_PLAYERSOLID, &placementFilter, &trace);
 	if (trace.DidHit())
 		return false;
 
@@ -312,7 +313,12 @@ bool CNavBotEngineer::NavToBuildingSpot()
 		return true;
 
 	if (!m_tWaitUntilPath.Run(0.3f))
-		return m_tCurrentBuildingSpot.m_flCost != FLT_MAX;
+	{
+		if (m_tCurrentBuildingSpot.m_flCost == FLT_MAX)
+			return false;
+		F::NavEngine.CancelPathIf(PriorityListEnum::GetAmmo);
+		return true;
+	}
 
 	if (m_vBuildingSpots.empty())
 		return false;
@@ -321,6 +327,7 @@ bool CNavBotEngineer::NavToBuildingSpot()
 	{
 		MarkSpotFailed(m_tCurrentBuildingSpot.m_vPos);
 		m_tCurrentBuildingSpot = {};
+		m_bBuildApproachPathAttempted = false;
 	}
 
 	for (auto& tSpot : m_vBuildingSpots)
@@ -332,8 +339,12 @@ bool CNavBotEngineer::NavToBuildingSpot()
 
 		if (F::NavEngine.NavTo(tSpot.m_vPos, PriorityListEnum::Engineer))
 		{
+			F::NavEngine.CancelPathIf(PriorityListEnum::GetAmmo);
 			m_tCurrentBuildingSpot = tSpot;
-			m_flBuildYaw = 0.f;
+			m_iBuildAttempts = 0;
+			m_bBuildApproachPathAttempted = false;
+			m_tBuildRotation.Update();
+			m_tBuildAttempt.Update();
 			return true;
 		}
 	}
@@ -342,124 +353,268 @@ bool CNavBotEngineer::NavToBuildingSpot()
 
 bool CNavBotEngineer::BuildBuilding(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy, bool bDispenser)
 {
+	auto MarkDispenserSpotUnavailable = [&]()
+	{
+		m_bDispenserSpotUnavailable = true;
+		m_tDispenserSpotRetry.Update();
+	};
+	if (bDispenser && m_bDispenserSpotUnavailable && !pLocal->m_bCarryingObject())
+	{
+		const bool bMaintainingSentry = m_eTaskStage == EngineerTaskStageEnum::SmackSentry
+			&& IsValidBuilding(m_pMySentryGun) && BuildingNeedsToBeSmacked(m_pMySentryGun);
+		if (!m_tDispenserSpotRetry.Check(1.5f) || bMaintainingSentry)
+			return false;
+		m_bDispenserSpotUnavailable = false;
+	}
+
 	const auto eStage = bDispenser ? EngineerTaskStageEnum::BuildDispenser : EngineerTaskStageEnum::BuildSentry;
 	if (m_eTaskStage != eStage)
 	{
 		F::NavEngine.CancelPathIf(PriorityListEnum::Engineer);
 		m_tCurrentBuildingSpot = {};
 		m_iBuildAttempts = 0;
-		m_flBuildYaw = 0.f;
+		m_bBuildApproachPathAttempted = false;
+		m_tBuildRotation.Update();
+		m_tBuildAttempt.Update();
 	}
 	m_eTaskStage = eStage;
 
-	if (m_flBuildYaw >= 360.f || m_iBuildAttempts > 20)
+	if (m_iBuildAttempts >= 8)
 	{
 		if (m_tCurrentBuildingSpot.m_flCost != FLT_MAX)
 			MarkSpotFailed(m_tCurrentBuildingSpot.m_vPos);
 		m_tCurrentBuildingSpot = {};
 		m_iBuildAttempts = 0;
-		m_flBuildYaw = 0.f;
-		return false;
+		m_bBuildApproachPathAttempted = false;
 	}
 
 	if (!pLocal->m_bCarryingObject()
-		&& (pLocal->m_iMetalCount() < GetObjectCost(pLocal, bDispenser) || F::NavBotSupplies.IsRefillingMetal(pLocal)))
+		&& pLocal->m_iMetalCount() < GetObjectCost(pLocal, bDispenser))
 	{
 		F::NavEngine.CancelPathIf(PriorityListEnum::Engineer);
 		m_tCurrentBuildingSpot = {};
+		m_bBuildApproachPathAttempted = false;
 		return F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Ammo | GetSupplyEnum::Forced);
 	}
-
 	if (bDispenser && m_pMySentryGun && !m_pMySentryGun->m_bPlacing())
 	{
 		const Vector vSentry = m_pMySentryGun->GetAbsOrigin();
 		if (m_tCurrentBuildingSpot.m_flCost == FLT_MAX || m_tCurrentBuildingSpot.m_vPos.DistTo(vSentry) < 64.f)
 		{
 			m_tCurrentBuildingSpot = {};
+			m_bBuildApproachPathAttempted = false;
+			if (!m_tWaitUntilPath.Run(0.3f))
+			{
+				MarkDispenserSpotUnavailable();
+				return false;
+			}
+			auto pNavMap = F::NavEngine.GetNavMap();
+			if (!pNavMap)
+			{
+				MarkDispenserSpotUnavailable();
+				return false;
+			}
 			const Vector vFocus = m_tCurrentFocusPoint.m_flTime != FLT_MAX ? m_tCurrentFocusPoint.m_vPos : vSentry;
 			const Vector vToFocus = NavJobUtils::NormalizePlanar(vFocus - vSentry);
-			static constexpr float kDirs[8][2] = { {1.f, 0.f}, {-1.f, 0.f}, {0.f, 1.f}, {0.f, -1.f}, {0.707f, 0.707f}, {0.707f, -0.707f}, {-0.707f, 0.707f}, {-0.707f, -0.707f} };
-			static constexpr float kRadii[4] = { 180.f, 250.f, 130.f, 96.f };
-			for (float flRadius : kRadii)
+			std::vector<CNavArea*> vAreas;
+			pNavMap->CollectAreasAround(vSentry, 480.f, vAreas);
+			std::vector<float> vPathCosts;
+			auto pLocalArea = F::NavEngine.GetLocalNavArea();
+			if (!pLocalArea)
+				pLocalArea = F::NavEngine.GetPathStartArea(pLocal, pLocal->GetAbsOrigin());
+			if (!pLocalArea)
 			{
+				MarkDispenserSpotUnavailable();
+				return false;
+			}
+			const auto tPolicy = NavPolicy::Snapshot(pLocal->m_iTeamNum());
+			std::erase_if(vAreas, [&](CNavArea* pArea)
+				{
+					return !pArea || pArea->m_iTFAttributeFlags & (TF_NAV_SPAWN_ROOM_ANY | TF_NAV_SPAWN_ROOM_EXIT)
+						|| !NavPolicy::IsAreaTraversable(*pArea, tPolicy) || !std::isfinite(F::Hazards.GetCost(pArea));
+				});
+			if (vAreas.empty())
+			{
+				MarkDispenserSpotUnavailable();
+				return false;
+			}
+			const float flMaxPathCost = std::max(6000.f, (pLocalArea->m_vCenter.DistTo(vSentry) + 480.f) * 4.f);
+			if (!F::NavEngine.GetPathCostField(pLocalArea, vPathCosts, flMaxPathCost, &vAreas))
+			{
+				MarkDispenserSpotUnavailable();
+				return false;
+			}
+
+			auto AddSpot = [&](CNavArea* pArea, const Vector& vPos)
+			{
+				const float flRadius = vPos.DistTo(vSentry);
+				if (flRadius < 96.f || flRadius > 480.f || IsBuildSpotFailed(vPos))
+					return;
+				const float flPath = F::NavEngine.GetFieldCost(vPathCosts, pArea);
+				const float flHazard = F::Hazards.GetCost(pArea);
+				if (flPath >= FLT_MAX * 0.5f || !std::isfinite(flHazard))
+					return;
+				float flCost = std::min(flPath, 8000.f) * 0.2f + std::fabs(flRadius - 150.f) * 1.2f + flHazard * 2.5f;
+				if (!vToFocus.IsZero())
+				{
+					flCost += NavJobUtils::NormalizePlanar(vPos - vSentry).Dot(vToFocus) * 120.f;
+					if (!F::NavEngine.IsVectorVisibleNavigation(vPos + Vector(0, 0, 42.f), vFocus + Vector(0, 0, 50.f)))
+						flCost -= 110.f;
+				}
+				if (flCost < m_tCurrentBuildingSpot.m_flCost && CanBuildAtPosition(pLocal, vPos))
+					m_tCurrentBuildingSpot = { flCost, vPos };
+			};
+
+			static constexpr float kDirs[8][2] = { {1.f, 0.f}, {-1.f, 0.f}, {0.f, 1.f}, {0.f, -1.f}, {0.707f, 0.707f}, {0.707f, -0.707f}, {-0.707f, 0.707f}, {-0.707f, -0.707f} };
+			for (auto pArea : vAreas)
+			{
+				AddSpot(pArea, pArea->m_vCenter);
 				for (const auto& tDir : kDirs)
 				{
-					const Vector vPos = vSentry + Vector(tDir[0] * flRadius, tDir[1] * flRadius, 0.f);
-					if (IsBuildSpotFailed(vPos) || !CanBuildAtPosition(pLocal, vPos))
-						continue;
-
-					float flCost = vPos.DistTo(pLocal->GetAbsOrigin()) * 0.4f + std::fabs(flRadius - 190.f) * 0.6f;
-					if (!vToFocus.IsZero())
-					{
-						const Vector vFromSentry = NavJobUtils::NormalizePlanar(vPos - vSentry);
-						flCost += vFromSentry.Dot(vToFocus) * 240.f;
-						if (!F::NavEngine.IsVectorVisibleNavigation(vPos + Vector(0, 0, 42.f), vFocus + Vector(0, 0, 50.f)))
-							flCost -= 220.f;
-					}
-					if (flCost < m_tCurrentBuildingSpot.m_flCost)
-						m_tCurrentBuildingSpot = { flCost, vPos };
+					const Vector vDesired = vSentry + Vector(tDir[0] * 150.f, tDir[1] * 150.f, 0.f);
+					AddSpot(pArea, pArea->GetNearestPoint(Vec2(vDesired.x, vDesired.y)));
 				}
 			}
+			m_iBuildAttempts = 0;
+			m_bBuildApproachPathAttempted = false;
+			m_tBuildRotation.Update();
+			m_tBuildAttempt.Update();
 		}
 		if (m_tCurrentBuildingSpot.m_flCost == FLT_MAX)
+		{
+			MarkDispenserSpotUnavailable();
 			return false;
+		}
+		m_bDispenserSpotUnavailable = false;
 	}
 
 	const bool bHasSpot = m_tCurrentBuildingSpot.m_flCost != FLT_MAX;
 	const float flPlaceDist = bDispenser ? 160.f : 220.f;
+	if (bHasSpot && m_tCurrentBuildingSpot.m_vPos.DistTo(pLocal->GetAbsOrigin()) <= flPlaceDist
+		&& tClosestEnemy.m_pPlayer && tClosestEnemy.m_pPlayer->IsAlive() && !tClosestEnemy.m_pPlayer->IsDormant()
+		&& tClosestEnemy.m_flDist < 420.f && !pLocal->m_bCarryingObject()
+		&& F::NavEngine.IsVectorVisibleNavigation(pLocal->GetEyePosition(), tClosestEnemy.m_pPlayer->GetCenter()))
+		return false;
 	if (bHasSpot && m_tCurrentBuildingSpot.m_vPos.DistTo(pLocal->GetAbsOrigin()) <= flPlaceDist)
 	{
-		if (tClosestEnemy.m_pPlayer && tClosestEnemy.m_pPlayer->IsAlive() && !tClosestEnemy.m_pPlayer->IsDormant()
-			&& tClosestEnemy.m_flDist < 420.f && !pLocal->m_bCarryingObject())
-			return false;
-
+		pCmd->buttons &= ~IN_ATTACK;
+		if (F::NavEngine.IsPathingFor(PriorityListEnum::Engineer))
+		{
+			m_tBuildRotation.Update();
+			m_tBuildAttempt.Update();
+			return true;
+		}
 		F::NavEngine.CancelPathIf(PriorityListEnum::Engineer);
+		F::NavEngine.CancelPathIf(PriorityListEnum::GetAmmo);
+		pCmd->forwardmove = pCmd->sidemove = 0.f;
 		const Vector vOrigin = pLocal->GetAbsOrigin();
+		const int iObject = bDispenser ? OBJ_DISPENSER : OBJ_SENTRYGUN;
+		auto pActive = pLocal->m_hActiveWeapon().Get();
+		bool bCorrectBuilder = false;
+		bool bHasPreview = false;
+		bool bValidPlacement = false;
+		float flBuildDistance = kBuildDistance;
+		if (pActive && pActive->GetClassID() == ETFClassID::CTFWeaponBuilder)
+		{
+			static const int iTypeOffset = U::NetVars.GetNetVar("CTFWeaponBuilder", "m_iObjectType");
+			static const int iStateOffset = U::NetVars.GetNetVar("CTFWeaponBuilder", "m_iBuildState");
+			static const int iPreviewOffset = U::NetVars.GetNetVar("CTFWeaponBuilder", "m_hObjectBeingBuilt");
+			if (iTypeOffset <= 0 || iStateOffset <= 0 || iPreviewOffset <= 0)
+				return false;
+			const auto uBase = reinterpret_cast<uintptr_t>(pActive);
+			bCorrectBuilder = *reinterpret_cast<const unsigned int*>(uBase + iTypeOffset) == static_cast<unsigned int>(iObject);
+			if (bCorrectBuilder)
+			{
+				auto pPreview = reinterpret_cast<const EHANDLE*>(uBase + iPreviewOffset)->Get();
+				if (pPreview && pPreview->GetClassID() == (bDispenser ? ETFClassID::CObjectDispenser : ETFClassID::CObjectSentrygun))
+				{
+					bHasPreview = true;
+					auto pObject = pPreview->As<CBaseObject>();
+					const auto& vMins = pObject->m_vecBuildMins();
+					const auto& vMaxs = pObject->m_vecBuildMaxs();
+					const float flRadius = std::hypot(std::max(std::fabs(vMins.x), std::fabs(vMaxs.x)), std::max(std::fabs(vMins.y), std::fabs(vMaxs.y)));
+					if (std::isfinite(flRadius) && flRadius > 0.f)
+						flBuildDistance = flRadius + TFGame::HULL_HALF_WIDTH * 1.41421356f + 4.f;
+					bValidPlacement = *reinterpret_cast<const int*>(uBase + iStateOffset) == BS_PLACING;
+				}
+			}
+		}
+		if (!bHasPreview && !pLocal->m_bCarryingObject() && m_tBuildCommand.Run(0.5f))
+			I::EngineClient->ClientCmd_Unrestricted(std::format("build {}", iObject).c_str());
+
 		Vector vFaceDir = {};
 		if (!bDispenser && m_tCurrentFocusPoint.m_flTime != FLT_MAX)
 			vFaceDir = NavJobUtils::NormalizePlanar(m_tCurrentFocusPoint.m_vPos - m_tCurrentBuildingSpot.m_vPos);
 		else if (bDispenser && m_pMySentryGun)
 			vFaceDir = NavJobUtils::NormalizePlanar(m_pMySentryGun->GetAbsOrigin() - m_tCurrentBuildingSpot.m_vPos);
 		if (vFaceDir.IsZero())
-			vFaceDir = NavJobUtils::NormalizePlanar(m_tCurrentBuildingSpot.m_vPos - vOrigin);
-		if (vFaceDir.IsZero())
 			vFaceDir = { 1.f, 0.f, 0.f };
 
-		const Vector vStandPos = m_tCurrentBuildingSpot.m_vPos - vFaceDir * kBuildDistance;
+		const float flAngle = m_iBuildAttempts * 0.7853981634f;
+		const Vector vRotated = { vFaceDir.x * std::cos(flAngle) - vFaceDir.y * std::sin(flAngle),
+			vFaceDir.x * std::sin(flAngle) + vFaceDir.y * std::cos(flAngle), 0.f };
+		Vector vStandPos = m_tCurrentBuildingSpot.m_vPos - vRotated * flBuildDistance;
+		auto pStandArea = F::NavEngine.FindClosestNavArea(vStandPos, false);
+		auto Retry = [&]()
+		{
+			m_iBuildAttempts++;
+			m_bBuildApproachPathAttempted = false;
+			m_tBuildRotation.Update();
+			m_tBuildAttempt.Update();
+			return true;
+		};
+		if (!pStandArea || pStandArea->IsBlocked(pLocal->m_iTeamNum()) || m_tBuildRotation.Check(3.f))
+			return Retry();
+		const Vector vNearest = pStandArea->GetNearestPoint(Vec2(vStandPos.x, vStandPos.y));
+		if ((vNearest - vStandPos).Length2D() > 20.f || std::fabs(vNearest.z - vStandPos.z) > 40.f)
+			return Retry();
+		vStandPos.z = vNearest.z;
+
+		CTraceFilterCollideable standFilter(pLocal);
+		standFilter.m_iPlayer = PLAYER_NONE;
 		const Vector vToSpot = m_tCurrentBuildingSpot.m_vPos - pLocal->GetCenter();
-		const float flSpotDist2D = vToSpot.Length2D();
 		pCmd->viewangles.x = 12.f;
-		pCmd->viewangles.y = Math::VectorAngles(vToSpot.To2D()).y + m_flBuildYaw;
+		pCmd->viewangles.y = Math::VectorAngles(vToSpot.To2D()).y;
 		I::EngineClient->SetViewAngles(pCmd->viewangles);
 
-		if (flSpotDist2D > kBuildDistance + kBuildDistanceTolerance || (m_iBuildAttempts == 0 && (vOrigin - vStandPos).Length2D() > 28.f && flSpotDist2D > kBuildDistance - 10.f))
-			SDK::WalkTo(pCmd, pLocal, vStandPos);
-		else if (flSpotDist2D < kBuildDistance - kBuildDistanceTolerance)
-			SDK::WalkTo(pCmd, pLocal, vOrigin + (vOrigin - m_tCurrentBuildingSpot.m_vPos));
-		else
+		const float flStandDistance = (vOrigin - vStandPos).Length2D();
+		bool bCrouch = false;
+		PathHullSegment_t tApproach{};
+		CBaseEntity* pBlocker = nullptr;
+		if (!NavHull::WalkHull(&standFilter, vOrigin, vStandPos, TFGame::HULL_HALF_WIDTH, true, bCrouch, tApproach, pBlocker))
 		{
-			pCmd->forwardmove = pCmd->sidemove = 0.f;
-			auto pActive = pLocal->m_hActiveWeapon().Get();
-			if (pActive && pActive->As<CTFWeaponBase>()->GetWeaponID() == TF_WEAPON_BUILDER)
+			if (!m_bBuildApproachPathAttempted)
 			{
-				pCmd->buttons |= IN_ATTACK;
-				if (m_tBuildRotation.Run(0.3f))
-					m_flBuildYaw += 45.f;
-				if (m_tBuildAttempt.Run(0.3f))
-					m_iBuildAttempts++;
+				m_bBuildApproachPathAttempted = true;
+				if (F::NavEngine.NavTo(vStandPos, PriorityListEnum::Engineer))
+				{
+					m_tBuildRotation.Update();
+					m_tBuildAttempt.Update();
+					return true;
+				}
 			}
+			return Retry();
 		}
-
-		auto pActive = pLocal->m_hActiveWeapon().Get();
-		if (!pLocal->m_bCarryingObject() && (!pActive || pActive->As<CTFWeaponBase>()->GetWeaponID() != TF_WEAPON_BUILDER))
+		if (bCrouch)
+			pCmd->buttons |= IN_DUCK;
+		if (flStandDistance > 10.f || std::fabs(vOrigin.z - vStandPos.z) > PLAYER_STEP_HEIGHT)
 		{
-			if (m_tBuildCommand.Run(0.5f))
-				I::EngineClient->ClientCmd_Unrestricted(std::format("build {}", bDispenser ? 0 : 2).c_str());
+			SDK::WalkTo(pCmd, pLocal, vStandPos, std::clamp(flStandDistance / 64.f, 0.15f, 1.f));
+			m_tBuildAttempt.Update();
+		}
+		else if (m_tBuildAttempt.Check(0.2f))
+		{
+			if (bValidPlacement)
+				pCmd->buttons |= IN_ATTACK;
+			else if (m_tBuildAttempt.Check(0.8f))
+				return Retry();
 		}
 
 		return true;
 	}
 
+	m_tBuildRotation.Update();
+	m_tBuildAttempt.Update();
 	if (bDispenser && bHasSpot)
 	{
 		if (F::NavEngine.IsPathingFor(PriorityListEnum::Engineer))
@@ -472,6 +627,7 @@ bool CNavBotEngineer::BuildBuilding(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEn
 		{
 			MarkSpotFailed(m_tCurrentBuildingSpot.m_vPos);
 			m_tCurrentBuildingSpot = {};
+			m_bBuildApproachPathAttempted = false;
 		}
 		return false;
 	}
@@ -956,7 +1112,13 @@ bool CNavBotEngineer::GetFocusPoint(CTFPlayer* pLocal, ClosestEnemy_t& tClosestE
 	FocusPoint_t tFocus{ bDefensive, false, I::GlobalVars->curtime };
 	if (bDefensive)
 	{
-		if (auto pPayload = F::PLController.GetClosestPayload(vLocalOrigin, iEnemyTeam))
+		const auto tFlag = F::FlagController.GetFlag(iLocalTeam);
+		if (tFlag.m_pFlag && tFlag.m_pFlag->m_nType() == TF_FLAGTYPE_CTF && F::FlagController.GetSpawnPosition(iLocalTeam, tFocus.m_vPos))
+		{
+			bSet = true;
+			tFocus.m_bIntel = true;
+		}
+		else if (auto pPayload = F::PLController.GetClosestPayload(vLocalOrigin, iEnemyTeam))
 		{
 			bSet = true;
 			tFocus.m_bBack = true;
@@ -1075,16 +1237,28 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 		return;
 
 	const bool bHasGunslinger = G::SavedDefIndexes[SLOT_MELEE] == Engi_t_TheGunslinger;
-	if (!bForce && !m_tRefreshBuildingSpots.Run(bHasGunslinger ? 1.f : 4.f))
+	if (!bForce && !m_bBuildScanPending && !m_tRefreshBuildingSpots.Check(bHasGunslinger ? 1.f : 4.f))
 		return;
+	m_bBuildScanPending = false;
+	m_tRefreshBuildingSpots.Update();
 
 	m_vBuildingSpots.clear();
 	std::erase_if(m_vFailedSpots, [](const FailedSpot_t& tFailed) { return tFailed.m_flExpire <= I::GlobalVars->curtime; });
 
 	FocusPoint_t tFocus;
 	if (!GetFocusPoint(pLocal, tClosestEnemy, !bHasGunslinger, tFocus))
+	{
+		m_bBuildScanPending = true;
 		return;
+	}
 
+	if (tFocus.m_bIntel && !m_tCurrentFocusPoint.m_bIntel && m_eTaskStage == EngineerTaskStageEnum::BuildSentry)
+	{
+		F::NavEngine.CancelPathIf(PriorityListEnum::Engineer);
+		m_tCurrentBuildingSpot = {};
+		m_iBuildAttempts = 0;
+		m_bBuildApproachPathAttempted = false;
+	}
 	m_tCurrentFocusPoint = tFocus;
 
 	std::vector<CTFPlayer*> vEnemies;
@@ -1105,16 +1279,38 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 
 	auto pNavMap = F::NavEngine.GetNavMap();
 	if (!pNavMap)
+	{
+		m_bBuildScanPending = true;
 		return;
+	}
 
 	CNavArea* pLocalArea = F::NavEngine.GetLocalNavArea();
 	if (!pLocalArea)
 		pLocalArea = F::NavEngine.GetPathStartArea(pLocal, pLocal->GetAbsOrigin());
 
+	std::vector<CNavArea*> vAreas;
+	pNavMap->CollectAreasAround(tFocus.m_vPos, 1800.f, vAreas);
+	const auto tPolicy = NavPolicy::Snapshot(pLocal->m_iTeamNum());
+	std::erase_if(vAreas, [&](CNavArea* pArea)
+		{
+			if (!pArea || pArea->m_iTFAttributeFlags & (TF_NAV_SPAWN_ROOM_ANY | TF_NAV_SPAWN_ROOM_EXIT)
+				|| pArea->m_vCenter.DistTo(tFocus.m_vPos) > 1600.f
+				|| !NavPolicy::IsAreaTraversable(*pArea, tPolicy) || !std::isfinite(F::Hazards.GetCost(pArea)))
+				return true;
+			const bool bSentrySpot = (pArea->m_iTFAttributeFlags & TF_NAV_SENTRY_SPOT) != 0;
+			const bool bInSentryRange = pArea->m_vCenter.DistTo(tFocus.m_vPos) <= (bHasGunslinger ? 1050.f : 1200.f);
+			const bool bHasGoodCover = std::any_of(pArea->m_vHidingSpots.begin(), pArea->m_vHidingSpots.end(),
+				[](const auto& tSpot) { return tSpot.HasGoodCover(); });
+			return !tFocus.m_bIntel && !bSentrySpot && !bInSentryRange && !bHasGoodCover;
+		});
+	if (vAreas.empty())
+		return;
 	std::vector<float> vFocusCost;
-	const bool bHasFocusCost = tFocus.m_pArea && F::NavEngine.GetPathCostField(tFocus.m_pArea, vFocusCost, 4000.f);
+	const bool bHasFocusCost = !tFocus.m_bIntel && tFocus.m_pArea && F::NavEngine.GetPathCostField(tFocus.m_pArea, vFocusCost, 4000.f);
 	std::vector<float> vLocalCost;
-	const bool bHasLocalCost = pLocalArea && F::NavEngine.GetPathCostField(pLocalArea, vLocalCost, 5500.f);
+	const float flLocalToFocus = pLocalArea ? pLocalArea->m_vCenter.DistTo(tFocus.m_vPos) : pLocal->GetAbsOrigin().DistTo(tFocus.m_vPos);
+	const float flMaxLocalPathCost = std::max(12000.f, (flLocalToFocus + 1800.f) * 4.f);
+	const bool bHasLocalCost = pLocalArea && F::NavEngine.GetPathCostField(pLocalArea, vLocalCost, flMaxLocalPathCost, &vAreas);
 
 	Vector vOwnSpawn = {};
 	const bool bHasOwnSpawn = ObjectiveUtils::GetTeamSpawnCenter(pLocal->m_iTeamNum(), vOwnSpawn);
@@ -1129,31 +1325,14 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 	};
 	std::vector<BuildCandidate_t> vCandidates;
 
-	std::vector<CNavArea*> vAreas;
-	pNavMap->CollectAreasAround(tFocus.m_vPos, 1800.f, vAreas);
 	for (CNavArea* pArea : vAreas)
 	{
-		if (!pArea)
-			continue;
-
-		if (pArea->m_iTFAttributeFlags & (TF_NAV_SPAWN_ROOM_ANY | TF_NAV_SPAWN_ROOM_EXIT))
-			continue;
-
-		if (pArea->m_vCenter.DistTo(tFocus.m_vPos) > 1600.f)
-			continue;
-
-		if (pArea->IsBlocked(pLocal->m_iTeamNum()))
-			continue;
-
 		if (bHasFocusCost && F::NavEngine.GetFieldCost(vFocusCost, pArea) > 4000.f)
 			continue;
 
-		if (bHasLocalCost)
-		{
-			const float flLocalPath = F::NavEngine.GetFieldCost(vLocalCost, pArea);
-			if (!std::isfinite(flLocalPath) || flLocalPath >= FLT_MAX * 0.5f)
-				continue;
-		}
+		const float flLocalPath = bHasLocalCost ? F::NavEngine.GetFieldCost(vLocalCost, pArea) : pArea->m_vCenter.DistTo(vLocalOrigin);
+		if (!std::isfinite(flLocalPath) || flLocalPath >= FLT_MAX * 0.5f)
+			continue;
 
 		auto AddSpot = [&](const Vector& vPos, float flBonus = 0.f)
 			{
@@ -1165,12 +1344,19 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 				if (!std::isfinite(flHazard))
 					return;
 
-				const float flPreferredFocusDistance = bFocusIsLocal ? 180.f : (bHasGunslinger ? 500.f : 720.f);
-				float flCost = std::fabs(flDistToFocus - flPreferredFocusDistance) * 0.9f
-					+ vPos.DistTo(vLocalOrigin) * 0.22f
+				const float flPreferredFocusDistance = tFocus.m_bIntel ? 220.f : (bFocusIsLocal ? 180.f : (bHasGunslinger ? 500.f : 720.f));
+				float flCost = std::fabs(flDistToFocus - flPreferredFocusDistance) * (tFocus.m_bIntel ? 2.f : 0.9f)
+					+ std::min(flLocalPath, 8000.f) * 0.15f
 					+ flHazard * 2.5f - flBonus;
 
-				if (!bFocusIsLocal)
+				if (tFocus.m_bIntel)
+				{
+					if (flDistToFocus < 96.f)
+						flCost += (96.f - flDistToFocus) * 3.f;
+					if (flDistToFocus > 450.f)
+						flCost += (flDistToFocus - 450.f) * 3.f;
+				}
+				else if (!bFocusIsLocal)
 				{
 					if (flDistToFocus < 260.f)
 						flCost += (260.f - flDistToFocus) * 1.8f;
@@ -1183,7 +1369,7 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 					const Vector vDir = NavJobUtils::NormalizePlanar(vPos - tFocus.m_vPos);
 					const float flSideDot = vDir.Dot(vFocusToSpawn);
 					if (!bHasGunslinger)
-						flCost -= flSideDot * 260.f;
+						flCost -= flSideDot * (tFocus.m_bIntel ? 100.f : 260.f);
 					else
 						flCost -= flSideDot * 80.f;
 				}
@@ -1213,7 +1399,7 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 				}
 
 				if (pArea->m_iTFAttributeFlags & TF_NAV_SENTRY_SPOT)
-					flCost -= 320.f;
+					flCost -= tFocus.m_bIntel ? 100.f : 320.f;
 				if (pArea->m_iTFAttributeFlags & TF_NAV_CONTROL_POINT)
 					flCost += 450.f;
 
@@ -1223,7 +1409,14 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 		const bool bSentrySpot = (pArea->m_iTFAttributeFlags & TF_NAV_SENTRY_SPOT) != 0;
 		const bool bInSentryRange = pArea->m_vCenter.DistTo(tFocus.m_vPos) <= (bHasGunslinger ? 1050.f : 1200.f);
 		if (bSentrySpot || bInSentryRange)
-			AddSpot(pArea->m_vCenter, bSentrySpot ? 220.f : 0.f);
+			AddSpot(pArea->m_vCenter, bSentrySpot ? (tFocus.m_bIntel ? 60.f : 220.f) : 0.f);
+
+		if (tFocus.m_bIntel)
+		{
+			const Vector vNear = pArea->GetNearestPoint(Vec2(tFocus.m_vPos.x, tFocus.m_vPos.y));
+			if (vNear.DistToSqr(pArea->m_vCenter) > 64.f * 64.f)
+				AddSpot(vNear);
+		}
 
 		for (auto& tHidingSpot : pArea->m_vHidingSpots)
 		{
@@ -1247,7 +1440,7 @@ void CNavBotEngineer::RefreshBuildingSpots(CTFPlayer* pLocal, ClosestEnemy_t& tC
 			const bool bCoversFocus = bFocusIsLocal
 				|| F::NavEngine.IsVectorVisibleNavigation(tCandidate.m_vPos + Vector(0, 0, 50.f), tFocus.m_vPos + Vector(0, 0, 48.f))
 				|| F::NavEngine.IsVectorVisibleNavigation(tCandidate.m_vPos + Vector(0, 0, 50.f), tFocus.m_vPos + Vector(0, 0, 20.f));
-			m_vBuildingSpots.emplace_back(tCandidate.m_flCost + (bCoversFocus ? 0.f : 650.f), tCandidate.m_vPos);
+			m_vBuildingSpots.emplace_back(tCandidate.m_flCost + (bCoversFocus ? 0.f : (tFocus.m_bIntel ? 2000.f : 650.f)), tCandidate.m_vPos);
 		}
 	}
 	std::sort(m_vBuildingSpots.begin(), m_vBuildingSpots.end(),
@@ -1271,6 +1464,12 @@ void CNavBotEngineer::RefreshLocalBuildings(CTFPlayer* pLocal)
 		m_flLastBuildingDamageTime = -FLT_MAX;
 		m_iDamagedBuildingIdx = -1;
 		m_eTaskStage = EngineerTaskStageEnum::None;
+		m_bBuildScanPending = true;
+		m_bBuildApproachPathAttempted = false;
+		m_bDispenserSpotUnavailable = false;
+		m_tCurrentBuildingSpot = {};
+		m_tCurrentFocusPoint = {};
+		m_vBuildingSpots.clear();
 		ReleaseHelp();
 		return;
 	}
@@ -1328,7 +1527,9 @@ void CNavBotEngineer::Reset()
 	m_flLastBuildingDamageTime = -FLT_MAX;
 	m_iDamagedBuildingIdx = -1;
 	m_iBuildAttempts = 0;
-	m_flBuildYaw = 0.f;
+	m_bBuildScanPending = true;
+	m_bBuildApproachPathAttempted = false;
+	m_bDispenserSpotUnavailable = false;
 	m_vBuildingSpots.clear();
 	m_vFailedSpots.clear();
 	m_vFailedHelpTargets.clear();
@@ -1354,6 +1555,7 @@ void CNavBotEngineer::Reset()
 	m_tBuildAttempt = Timer();
 	m_tBuildCommand = Timer();
 	m_tRefreshBuildingSpots = Timer();
+	m_tDispenserSpotRetry = Timer();
 	m_tBuildingCheck = Timer();
 	m_tHelpScan = Timer();
 }
@@ -1362,6 +1564,25 @@ bool CNavBotEngineer::IsEngieMode(CTFPlayer* pLocal)
 {
 	return NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::AutoEngie) &&
 		pLocal && pLocal->IsAlive() && pLocal->m_iClass() == TF_CLASS_ENGINEER;
+}
+
+bool CNavBotEngineer::ShouldBuildDispenserFirst()
+{
+	if (IsValidBuilding(m_pMyDispenser) && !m_pMyDispenser->m_bPlacing())
+		m_bDispenserSpotUnavailable = false;
+	if (m_bDispenserSpotUnavailable)
+	{
+		const bool bMaintainingSentry = m_eTaskStage == EngineerTaskStageEnum::SmackSentry
+			&& IsValidBuilding(m_pMySentryGun) && BuildingNeedsToBeSmacked(m_pMySentryGun);
+		if (!m_tDispenserSpotRetry.Check(1.5f) || bMaintainingSentry)
+			return false;
+		m_bDispenserSpotUnavailable = false;
+	}
+
+	return G::SavedDefIndexes[SLOT_MELEE] != Engi_t_TheGunslinger
+		&& IsValidBuilding(m_pMySentryGun) && !m_pMySentryGun->m_bBuilding() && !m_pMySentryGun->m_bHasSapper()
+		&& m_pMySentryGun->m_iHealth() > m_pMySentryGun->m_iMaxHealth() * 0.8f
+		&& (!m_pMyDispenser || m_pMyDispenser->m_bPlacing());
 }
 
 CBaseObject* CNavBotEngineer::SelectDefenseWork(CTFPlayer* pLocal, CTFPlayer** ppThreat, bool* pbNeedWrench, float* pflScore)
@@ -1377,6 +1598,7 @@ CBaseObject* CNavBotEngineer::SelectDefenseWork(CTFPlayer* pLocal, CTFPlayer** p
 		return nullptr;
 
 	const bool bHasGunslinger = G::SavedDefIndexes[SLOT_MELEE] == Engi_t_TheGunslinger;
+	const bool bBuildDispenserFirst = ShouldBuildDispenserFirst();
 	const float flCurTime = I::GlobalVars->curtime;
 	const bool bRecentlyDamaged = flCurTime - m_flLastBuildingDamageTime < kRecentDamageWindow;
 	const Vector vLocal = pLocal->GetAbsOrigin();
@@ -1433,7 +1655,7 @@ CBaseObject* CNavBotEngineer::SelectDefenseWork(CTFPlayer* pLocal, CTFPlayer** p
 		}
 		else if (bNeedsWrench && (!bHasGunslinger || !bIsSentry || flDist <= 300.f))
 		{
-			flScore = bIsSentry ? 1020.f : 960.f;
+			flScore = bIsSentry ? (bBuildDispenserFirst ? 980.f : 1020.f) : (bBuildDispenserFirst ? 920.f : 960.f);
 			if (pBuilding->GetClassID() == ETFClassID::CObjectTeleporter)
 				flScore = 910.f;
 			bWrench = true;
@@ -1653,12 +1875,8 @@ bool CNavBotEngineer::Run(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tCl
 			return false;
 		}
 
-		if ((!m_pMyDispenser || m_pMyDispenser->m_bPlacing())
-			&& !m_pMySentryGun->m_bBuilding() && !m_pMySentryGun->m_bHasSapper()
-			&& m_pMySentryGun->m_iHealth() > m_pMySentryGun->m_iMaxHealth() / 1.25f
-			&& pLocal->m_iMetalCount() >= GetObjectCost(pLocal, true)
-			&& BuildBuilding(pCmd, pLocal, tClosestEnemy, true))
-			return true;
+		if (ShouldBuildDispenserFirst())
+			return BuildBuilding(pCmd, pLocal, tClosestEnemy, true);
 
 		if (BuildingNeedsToBeSmacked(m_pMySentryGun))
 			return SmackBuilding(pCmd, pLocal, m_pMySentryGun);
@@ -1689,7 +1907,6 @@ bool CNavBotEngineer::Run(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tCl
 			F::NavEngine.CancelPathIf(PriorityListEnum::Engineer);
 			return true;
 		}
-
 		return BuildBuilding(pCmd, pLocal, tClosestEnemy, true);
 	}
 

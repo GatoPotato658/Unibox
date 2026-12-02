@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Backtrack/Backtrack.h"
 #include "../Features/Ticks/Ticks.h"
@@ -8,6 +9,7 @@ MAKE_HOOK(CNetChannel_ProcessPacket, S::CNetChannel_ProcessPacket(), void,
 	CNetChannel* pNetChan, void* packet, bool bHasHeader)
 {
 	DEBUG_RETURN(CNetChannel_ProcessPacket, pNetChan, packet, bHasHeader);
+	PERF_SCOPE("Network.ProcessPacket");
 
 	if (G::Unload || pNetChan != I::ClientState->m_NetChannel)
 		return CALL_ORIGINAL(pNetChan, packet, bHasHeader);

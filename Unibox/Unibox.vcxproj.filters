@@ -16,6 +16,7 @@
     <ClCompile Include="src\Utils\Memory\Memory.cpp" />
     <ClCompile Include="src\Utils\NetVars\NetVars.cpp" />
     <ClCompile Include="src\Utils\Signatures\Signatures.cpp" />
+    <ClCompile Include="src\Utils\Profiler\Profiler.cpp" />
     <ClCompile Include="src\Utils\Timer\Timer.cpp" />
     <ClCompile Include="src\Utils\Audio\AudioDevice.cpp" />
     <ClCompile Include="src\Utils\Audio\AudioStream.cpp" />
@@ -371,6 +372,7 @@
     <ClInclude Include="src\Utils\Memory\Memory.h" />
     <ClInclude Include="src\Utils\NetVars\NetVars.h" />
     <ClInclude Include="src\Utils\Signatures\Signatures.h" />
+    <ClInclude Include="src\Utils\Profiler\Profiler.h" />
     <ClInclude Include="src\Utils\Timer\Timer.h" />
     <ClInclude Include="src\Utils\Audio\AudioDevice.h" />
     <ClInclude Include="src\Utils\Audio\AudioStream.h" />

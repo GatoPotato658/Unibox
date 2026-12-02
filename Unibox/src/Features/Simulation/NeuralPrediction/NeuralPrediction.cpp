@@ -1,4 +1,5 @@
 #include "NeuralPrediction.h"
+#include "../../../Utils/Profiler/Profiler.h"
 #include "NeuralCompute.h"
 #include "NeuralWeightsEmbedded.h"
 #include "../../World/World.h"
@@ -854,6 +855,7 @@ void CNeuralPrediction::Initialize()
 
 			if (!vBatchSlots.empty())
 			{
+				PERF_SCOPE("Worker.NeuralInference");
 				const uint32_t uBatch = uint32_t(vBatchSlots.size());
 				vBatchOut.resize(size_t(uBatch) * kOutSteps * kOutDims);
 				tRt.forward(vBatchSeq.data(), vBatchCtx.data(), vBatchOut.data(), uBatch);
@@ -1068,6 +1070,7 @@ void CNeuralPrediction::Initialize()
 
 		while (!tStop.stop_requested() && m_bRunning.load(std::memory_order_acquire))
 		{
+			Profiler::Scope tTrainIteration("Worker.NeuralTrainingIteration");
 			std::array<bool, kMaxPlayers> aResetCopy = {};
 			{
 				std::lock_guard lock(m_mtxReset);
@@ -1170,6 +1173,7 @@ void CNeuralPrediction::Initialize()
 				&& uNewValidSinceStep >= 32
 				&& (vAnchorReservoir.size() + qRecentRing.size()) >= 32)
 			{
+				PERF_SCOPE("Worker.NeuralTrainBatch");
 				constexpr uint32_t kBatch = 32;
 				std::vector<TrainingSample_t> vBatch;
 				vBatch.reserve(kBatch);
@@ -1306,6 +1310,7 @@ void CNeuralPrediction::Initialize()
 				}
 			}
 
+			tTrainIteration.Close();
 			std::this_thread::sleep_for(std::chrono::milliseconds(150));
 		}
 

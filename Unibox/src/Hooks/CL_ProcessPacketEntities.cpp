@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 
 struct CriticalStorage_t
@@ -15,6 +16,7 @@ MAKE_HOOK(CL_ProcessPacketEntities, S::CL_ProcessPacketEntities(), bool,
 	SVC_PacketEntities* entmsg)
 {
 	DEBUG_RETURN(CL_ProcessPacketEntities, entmsg);
+	PERF_SCOPE("Network.ProcessPacketEntities");
 
 	if (entmsg->m_bIsDelta || I::EngineClient->IsPlayingDemo() || G::Unload) // we won't need to restore
 		return CALL_ORIGINAL(entmsg);

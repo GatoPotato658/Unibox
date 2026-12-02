@@ -4,10 +4,12 @@
 
 #include "Components.h"
 #include "../../AntiCheatCompatibility/AntiCheatCompatibility.h"
+#include "../../Configs/Configs.h"
 #include "../../Players/PlayerUtils.h"
 #include "../../Misc/AutoQueue/MvmQueue.h"
 #include "../../Misc/Radio/Radio.h"
 #include "../../Simulation/ProjectileSimulation/ProjectileSimulation.h"
+#include "../../../Utils/Profiler/Profiler.h"
 #if __has_include("../../Misc/ProfileStalker/ProfileStalker.h")
 #include "../../Misc/ProfileStalker/ProfileStalker.h"
 #define MENU_PROFILE_STALKER
@@ -1684,6 +1686,70 @@ static void PlayersLogging()
 	EndTable();
 }
 
+static void SettingsPerformance()
+{
+	const auto tSnapshot = Profiler::GetSnapshot();
+	const auto tPath = std::filesystem::path(F::Configs.m_sConfigPath) / "profiler-history.csv";
+	static std::string sStatus;
+
+	if (FButton("Export profiler CSV", FButtonEnum::Fit))
+	{
+		const bool bSaved = Profiler::ExportCSV(tPath);
+		sStatus = bSaved ? "Saved " + tPath.string() : "Export failed or no data yet";
+		SDK::Output("Profiler", sStatus.c_str(), bSaved ? INFO_COLOR : WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
+	}
+	if (FButton("Open log folder", FButtonEnum::Fit | FButtonEnum::SameLine))
+		ShellExecuteA(nullptr, nullptr, F::Configs.m_sConfigPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+	TextWrapped("%s", sStatus.empty() ? "History: 1200 half-second windows, recorded even with the menu closed." : sStatus.c_str());
+	if (!tSnapshot.frames)
+	{
+		TextUnformatted("Waiting for profiler data...");
+		return;
+	}
+
+	const double flFPS = tSnapshot.frameMs > 0.0 ? 1000.0 / tSnapshot.frameMs : 0.0;
+	const double flShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.featuresMs / tSnapshot.frameMs : 0.0;
+	const double flCPUCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
+	Text("Frame: %.2f ms (%.0f FPS) | Peak: %.2f ms", tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs);
+	Text("Profiled: %.3f ms (%.1f%%) | Process CPU: %.2f cores", tSnapshot.featuresMs, flShare, flCPUCores);
+	TextWrapped("Times are milliseconds per frame. Self excludes nested scopes. Parallel work can exceed frame wall time.");
+
+	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
+	const ImGuiTableFlags iFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
+	if (BeginTable("##Performance", 7, iFlags, { 0.f, flHeight }))
+	{
+		TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(290));
+		TableSetupColumn("Self avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Self peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Incl. avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Incl. peak", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Calls/frame", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(78));
+		TableSetupColumn("Total calls", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(78));
+		TableSetupScrollFreeze(1, 1);
+		TableHeadersRow();
+		for (const auto& tRow : tSnapshot.rows)
+		{
+			TableNextRow();
+			TableSetColumnIndex(0);
+			const float flIndent = H::Draw.Scale(12.f) * float(tRow.depth);
+			if (flIndent)
+				Indent(flIndent);
+			TextUnformatted(tRow.name.c_str());
+			if (IsItemHovered())
+				SetTooltip("%s", tRow.name.c_str());
+			if (flIndent)
+				Unindent(flIndent);
+			TableSetColumnIndex(1); Text("%.3f", tRow.avgMs);
+			TableSetColumnIndex(2); Text("%.3f", tRow.peakMs);
+			TableSetColumnIndex(3); Text("%.3f", tRow.inclusiveAvgMs);
+			TableSetColumnIndex(4); Text("%.3f", tRow.inclusivePeakMs);
+			TableSetColumnIndex(5); Text("%.2f", tRow.callsPerFrame);
+			TableSetColumnIndex(6); Text("%llu", static_cast<unsigned long long>(tRow.totalCalls));
+		}
+		EndTable();
+	}
+}
+
 bool Pages::Draw(int iPage, int iSub)
 {
 	switch (iPage)
@@ -1734,6 +1800,13 @@ bool Pages::Draw(int iPage, int iSub)
 		if (iSub == 3)
 		{
 			PlayersLogging();
+			return true;
+		}
+		break;
+	case MenuPageSettings:
+		if (iSub == 4)
+		{
+			SettingsPerformance();
 			return true;
 		}
 		break;

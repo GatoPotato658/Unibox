@@ -77,6 +77,7 @@ struct FocusPoint_t
 	float m_flTime = FLT_MAX;
 	Vector m_vPos = {};
 	CNavArea* m_pArea = nullptr;
+	bool m_bIntel = false;
 };
 
 namespace NavJobUtils
@@ -206,10 +207,12 @@ class CNavBotEngineer
 {
 private:
 	int m_iBuildAttempts = 0;
-	float m_flBuildYaw = 0.0f;
 	std::vector<BuildingSpot_t>  m_vBuildingSpots;
 	FocusPoint_t m_tCurrentFocusPoint = {};
 	std::vector<FailedSpot_t> m_vFailedSpots;
+	bool m_bBuildScanPending = true;
+	bool m_bBuildApproachPathAttempted = false;
+	bool m_bDispenserSpotUnavailable = false;
 
 	int m_iHelpTarget = -1;
 	bool m_bHelping = false;
@@ -239,6 +242,7 @@ private:
 	Timer m_tBuildAttempt{};
 	Timer m_tBuildCommand{};
 	Timer m_tRefreshBuildingSpots{};
+	Timer m_tDispenserSpotRetry{};
 	Timer m_tBuildingCheck{};
 	Timer m_tHelpScan{};
 private:
@@ -265,6 +269,7 @@ private:
 	bool GetFocusPoint(CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy, bool bDefensive, FocusPoint_t& tOut);
 public:
 	bool IsEngieMode(CTFPlayer* pLocal);
+	bool ShouldBuildDispenserFirst();
 	bool BuildingNeedsToBeSmacked(CBaseObject* pBuilding);
 	float GetDefenseScore(CTFPlayer* pLocal);
 	bool RunDefense(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy_t& tClosestEnemy);

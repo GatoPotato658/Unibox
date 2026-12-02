@@ -1,6 +1,7 @@
 #include <Windows.h>
 #include "Core/Core.h"
 #include "Utils/ExceptionHandler/ExceptionHandler.h"
+#include "Utils/Profiler/Profiler.h"
 
 static PRUNTIME_FUNCTION s_pFunctionTable = nullptr;
 static bool s_bManualMapped = false;
@@ -116,6 +117,7 @@ DWORD WINAPI MainThread(LPVOID lpParam)
 	U::Core.Loop();
 	if (U::Core.Unload() == CCore::UnloadResult_t::Retain)
 		return 0;
+	Profiler::Shutdown();
 	U::ExceptionHandler.Unload();
 	CleanupManualMap();
 

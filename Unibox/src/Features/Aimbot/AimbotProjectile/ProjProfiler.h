@@ -1,11 +1,53 @@
 #pragma once
 #include "../../../SDK/SDK.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include <array>
 #include <vector>
 
 Enum(ProjZone, Root, TargetSelect, CanHit, MoveInit, MoveStrafe, MoveTick, MoveRestore, ProjGetInfo, ProjInit, ProjTick, TickLoop, CalcAngle, SplashSetup, SplashPoints, HandleDirect, HandleSplash, HandlePoint, TestAngle, Trace, TraceHull, FrameStageEngine, EntityStore, PlayerStore, BacktrackStore, MoveStore, CartStore, CritStore, DetonateStore, VisualStore, DetectionStore, RenderCache, BacktrackBones, BacktrackAimBones, ESPSkeletonBones, EntityAnimationReplay, EntityAnimationReplayTick, EngineBuildTransformations, HitboxOnlySetupBones, Count)
 Enum(ProjCounter, CanHits, MoveTicks, MoveTicksCached, ProjTicksSimple, ProjTicksPhysics, CalcAngles, CalcAnglesTwoPass, TestAngles, TestAnglesHit, SecondTests, HandlePoints, DirectPoints, SplashHistory, SplashSetupPoints, SplashPointsGenerated, Count)
+
+inline constexpr const char* s_aZoneNames[ProjZoneEnum::Count] = {
+	"root (code outside any zone)",
+	"ManageTargets",
+	"CanHit body (setup/glue/restore)",
+	"MoveSim::Initialize",
+	"MoveSim::StrafePrediction",
+	"MoveSim::RunTick (simulated)",
+	"MoveSim::Restore",
+	"ProjSim::GetInfo",
+	"ProjSim::Initialize",
+	"ProjSim::RunTick (physics only)",
+	"CanHit tick loop body",
+	"CalculateAngle",
+	"SetupSplashPoints",
+	"GetSplashPoints",
+	"HandleDirect",
+	"HandleSplash",
+	"HandlePoint",
+	"TestAngle (tick loop + glue)",
+	"SDK::Trace",
+	"SDK::TraceHull",
+	"Engine::FrameStageNotify",
+	"Entities::Store",
+	"PlayerUtils::Store",
+	"Backtrack::Store",
+	"MoveSim::Store",
+	"CartSim::Store",
+	"CritHack::Store",
+	"AutoDetonate::Store",
+	"Visual caches (net update)",
+	"CheatDetection::Run",
+	"Visual caches (render start)",
+	"Backtrack::SetupBones",
+	"Backtrack::SetupAimBones",
+	"ESP::SkeletonSetupBones",
+	"Entities::UpdatePlayerAnimations",
+	"Remote UpdateClientSideAnimation tick",
+	"CTFPlayer::BuildTransformations",
+	"Hitbox-only SetupBones",
+};
 
 struct ProjZone_t
 {
@@ -132,6 +174,7 @@ public:
 	enum { Ambient, RootOnly, Never };
 
 	inline ProjScope_t(int iZone, int iMode = Ambient)
+		: m_tPerfScope(iMode != Never && iZone != ProjZoneEnum::Root ? s_aZoneNames[iZone] : nullptr)
 	{
 		if (iMode != Never && F::ProjProfiler.Enabled())
 			F::ProjProfiler.Enter(this, iZone, iMode == RootOnly);
@@ -141,9 +184,11 @@ public:
 	{
 		if (m_iStart)
 			F::ProjProfiler.Leave(this);
+		m_tPerfScope.Close();
 	}
 
 private:
+	Profiler::Scope m_tPerfScope;
 	int m_iZone = 0;
 	int64_t m_iStart = 0;
 	int64_t m_iChild = 0;
@@ -156,16 +201,18 @@ class ProjFrameScope_t
 {
 public:
 	inline ProjFrameScope_t(const char* sName, int iWeaponID = -1)
-		: m_bOwner(sName && F::ProjProfiler.Begin(sName, iWeaponID)), m_tRoot(ProjZoneEnum::Root, m_bOwner ? ProjScope_t::Ambient : ProjScope_t::Never) {}
+		: m_tPerfScope(sName), m_bOwner(sName && F::ProjProfiler.Begin(sName, iWeaponID)), m_tRoot(ProjZoneEnum::Root, m_bOwner ? ProjScope_t::Ambient : ProjScope_t::Never) {}
 	inline ~ProjFrameScope_t()
 	{
-		if (!m_bOwner)
-			return;
-		m_tRoot.Close();
-		F::ProjProfiler.End();
+		if (m_bOwner)
+			m_tRoot.Close();
+		m_tPerfScope.Close();
+		if (m_bOwner)
+			F::ProjProfiler.End();
 	}
 
 private:
+	Profiler::Scope m_tPerfScope;
 	bool m_bOwner;
 	ProjScope_t m_tRoot;
 };
@@ -214,8 +261,12 @@ class ProjScope_t
 public:
 	enum { Ambient, RootOnly, Never };
 
-	ProjScope_t(int, int = Ambient) {}
-	void Close() {}
+	ProjScope_t(int iZone, int iMode = Ambient)
+		: m_tPerfScope(iMode != Never && iZone != ProjZoneEnum::Root ? s_aZoneNames[iZone] : nullptr) {}
+	void Close() { m_tPerfScope.Close(); }
+
+private:
+	Profiler::Scope m_tPerfScope;
 };
 
 class ProjTargetScope_t
@@ -228,9 +279,9 @@ public:
 	void SetHistory(int, int) {}
 };
 
-#define PROJ_ZONE(zone)
-#define PROJ_ZONE_ROOT(zone)
+#define PROJ_ZONE(zone) PERF_SCOPE(s_aZoneNames[ProjZoneEnum::zone])
+#define PROJ_ZONE_ROOT(zone) PERF_SCOPE(s_aZoneNames[ProjZoneEnum::zone])
 #define PROJ_COUNT(counter)
 #define PROJ_COUNT_N(counter, amount)
-#define PROJ_FRAME(name, weapon)
+#define PROJ_FRAME(name, weapon) PERF_SCOPE(name)
 #endif

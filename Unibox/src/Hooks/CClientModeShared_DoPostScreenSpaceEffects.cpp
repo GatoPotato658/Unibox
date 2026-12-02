@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Visuals/Chams/Chams.h"
 #include "../Features/Visuals/Glow/Glow.h"
@@ -17,21 +18,22 @@ MAKE_HOOK(CClientModeShared_DoPostScreenSpaceEffects, U::Memory.GetVirtual(I::Cl
 #ifdef TEXTMODE
 	return false;
 #else
+	PERF_SCOPE("Hook.PostScreenEffects");
 	if (SDK::CleanScreenshot() || G::Unload || F::CameraWindow.m_bDrawing)
 		return CALL_ORIGINAL(rcx, pSetup);
 
 	auto pLocal = H::Entities.GetLocal();
-	F::Visuals.ProjectileTrace(pLocal, H::Entities.GetWeapon());
-	F::Visuals.SpyCamera(pLocal);
+	{ PERF_SCOPE("Visuals.ProjectileTrace"); F::Visuals.ProjectileTrace(pLocal, H::Entities.GetWeapon()); }
+	{ PERF_SCOPE("Visuals.SpyCamera"); F::Visuals.SpyCamera(pLocal); }
 
-	F::NavRender.RenderWorld();
-	F::Visuals.Triggers(pLocal);
-	F::Visuals.DrawEffects();
+	{ PERF_SCOPE("NavRender.World"); F::NavRender.RenderWorld(); }
+	{ PERF_SCOPE("Visuals.Triggers"); F::Visuals.Triggers(pLocal); }
+	{ PERF_SCOPE("Visuals.DrawEffects"); F::Visuals.DrawEffects(); }
 	if (I::EngineVGui->IsGameUIVisible() || !F::Materials.m_bLoaded)
 		return CALL_ORIGINAL(rcx, pSetup);
 
-	F::Chams.RenderMain();
-	F::Glow.RenderFirst();
+	{ PERF_SCOPE("Chams.RenderMain"); F::Chams.RenderMain(); }
+	{ PERF_SCOPE("Glow.RenderFirst"); F::Glow.RenderFirst(); }
 	return CALL_ORIGINAL(rcx, pSetup);
 #endif
 }
@@ -42,10 +44,11 @@ MAKE_HOOK(CViewRender_DrawViewModels, S::CViewRender_DrawViewModels(), void,
 	DEBUG_RETURN(CViewRender_DrawViewModels, rcx, viewRender, drawViewmodel);
 
 #ifndef TEXTMODE
+	PERF_SCOPE("Hook.DrawViewModels");
 	CALL_ORIGINAL(rcx, viewRender, F::Spectate.HasTarget() && !I::EngineClient->IsHLTV() ? false : drawViewmodel);
 	if (SDK::CleanScreenshot() || F::CameraWindow.m_bDrawing || I::EngineVGui->IsGameUIVisible() || !F::Materials.m_bLoaded)
 		return;
 
-	F::Glow.RenderSecond();
+	{ PERF_SCOPE("Glow.RenderSecond"); F::Glow.RenderSecond(); }
 #endif
 }

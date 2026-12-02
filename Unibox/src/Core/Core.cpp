@@ -80,7 +80,7 @@ void CCore::AppendFailText(const char* sMessage)
 	}
 
 	m_ssFailStream << std::format("{}\n", sMessage);
-	OutputDebugStringA(std::format("{}\n", sMessage).c_str());
+	SDK::Output(sMessage, nullptr, ERROR_COLOR, OUTPUT_DEBUG);
 }
 
 void CCore::LogFailText()
@@ -139,6 +139,7 @@ static bool ModulesLoaded()
 
 void CCore::Load()
 {
+	SDK::Output("unibox", "Starting (built " __DATE__ ", " __TIME__ ", " __CONFIGURATION__ ")", INFO_COLOR, OUTPUT_DEBUG);
 	SDK::CInitTimingScope tTotal("Core.Load total");
 
 	if (FNV1A::Hash32(GetProcessName(GetCurrentProcessId()).c_str()) != FNV1A::Hash32Const("tf_win64.exe"))
@@ -152,6 +153,7 @@ void CCore::Load()
 #endif
 
 	{
+		SDK::Output("init", "Waiting for TF2 modules and client initialization", INFO_COLOR, OUTPUT_DEBUG);
 		SDK::CInitTimingScope tWait("Core.Load wait modules");
 		float flTime = 0.f;
 		while (!ModulesLoaded())
@@ -175,6 +177,7 @@ void CCore::Load()
 		SDK::CInitTimingScope tSigs("Core.Load signatures");
 		if (!U::Signatures.Initialize())
 		{
+			SDK::Output("init", "Signature initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
 			FailLoad();
 			return;
 		}
@@ -183,6 +186,7 @@ void CCore::Load()
 		SDK::CInitTimingScope tIfaces("Core.Load interfaces");
 		if (!U::Interfaces.Initialize())
 		{
+			SDK::Output("init", "Interface initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
 			FailLoad();
 			return;
 		}
@@ -203,6 +207,7 @@ void CCore::Load()
 	}
 	if (!bBytePatchesInitialized || !bEventsInitialized)
 	{
+		SDK::Output("init", !bBytePatchesInitialized && !bEventsInitialized ? "Byte patch and event initialization failed" : !bBytePatchesInitialized ? "Byte patch initialization failed" : "Event initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
 		FailLoad(nullptr, true);
 		return;
 	}
@@ -235,6 +240,7 @@ void CCore::Load()
 		SDK::CInitTimingScope tHooks("Core.Load hooks");
 		if (!U::Hooks.Initialize())
 		{
+			SDK::Output("init", "Hook initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
 			FailLoad(nullptr, true);
 			return;
 		}
@@ -266,12 +272,14 @@ void CCore::Loop()
 
 CCore::UnloadResult_t CCore::Unload()
 {
+	SDK::Output("unibox", "Unloading", INFO_COLOR, OUTPUT_DEBUG);
 	G::Unload = true;
 #ifdef TEXTMODE
 	F::NamedPipe.Shutdown();
 #endif
 	if (m_bFailed)
 	{
+		SDK::Output("unibox", "Load failed; releasing module", ERROR_COLOR, OUTPUT_DEBUG);
 		LogFailText();
 		return UnloadResult_t::Unloaded;
 	}
@@ -291,6 +299,7 @@ CCore::UnloadResult_t CCore::Unload()
 #endif
 	if (!U::Hooks.Unload())
 	{
+		SDK::Output("unibox", "Hook cleanup failed; retaining module", ERROR_COLOR, OUTPUT_DEBUG);
 		LogFailText();
 		return UnloadResult_t::Retain;
 	}
@@ -344,6 +353,7 @@ CCore::UnloadResult_t CCore::Unload()
 	H::ConVars.Restore();
 	if (m_bFailedLate || bUnloadFailed)
 	{
+		SDK::Output("unibox", bUnloadFailed ? "Unload failed; retaining module" : "Load failed; releasing module", ERROR_COLOR, OUTPUT_DEBUG);
 		LogFailText();
 		return bUnloadFailed ? UnloadResult_t::Retain : UnloadResult_t::Unloaded;
 	}

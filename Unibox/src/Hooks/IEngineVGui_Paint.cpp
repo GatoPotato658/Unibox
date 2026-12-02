@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Visuals/ESP/ESP.h"
 #include "../Features/Visuals/OffscreenArrows/OffscreenArrows.h"
@@ -22,16 +23,17 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 	void* rcx, int iMode)
 {
 	DEBUG_RETURN(IEngineVGui_Paint, rcx, iMode);
+	PERF_SCOPE("Hook.VGuiPaint");
 
 	if (G::Unload)
 		return CALL_ORIGINAL(rcx, iMode);
 
-	F::AutoQueue.Run();
-	F::AutoTranslate.Run();
+	{ PERF_SCOPE("AutoQueue.Run"); F::AutoQueue.Run(); }
+	{ PERF_SCOPE("AutoTranslate.Run"); F::AutoTranslate.Run(); }
 
 #ifndef TEXTMODE
 	if ((iMode & PAINT_UIPANELS) && I::EngineClient && !I::EngineClient->IsInGame())
-		F::SkinChanger.Service();
+		{ PERF_SCOPE("SkinChanger.Service"); F::SkinChanger.Service(); }
 #endif
 
 	if (iMode & PAINT_UIPANELS)
@@ -40,6 +42,7 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 	}
 	else if (iMode & PAINT_INGAMEPANELS)
 	{
+		PERF_SCOPE("VGui.InGamePanels");
 		H::Draw.UpdateScreenSize();
 		H::Draw.UpdateW2SMatrix();
 
@@ -51,31 +54,32 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 				PROJ_FRAME("ESP CacheDrawInfo", -1);
 				F::ESP.CacheDrawInfo(pCacheFor);
 			}
-			F::Aimbot.CacheDrawInfo(pCacheFor);
-			F::Visuals.CacheBestAimPos(pCacheFor);
-			F::Hitmarker.CacheDrawInfo(pCacheFor);
+			{ PERF_SCOPE("Aimbot.CacheDrawInfo"); F::Aimbot.CacheDrawInfo(pCacheFor); }
+			{ PERF_SCOPE("Visuals.CacheBestAimPos"); F::Visuals.CacheBestAimPos(pCacheFor); }
+			{ PERF_SCOPE("Hitmarker.CacheDrawInfo"); F::Hitmarker.CacheDrawInfo(pCacheFor); }
 		}
 
 		if (!SDK::CleanScreenshot())
 		{
+			PERF_SCOPE("VGui.Overlay");
 			H::Draw.Start(true);
 			if (pLocal)
 			{
-				F::CameraWindow.Draw();
+				{ PERF_SCOPE("CameraWindow.Draw"); F::CameraWindow.Draw(); }
 
-				F::AntiAim.Draw(pLocal);
-				F::Visuals.DrawPickupTimers();
-				F::OffscreenArrows.Draw(pLocal);
+				{ PERF_SCOPE("AntiAim.Draw"); F::AntiAim.Draw(pLocal); }
+				{ PERF_SCOPE("Visuals.DrawPickupTimers"); F::Visuals.DrawPickupTimers(); }
+				{ PERF_SCOPE("OffscreenArrows.Draw"); F::OffscreenArrows.Draw(pLocal); }
 
-				F::NavRender.DrawOverlay(pLocal);
+				{ PERF_SCOPE("NavRender.Overlay"); F::NavRender.DrawOverlay(pLocal); }
 
 #ifdef DEBUG_INFO
-				F::Debug.Draw(pLocal);
+				{ PERF_SCOPE("Debug.Draw"); F::Debug.Draw(pLocal); }
 #endif
 			}
 			H::Draw.End();
 		}
 	}
 
-	CALL_ORIGINAL(rcx, iMode);
+	{ PERF_SCOPE("Engine.VGuiPaint"); CALL_ORIGINAL(rcx, iMode); }
 }

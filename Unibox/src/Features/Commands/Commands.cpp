@@ -1,6 +1,7 @@
 #include "Commands.h"
 
 #include "../../Core/Core.h"
+#include "../../Utils/Profiler/Profiler.h"
 #include "../ImGui/Menu/Menu.h"
 #include "../NavBot/NavEngine.h"
 #include "../Configs/Configs.h"
@@ -427,6 +428,13 @@ static std::unordered_map<uint32_t, CommandCallback> s_mCommands = {
 	AddCommand("cat_mvm_rent",
 	{
 		F::AutoItem.MvmRent();
+	})
+	AddCommand("cat_profiler_export",
+	{
+		const auto tPath = std::filesystem::path(F::Configs.m_sConfigPath) / "profiler-history.csv";
+		const bool bSaved = Profiler::ExportCSV(tPath);
+		const std::string sStatus = bSaved ? "Saved " + tPath.string() : "Export failed or no data yet";
+		SDK::Output("Profiler", sStatus.c_str(), bSaved ? INFO_COLOR : WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
 	})
 };
 

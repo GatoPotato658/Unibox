@@ -277,7 +277,7 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 	for (auto pEntity : vPlayers)
 	{
 		auto pPlayer = pEntity->As<CTFPlayer>();
-		if (!pPlayer->IsAlive())
+		if (pPlayer->IsDormant() || !pPlayer->IsAlive())
 			continue;
 		if (pPlayer->entindex() == nLocalIndex && !bPlayingDemo) // local player managed in CreateMove
 			continue;

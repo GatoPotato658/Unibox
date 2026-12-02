@@ -1,4 +1,5 @@
 #include "NavBotJobs.h"
+#include "../../../Utils/Profiler/Profiler.h"
 #include "../NavBotCore.h"
 #include "../Hazards.h"
 #include "../Objectives.h"
@@ -265,6 +266,8 @@ static auto GetEngineerScore(CTFPlayer* pLocal) -> float
 	else if (G::SavedDefIndexes[SLOT_MELEE] == Engi_t_TheGunslinger)
 		flScore = F::NavBotEngineer.m_flDistToSentry >= 1800.f ? 900.f
 			: F::NavBotEngineer.m_flDistToSentry <= 800.f && (!pDispenser || pDispenser->m_bPlacing()) ? 860.f : 0.f;
+	else if (F::NavBotEngineer.ShouldBuildDispenserFirst())
+		flScore = 1040.f;
 	else if (F::NavBotEngineer.BuildingNeedsToBeSmacked(pSentry))
 		flScore = 1010.f;
 	else if (!pDispenser || pDispenser->m_bPlacing())
@@ -424,22 +427,25 @@ static auto GetRoamScore() -> float
 
 void CNavBotJobSystem::RefreshSharedState(CTFPlayer* pLocal)
 {
+	PERF_SCOPE("NavJobs.Refresh");
 	if (!pLocal)
 		return;
 
-	F::NavBotGroup.UpdateLocalBots(pLocal);
-	F::MissionBoard.Update(pLocal);
-	F::NavBotEngineer.RefreshLocalBuildings(pLocal);
-	F::NavBotEngineer.RefreshBuildingSpots(pLocal, F::BotUtils.m_tClosestEnemy);
-	F::NavBotEngineer.RefreshHelpTarget(pLocal, F::BotUtils.m_tClosestEnemy);
+	{ PERF_SCOPE("NavJobs.LocalBots"); F::NavBotGroup.UpdateLocalBots(pLocal); }
+	{ PERF_SCOPE("NavJobs.MissionBoard"); F::MissionBoard.Update(pLocal); }
+	{ PERF_SCOPE("NavJobs.LocalBuildings"); F::NavBotEngineer.RefreshLocalBuildings(pLocal); }
+	{ PERF_SCOPE("NavJobs.BuildingSpots"); F::NavBotEngineer.RefreshBuildingSpots(pLocal, F::BotUtils.m_tClosestEnemy); }
+	{ PERF_SCOPE("NavJobs.HelpTarget"); F::NavBotEngineer.RefreshHelpTarget(pLocal, F::BotUtils.m_tClosestEnemy); }
 }
 
 auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWeapon) -> NavBotJobResult_t
 {
+	PERF_SCOPE("NavJobs.Run");
 	NavBotJobResult_t tResult{};
 	if (!pCmd || !pLocal || !pWeapon)
 		return tResult;
 
+	Profiler::Scope tScore("NavJobs.Score");
 	const bool bZombie = F::ZIController.IsZombie();
 	const float flDefendScore = bZombie ? 0.f : GetDefendBuildingsScore(pLocal);
 	const float flEngineerScore = bZombie ? 0.f : GetEngineerScore(pLocal);
@@ -473,6 +479,7 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 				|| tCandidate.m_eKind == EJobKind::GroupWithOthers)
 				tCandidate.m_flScore = std::min(tCandidate.m_flScore, flEngieFloor - 1.f);
 	}
+	tScore.Close();
 
 	while (auto pCandidate = FindBestCandidate(aCandidates))
 	{
@@ -480,52 +487,52 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 		switch (pCandidate->m_eKind)
 		{
 		case EJobKind::EscapeSpawn:
-			bHasJob = F::NavBotDanger.EscapeSpawn(pLocal);
+			{ PERF_SCOPE("NavJobs.EscapeSpawn"); bHasJob = F::NavBotDanger.EscapeSpawn(pLocal); }
 			break;
 		case EJobKind::EscapeProjectiles:
-			bHasJob = F::NavBotDanger.EscapeProjectiles(pLocal);
+			{ PERF_SCOPE("NavJobs.EscapeProjectiles"); bHasJob = F::NavBotDanger.EscapeProjectiles(pLocal); }
 			break;
 		case EJobKind::EscapeDanger:
-			bHasJob = F::NavBotDanger.EscapeDanger(pLocal);
+			{ PERF_SCOPE("NavJobs.EscapeDanger"); bHasJob = F::NavBotDanger.EscapeDanger(pLocal); }
 			break;
 		case EJobKind::GetHealth:
-			bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Health);
+			{ PERF_SCOPE("NavJobs.GetHealth"); bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Health); }
 			break;
 		case EJobKind::DefendBuildings:
-			bHasJob = F::NavBotEngineer.RunDefense(pCmd, pLocal, F::BotUtils.m_tClosestEnemy);
+			{ PERF_SCOPE("NavJobs.DefendBuildings"); bHasJob = F::NavBotEngineer.RunDefense(pCmd, pLocal, F::BotUtils.m_tClosestEnemy); }
 			break;
 		case EJobKind::Engineer:
-			bHasJob = F::NavBotEngineer.Run(pCmd, pLocal, F::BotUtils.m_tClosestEnemy);
+			{ PERF_SCOPE("NavJobs.Engineer"); bHasJob = F::NavBotEngineer.Run(pCmd, pLocal, F::BotUtils.m_tClosestEnemy); }
 			break;
 		case EJobKind::RunReload:
-			tResult.m_bRunReload = bHasJob = F::NavBotReload.Run();
+			{ PERF_SCOPE("NavJobs.RunReload"); tResult.m_bRunReload = bHasJob = F::NavBotReload.Run(); }
 			break;
 		case EJobKind::Melee:
-			bHasJob = F::NavBotMelee.Run(pCmd, pLocal, F::BotUtils.m_iCurrentSlot, F::BotUtils.m_tClosestEnemy);
+			{ PERF_SCOPE("NavJobs.Melee"); bHasJob = F::NavBotMelee.Run(pCmd, pLocal, F::BotUtils.m_iCurrentSlot, F::BotUtils.m_tClosestEnemy); }
 			break;
 		case EJobKind::GetAmmo:
-			bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Ammo);
+			{ PERF_SCOPE("NavJobs.GetAmmo"); bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Ammo); }
 			break;
 		case EJobKind::Capture:
-			bHasJob = F::NavBotCapture.Run(pCmd, pLocal, pWeapon);
+			{ PERF_SCOPE("NavJobs.Capture"); bHasJob = F::NavBotCapture.Run(pCmd, pLocal, pWeapon); }
 			break;
 		case EJobKind::SnipeSentry:
-			bHasJob = F::NavBotSnipe.Run(pLocal);
+			{ PERF_SCOPE("NavJobs.SnipeSentry"); bHasJob = F::NavBotSnipe.Run(pLocal); }
 			break;
 		case EJobKind::SafeReload:
-			tResult.m_bRunSafeReload = bHasJob = F::NavBotReload.RunSafe();
+			{ PERF_SCOPE("NavJobs.SafeReload"); tResult.m_bRunSafeReload = bHasJob = F::NavBotReload.RunSafe(); }
 			break;
 		case EJobKind::StayNear:
-			bHasJob = F::NavBotStayNear.Run(pLocal, pWeapon);
+			{ PERF_SCOPE("NavJobs.StayNear"); bHasJob = F::NavBotStayNear.Run(pLocal, pWeapon); }
 			break;
 		case EJobKind::LowPrioHealth:
-			bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Health | GetSupplyEnum::LowPrio);
+			{ PERF_SCOPE("NavJobs.LowPrioHealth"); bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Health | GetSupplyEnum::LowPrio); }
 			break;
 		case EJobKind::GroupWithOthers:
-			bHasJob = F::NavBotGroup.Run(pLocal);
+			{ PERF_SCOPE("NavJobs.GroupWithOthers"); bHasJob = F::NavBotGroup.Run(pLocal); }
 			break;
 		case EJobKind::Roam:
-			bHasJob = F::NavBotRoam.Run(pLocal, pWeapon);
+			{ PERF_SCOPE("NavJobs.Roam"); bHasJob = F::NavBotRoam.Run(pLocal, pWeapon); }
 			break;
 		}
 

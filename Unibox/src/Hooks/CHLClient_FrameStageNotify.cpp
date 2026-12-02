@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Aimbot/Aimbot.h"
 #include "../Features/Aimbot/AimbotProjectile/AimbotProjectile.h"
@@ -40,14 +41,26 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	void* rcx, ClientFrameStage_t curStage)
 {
 	DEBUG_RETURN(CHLClient_FrameStageNotify, rcx, curStage);
+#ifdef TEXTMODE
+	if (curStage == FRAME_RENDER_START && I::GlobalVars && !G::Unload)
+	{
+		static int iLastFrame = -1;
+		if (iLastFrame != I::GlobalVars->framecount)
+		{
+			iLastFrame = I::GlobalVars->framecount;
+			Profiler::EndFrame();
+		}
+	}
+#endif
+	PERF_SCOPE("Hook.FrameStageNotify");
 	PROJ_FRAME(curStage == FRAME_NET_UPDATE_END ? "NetUpdateEnd" : curStage == FRAME_RENDER_START ? "RenderStart" : nullptr, -1);
 
 #ifndef TEXTMODE
 	if (curStage == FRAME_NET_UPDATE_POSTDATAUPDATE_START)
-		F::SkinChanger.Apply();
+		{ PERF_SCOPE("SkinChanger.Apply"); F::SkinChanger.Apply(); }
 #endif
 	if (curStage == FRAME_NET_UPDATE_POSTDATAUPDATE_END && !G::Unload)
-		F::NetworkFix.RestoreCompressed();
+		{ PERF_SCOPE("Network.RestoreCompressed"); F::NetworkFix.RestoreCompressed(); }
 
 	{
 		PROJ_ZONE_ROOT(FrameStageEngine);
@@ -55,11 +68,11 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	}
 
 	if (curStage == FRAME_NET_UPDATE_POSTDATAUPDATE_END && !G::Unload)
-		F::Doors.PostDataUpdate();
+		{ PERF_SCOPE("Doors.PostDataUpdate"); F::Doors.PostDataUpdate(); }
 
 #ifndef TEXTMODE
 	if (curStage == FRAME_RENDER_START)
-		F::Materials.ServicePendingOperation();
+		{ PERF_SCOPE("Materials.ServicePending"); F::Materials.ServicePendingOperation(); }
 #endif
 
 	if (G::Unload) 
@@ -69,9 +82,10 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	{
 	case FRAME_NET_UPDATE_START:
 	{
+		PERF_SCOPE("NetUpdate.Start");
 #ifndef TEXTMODE
 		auto pLocal = H::Entities.GetLocal();
-		F::Spectate.NetUpdateStart(pLocal);
+		{ PERF_SCOPE("Spectate.NetUpdateStart"); F::Spectate.NetUpdateStart(pLocal); }
 #endif
 		H::Entities.Clear();
 		break;
@@ -86,27 +100,27 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 		{ PROJ_ZONE(CartStore); F::CartSim.Store(); }
 		{ PROJ_ZONE(CritStore); F::CritHack.Store(); }
 		{ PROJ_ZONE(DetonateStore); F::AutoDetonate.Store(); }
-		F::AimbotProjectile.UpdateShotDiagnostics();
+		{ PERF_SCOPE("Projectile.ShotDiagnostics"); F::AimbotProjectile.UpdateShotDiagnostics(); }
 #ifndef TEXTMODE
 		auto pLocal = H::Entities.GetLocal();
 		{
 			PROJ_ZONE(VisualStore);
-			F::Aimbot.Store();
-			F::Groups.Store(pLocal);
-			F::ESP.Store(pLocal);
-			F::Chams.Store(pLocal);
-			F::Glow.Store(pLocal);
-			F::OffscreenArrows.Store();
-			F::Visuals.Store();
+			{ PERF_SCOPE("Aimbot.Store"); F::Aimbot.Store(); }
+			{ PERF_SCOPE("Groups.Store"); F::Groups.Store(pLocal); }
+			{ PERF_SCOPE("ESP.Store"); F::ESP.Store(pLocal); }
+			{ PERF_SCOPE("Chams.Store"); F::Chams.Store(pLocal); }
+			{ PERF_SCOPE("Glow.Store"); F::Glow.Store(pLocal); }
+			{ PERF_SCOPE("OffscreenArrows.Store"); F::OffscreenArrows.Store(); }
+			{ PERF_SCOPE("Visuals.Store"); F::Visuals.Store(); }
 		}
 #endif
 
 		{ PROJ_ZONE(DetectionStore); F::CheatDetection.Run(); }
 #ifndef TEXTMODE
-		F::Spectate.NetUpdateEnd(pLocal);
+		{ PERF_SCOPE("Spectate.NetUpdateEnd"); F::Spectate.NetUpdateEnd(pLocal); }
 
-		F::Visuals.Modulate();
-		F::Visuals.DrawHitboxes(1);
+		{ PERF_SCOPE("Visuals.Modulate"); F::Visuals.Modulate(); }
+		{ PERF_SCOPE("Visuals.DrawHitboxes"); F::Visuals.DrawHitboxes(1); }
 #endif
 		break;
 	}
@@ -118,21 +132,21 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 		{
 			PROJ_ZONE(RenderCache);
 			auto pLocal = H::Entities.GetLocal();
-			F::Radar.Store(pLocal);
-			F::Ticks.CacheDrawInfo(pLocal);
-			F::Backtrack.CacheDrawInfo(pLocal);
-			F::NoSpreadHitscan.CacheDrawInfo(pLocal);
-			F::PlayerConditions.CacheDrawInfo(pLocal);
-			F::SpectatorList.CacheDrawInfo(pLocal);
-			F::NavRender.CacheIndicators(pLocal);
-			F::SkinChanger.CacheMenuInfo(H::Entities.GetWeapon());
-			F::SkinChanger.Service();
-			if (pLocal) F::Visuals.Precipitation();
+			{ PERF_SCOPE("Radar.Store"); F::Radar.Store(pLocal); }
+			{ PERF_SCOPE("Ticks.CacheDrawInfo"); F::Ticks.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("Backtrack.CacheDrawInfo"); F::Backtrack.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("NoSpreadHitscan.CacheDrawInfo"); F::NoSpreadHitscan.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("PlayerConditions.CacheDrawInfo"); F::PlayerConditions.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("SpectatorList.CacheDrawInfo"); F::SpectatorList.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("NavRender.CacheIndicators"); F::NavRender.CacheIndicators(pLocal); }
+			{ PERF_SCOPE("SkinChanger.CacheMenuInfo"); F::SkinChanger.CacheMenuInfo(H::Entities.GetWeapon()); }
+			{ PERF_SCOPE("SkinChanger.Service"); F::SkinChanger.Service(); }
+			if (pLocal) { PERF_SCOPE("Visuals.Precipitation"); F::Visuals.Precipitation(); }
 		}
 #endif
 #ifdef TEXTMODE
-		F::AutoQueue.Run();
-		F::NamedPipe.ProcessCommandQueue();
+		{ PERF_SCOPE("AutoQueue.Run"); F::AutoQueue.Run(); }
+		{ PERF_SCOPE("NamedPipe.Commands"); F::NamedPipe.ProcessCommandQueue(); }
 #endif
 		for (auto& tBind : F::Binds.m_vBinds)
 		{	// don't drop inputs for binds

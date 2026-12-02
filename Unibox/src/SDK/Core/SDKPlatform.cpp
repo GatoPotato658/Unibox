@@ -2,10 +2,13 @@
 
 #include "../../Features/ImGui/Notifications/Notifications.h"
 #include "../../Features/ImGui/Menu/Menu.h"
+#include "../../Features/Configs/Configs.h"
 
 #include <Windows.h>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <mutex>
 
 static BOOL CALLBACK TeamFortressWindow(HWND hWindow, LPARAM lParam)
 {
@@ -29,10 +32,37 @@ static BOOL CALLBACK TeamFortressWindow(HWND hWindow, LPARAM lParam)
 	return FALSE;
 }
 
+static void WriteOutputLog(const char* sFunction, const char* sLog, const char* sLeft, const char* sRight, Color_t tColor) noexcept
+{
+	try
+	{
+		static std::mutex tMutex;
+		std::lock_guard<std::mutex> tLock(tMutex);
+		std::ofstream tFile(F::Configs.m_sConfigPath + "unibox.log", std::ios::app);
+		if (!tFile)
+			return;
+
+		SYSTEMTIME tTime{};
+		GetLocalTime(&tTime);
+		tFile << std::format("[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}] ",
+			tTime.wYear, tTime.wMonth, tTime.wDay, tTime.wHour, tTime.wMinute, tTime.wSecond, tTime.wMilliseconds);
+		tFile << (tColor == ERROR_COLOR ? "error: " : tColor == WARNING_COLOR ? "warn: " : "info: ");
+		if (sLog)
+			tFile << sLeft << sFunction << sRight << ' ' << sLog;
+		else
+			tFile << sFunction;
+		tFile << '\n';
+	}
+	catch (...) {}
+}
+
 void SDK::Output(const char* sFunction, const char* sLog, Color_t tColor,
 	int iTo, const char* sIcon, int iMessageBox,
 	const char* sLeft, const char* sRight)
 {
+	if (iTo != OUTPUT_NONE || iMessageBox != MB_NONE)
+		WriteOutputLog(sFunction, sLog, sLeft, sRight, tColor);
+
 	const char* sMessage = sLog ? sLog : sFunction;
 	const std::string sHeader = sLog && (iTo & (OUTPUT_CONSOLE | OUTPUT_DEBUG | OUTPUT_MENU | OUTPUT_CHAT))
 		? std::format("{}{}{}", sLeft, sFunction, sRight)
@@ -240,10 +270,7 @@ double SDK::InitNowMs()
 void SDK::LogInitTiming(const char* sStage, double flMs)
 {
 	const std::string sMessage = std::format("{}: {:.2f} ms", sStage ? sStage : "?", flMs);
-	if (I::CVar)
-		Output("init", sMessage.c_str(), INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
-	else
-		OutputDebugStringA(std::format("[init] {}\n", sMessage).c_str());
+	Output("init", sMessage.c_str(), INFO_COLOR, I::CVar ? OUTPUT_CONSOLE | OUTPUT_DEBUG : OUTPUT_DEBUG);
 }
 
 int SDK::GetActiveDXLevel()

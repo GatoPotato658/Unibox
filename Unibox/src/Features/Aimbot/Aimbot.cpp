@@ -1,4 +1,5 @@
 #include "Aimbot.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include "AimbotHitscan/AimbotHitscan.h"
 #include "AimbotProjectile/AimbotProjectile.h"
@@ -77,9 +78,9 @@ void CAimbot::RunAimbot(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCm
 
 	switch (eWeaponType)
 	{
-	case EWeaponType::HITSCAN: F::AimbotHitscan.Run(pLocal, pWeapon, pCmd); break;
+	case EWeaponType::HITSCAN: { PERF_SCOPE("Aimbot.Hitscan"); F::AimbotHitscan.Run(pLocal, pWeapon, pCmd); break; }
 	case EWeaponType::PROJECTILE: F::AimbotProjectile.Run(pLocal, pWeapon, pCmd); break;
-	case EWeaponType::MELEE: F::AimbotMelee.Run(pLocal, pWeapon, pCmd); break;
+	case EWeaponType::MELEE: { PERF_SCOPE("Aimbot.Melee"); F::AimbotMelee.Run(pLocal, pWeapon, pCmd); break; }
 	}
 
 	if (m_bRunningSecondary)
@@ -112,7 +113,7 @@ void CAimbot::RunMain(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 
 	F::AutoDetonate.Run(pLocal, pCmd);
 	F::AutoAirblast.Run(pLocal, pWeapon, pCmd);
-	F::AutoHeal.Run(pLocal, pWeapon, pCmd);
+	{ PERF_SCOPE("AutoHeal.Run"); F::AutoHeal.Run(pLocal, pWeapon, pCmd); }
 
 	auto iWeaponID = pWeapon->GetWeaponID();
 	if (iWeaponID == TF_WEAPON_PASSTIME_GUN)
@@ -159,9 +160,9 @@ void CAimbot::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 		&& pLocal->IsAlive() && !pLocal->IsAGhost() && !pLocal->InCond(TF_COND_HALLOWEEN_KART))
 	{
 		if (G::PrimaryWeaponType == EWeaponType::HITSCAN)
-			F::AimbotHitscan.BacktrackToCrosshair(pLocal, pWeapon, pCmd);
+			{ PERF_SCOPE("Hitscan.BacktrackToCrosshair"); F::AimbotHitscan.BacktrackToCrosshair(pLocal, pWeapon, pCmd); }
 		else if (G::PrimaryWeaponType == EWeaponType::MELEE)
-			F::AimbotMelee.BacktrackToCrosshair(pLocal, pWeapon, pCmd);
+			{ PERF_SCOPE("Melee.BacktrackToCrosshair"); F::AimbotMelee.BacktrackToCrosshair(pLocal, pWeapon, pCmd); }
 	}
 }
 

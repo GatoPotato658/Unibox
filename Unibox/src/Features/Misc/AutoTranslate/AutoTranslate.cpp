@@ -1,4 +1,5 @@
 #include "AutoTranslate.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include <WinHttp.h>
 #include <boost/property_tree/json_parser.hpp>
@@ -418,6 +419,7 @@ void CAutoTranslate::WorkerLoop()
 			m_vPendingJobs.pop_front();
 		}
 
+		PERF_SCOPE("Worker.Translate");
 		std::string sTranslated;
 		std::string sSourceLang;
 		if (!TranslateText(tJob.m_sMsg, tJob.m_sTargetLang, tJob.m_sApiKey, sTranslated, sSourceLang))

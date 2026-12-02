@@ -21,7 +21,7 @@ inline const std::vector<NavPage_t> vMenuPages = {
 	{ "Anticheat", ICON_MD_GPP_MAYBE, { "Cheaters", "Detection" } },
 	{ "Players", ICON_MD_GROUP, { "Lobby", "Tags", "Marked", "Logging", "Output" } },
 	{ "Skins", ICON_MD_PALETTE, { "Weapons", "Backpack" } },
-	{ "Settings", ICON_MD_SETTINGS, { "Config", "Binds", "Materials", "Misc" } }
+	{ "Settings", ICON_MD_SETTINGS, { "Config", "Binds", "Materials", "Misc", "Performance" } }
 };
 
 namespace Pages

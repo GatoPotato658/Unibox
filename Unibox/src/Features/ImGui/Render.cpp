@@ -1,5 +1,6 @@
 #ifndef TEXTMODE
 #include "Render.h"
+#include "../../Utils/Profiler/Profiler.h"
 
 #include "../../Hooks/Direct3DDevice9.h"
 #include <ImGui/imgui_impl_win32.h>
@@ -24,6 +25,7 @@
 
 void CRender::Render(IDirect3DDevice9* pDevice)
 {
+	PERF_SCOPE("ImGui.Render");
 	std::lock_guard tLock(m_tFrameMutex);
 	const auto eStage = m_eStartupStage.load();
 	if (G::Unload || eStage == StartupStage::Config)
@@ -66,7 +68,9 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 			Reload();
 		}
 
+		Profiler::Scope tPrecache("Menu.PrecacheAssets");
 		const auto [uPrepared, uTotal] = F::Menu.PrecacheAssets();
+		tPrecache.Close();
 		if (!m_bStartupComplete)
 		{
 			using Clock = std::chrono::steady_clock;
@@ -126,9 +130,9 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 	ImGui::Render();
 
 	if (bPrivate)
-		F::CaptureOverlay.Present(pDevice, ImGui::GetDrawData());
+		{ PERF_SCOPE("ImGui.OverlayPresent"); F::CaptureOverlay.Present(pDevice, ImGui::GetDrawData()); }
 	else if (bDrawGame)
-		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+		{ PERF_SCOPE("ImGui.RenderDrawData"); ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); }
 	if (bRestoreRGB)
 		pDevice->SetRenderState(D3DRS_SRGBWRITEENABLE, dwOldRGB);
 	if (bRestoreSRGBRead)
@@ -137,6 +141,7 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 
 void CRender::DrawStartup(const char* sStatus)
 {
+	PERF_SCOPE("ImGui.Startup");
 	const ImVec2 vSize = ImGui::GetIO().DisplaySize;
 	if (vSize.x <= 0.f || vSize.y <= 0.f)
 		return;
@@ -209,36 +214,38 @@ void CRender::DrawStartup(const char* sStatus)
 
 void CRender::DrawContent(bool bDrawVisuals)
 {
-	F::Radio.OnFrame();
-	F::Menu.Render();
+	PERF_SCOPE("ImGui.DrawContent");
+	{ PERF_SCOPE("Radio.OnFrame"); F::Radio.OnFrame(); }
+	{ PERF_SCOPE("Menu.Render"); F::Menu.Render(); }
 
 	const bool bInGame = I::EngineClient->IsInGame();
 	if (bDrawVisuals)
-		F::Radar.Draw(bInGame);
+		{ PERF_SCOPE("Radar.Draw"); F::Radar.Draw(bInGame); }
 
 	if (bInGame && bDrawVisuals)
 	{
+		PERF_SCOPE("ImGui.Indicators");
 		ImDrawList* pBackground = ImGui::GetBackgroundDrawList();
 
-		F::SpectatorList.Draw();
+		{ PERF_SCOPE("SpectatorList.Draw"); F::SpectatorList.Draw(); }
 
 		ImGui::PushFont(F::Render.FontRegular, F::Render.FontRegular->LegacySize / Vars::Menu::Scale.Value * Vars::Menu::IndicatorScale.Value);
 
-		F::CritHack.Draw();
-		F::Ticks.Draw();
+		{ PERF_SCOPE("CritHack.Draw"); F::CritHack.Draw(); }
+		{ PERF_SCOPE("Ticks.Draw"); F::Ticks.Draw(); }
 #ifdef DEBUG_VACCINATOR
-		F::AutoHeal.Draw(H::Entities.GetLocal());
+		{ PERF_SCOPE("AutoHeal.Draw"); F::AutoHeal.Draw(H::Entities.GetLocal()); }
 #endif
-		F::NoSpreadHitscan.Draw();
-		F::PlayerConditions.Draw();
-		F::Backtrack.Draw();
-		F::NavRender.DrawIndicators();
-		F::Radio.Draw();
+		{ PERF_SCOPE("NoSpreadHitscan.Draw"); F::NoSpreadHitscan.Draw(); }
+		{ PERF_SCOPE("PlayerConditions.Draw"); F::PlayerConditions.Draw(); }
+		{ PERF_SCOPE("Backtrack.Draw"); F::Backtrack.Draw(); }
+		{ PERF_SCOPE("NavRender.Indicators"); F::NavRender.DrawIndicators(); }
+		{ PERF_SCOPE("Radio.Draw"); F::Radio.Draw(); }
 
-		F::ESP.Draw(pBackground);
-		F::Aimbot.Draw(pBackground);
-		F::Visuals.DrawBestAimPos(pBackground);
-		F::Hitmarker.Draw(pBackground);
+		{ PERF_SCOPE("ESP.Draw"); F::ESP.Draw(pBackground); }
+		{ PERF_SCOPE("Aimbot.Draw"); F::Aimbot.Draw(pBackground); }
+		{ PERF_SCOPE("Visuals.DrawBestAimPos"); F::Visuals.DrawBestAimPos(pBackground); }
+		{ PERF_SCOPE("Hitmarker.Draw"); F::Hitmarker.Draw(pBackground); }
 
 		ImGui::PopFont();
 	}

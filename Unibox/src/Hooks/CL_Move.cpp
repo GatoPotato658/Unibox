@@ -1,4 +1,5 @@
 #include "../SDK/SDK.h"
+#include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/NetworkFix/NetworkFix.h"
 #include "../Features/Ticks/Ticks.h"
@@ -19,29 +20,30 @@ MAKE_HOOK(CL_Move, S::CL_Move(), void,
 	float accumulated_extra_samples, bool bFinalTick)
 {
 	DEBUG_RETURN(CL_Move, accumulated_extra_samples, bFinalTick);
+	PERF_SCOPE("Hook.CL_Move");
 
 	if (G::Unload)
 		return CALL_ORIGINAL(accumulated_extra_samples, bFinalTick);
 
-	F::NetworkFix.FixInputDelay(bFinalTick);
+	{ PERF_SCOPE("Network.FixInputDelay"); F::NetworkFix.FixInputDelay(bFinalTick); }
 	F::Backtrack.m_iTickCount = I::GlobalVars->tickcount + 1;
 	if (!Vars::Misc::Game::NetworkFix.Value && !SDK::IsLoopback())
 		F::Backtrack.m_iTickCount--;
 
-	F::Binds.Run();
+	{ PERF_SCOPE("Binds.Run"); F::Binds.Run(); }
 #ifndef TEXTMODE
-	H::ConVars.Modify(Vars::Misc::Exploits::UnlockCVars.Value);
+	{ PERF_SCOPE("ConVars.Modify"); H::ConVars.Modify(Vars::Misc::Exploits::UnlockCVars.Value); }
 #endif
-	F::Backtrack.SendLerp();
-	F::Misc.PingReducer();
-	F::Misc.MicSpam();
+	{ PERF_SCOPE("Backtrack.SendLerp"); F::Backtrack.SendLerp(); }
+	{ PERF_SCOPE("Misc.PingReducer"); F::Misc.PingReducer(); }
+	{ PERF_SCOPE("Misc.MicSpam"); F::Misc.MicSpam(); }
 #ifdef TEXTMODE
-	F::NamedPipe.Store();
+	{ PERF_SCOPE("NamedPipe.Store"); F::NamedPipe.Store(); }
 #endif
 
-	F::Ticks.Move(accumulated_extra_samples, bFinalTick);
+	{ PERF_SCOPE("Ticks.Move"); F::Ticks.Move(accumulated_extra_samples, bFinalTick); }
 
-	F::PlayerCore.Run();
-	F::Visuals.Tick();
-	F::Output.Move();
+	{ PERF_SCOPE("PlayerCore.Run"); F::PlayerCore.Run(); }
+	{ PERF_SCOPE("Visuals.Tick"); F::Visuals.Tick(); }
+	{ PERF_SCOPE("Output.Move"); F::Output.Move(); }
 }
