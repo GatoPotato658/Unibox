@@ -679,6 +679,60 @@ bool CAutoDetonate::StickyCheck(CTFPlayer* pLocal, CUserCmd* pCmd)
 			}
 		}
 	}
+	if (!(Vars::Aimbot::Projectile::AutoDetonate.Value & Vars::Aimbot::Projectile::AutoDetonateEnum::IgnoreRadiusIfLethal))
+		return false;
+
+	if (Vars::Aimbot::Projectile::AutoDetonate.Value & Vars::Aimbot::Projectile::AutoDetonateEnum::PreventSelfDamage)
+	{
+		for (auto pSticky : vStickies)
+		{
+			const float flRadius = pSticky->GetDamageRadius() - 1.f;
+			if (CanSee(pLocal, pSticky, vPredictedStickyOrigins[pSticky->entindex()], flRadius) || CanSee(pLocal, pSticky, pSticky->m_vecOrigin(), flRadius))
+				return false;
+		}
+	}
+
+	for (auto pSticky : vStickies)
+	{
+		const float flRadius = pSticky->GetDamageRadius() - 1.f;
+		const Vec3 vStickyOrigin = vPredictedStickyOrigins[pSticky->entindex()];
+		if (flRadius <= vRadiuses[pSticky->entindex()])
+			continue;
+
+		CBaseEntity* pEntity;
+		for (CEntitySphereQuery sphere(vStickyOrigin, flRadius);
+			(pEntity = sphere.GetCurrentEntity()) != nullptr;
+			sphere.NextEntity())
+		{
+			const auto iClassId = pEntity->GetClassID();
+			if (iClassId != ETFClassID::CTFPlayer && iClassId != ETFClassID::CObjectSentrygun &&
+				iClassId != ETFClassID::CObjectDispenser && iClassId != ETFClassID::CObjectTeleporter)
+				continue;
+			if (pEntity->m_iTeamNum() == pLocal->m_iTeamNum() ||
+				iClassId == ETFClassID::CTFPlayer && (!pEntity->As<CTFPlayer>()->IsAlive() || pEntity->As<CTFPlayer>()->IsAGhost() || pEntity->As<CTFPlayer>()->IsInvulnerable()) ||
+				SkipTarget(pLocal, pWeapon, pEntity))
+				continue;
+
+			PredictPlayer(pLocal, pEntity, flLatency);
+			const Vec3 vTargetOrigin = pEntity->GetAbsOrigin();
+			Vec3 vHitPos;
+			const bool bPredictedVisible = CanSee(pEntity, pSticky, vStickyOrigin, flRadius, &vHitPos);
+			RestorePlayer(pEntity);
+			if (!bPredictedVisible || !CanSee(pEntity, pSticky, pSticky->m_vecOrigin(), flRadius))
+				continue;
+
+			const float flDist = iClassId == ETFClassID::CTFPlayer ? vStickyOrigin.DistTo(vTargetOrigin) : vStickyOrigin.DistTo(vHitPos);
+			if (flDist > flRadius)
+				continue;
+
+			float flDamageNoBuffs = 0.f;
+			float flDamage = SDK::CalculateSplashRadiusDamage(pWeapon, pLocal, pSticky, flRadius, flDist, flDamageNoBuffs);
+			ApplyDamageDebuffs(pEntity, flDamage, flDamageNoBuffs);
+			const int iHealth = iClassId == ETFClassID::CTFPlayer ? pEntity->As<CTFPlayer>()->m_iHealth() : pEntity->As<CBaseObject>()->m_iHealth();
+			if (iHealth > 0 && flDamage >= iHealth)
+				return AimAtSticky(pLocal, pWeapon, pCmd, pSticky);
+		}
+	}
 	return false;
 }
 
