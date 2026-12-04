@@ -1118,7 +1118,7 @@ void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 
 	for (auto& [pEntity, spContent] : m_mPlayerCache)
 	{
-		if (mGroups.find(pEntity) == mGroups.end())
+		if (pGroups->find(pEntity) == pGroups->end())
 			continue;
 
 		float x, y, w, h;
