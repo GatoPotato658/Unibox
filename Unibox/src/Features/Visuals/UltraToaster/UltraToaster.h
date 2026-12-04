@@ -30,8 +30,39 @@ namespace UltraToaster
 		for (int iLod = std::min(iCurrent + std::min(iBias, MAX_NUM_LODS - 1), iLastLod); iLod > iCurrent; --iLod)
 		{
 			const auto* pMeshes = pHardware->m_pLODs[iLod].m_pMeshData;
-			if (pMeshes && std::any_of(pMeshes, pMeshes + pHardware->m_NumStudioMeshes,
-				[](const studiomeshdata_t& tMesh) { return tMesh.m_NumGroup > 0; }))
+			if (!pMeshes)
+				continue;
+
+			bool bHasGroups = false;
+			bool bValid = true;
+			for (int iMesh = 0; iMesh < pHardware->m_NumStudioMeshes && bValid; ++iMesh)
+			{
+				const auto& tMesh = pMeshes[iMesh];
+				if (tMesh.m_NumGroup < 0)
+				{
+					bValid = false;
+					break;
+				}
+				if (tMesh.m_NumGroup == 0)
+					continue;
+				if (!tMesh.m_pMeshGroup)
+				{
+					bValid = false;
+					break;
+				}
+
+				for (int iGroup = 0; iGroup < tMesh.m_NumGroup; ++iGroup)
+				{
+					if (!tMesh.m_pMeshGroup[iGroup].m_pMesh)
+					{
+						bValid = false;
+						break;
+					}
+				}
+				bHasGroups = true;
+			}
+
+			if (bValid && bHasGroups)
 				return iLod;
 		}
 		return iCurrent;

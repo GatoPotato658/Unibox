@@ -55,7 +55,8 @@ void COffscreenArrows::Store()
 	if (!F::Groups.GroupsActive())
 		return;
 
-	for (auto& [pEntity, pGroup] : F::Groups.GetGroup(false))
+	auto pGroups = F::Groups.GetGroup(false);
+	for (auto& [pEntity, pGroup] : *pGroups)
 	{
 		if (!pGroup->m_bOffscreenArrows
 			|| pEntity->entindex() == I::EngineClient->GetLocalPlayer())

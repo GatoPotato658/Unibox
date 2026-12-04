@@ -56,7 +56,7 @@ private:
 	void Begin();
 	void End();
 	template <typename FDraw>
-	bool RenderViewmodelMaterial(IMatRenderContext* pRenderContext, Group_t* pGroup, MaterialCullMode_t restore, FDraw fDraw);
+	bool RenderViewmodelMaterial(IMatRenderContext* pRenderContext, const Group_t* pGroup, MaterialCullMode_t restore, FDraw fDraw);
 
 	void DrawModel(CBaseEntity* pEntity, const std::vector<ActiveLayer_t>& vLayers, IMatRenderContext* pRenderContext, int iModel, int iStencilReference);
 	void RenderActiveModel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld);
@@ -67,7 +67,7 @@ private:
 	struct ChamsInfo_t
 	{
 		CBaseEntity* m_pEntity;
-		Chams_t* m_pChams;
+		std::shared_ptr<const Chams_t> m_pChams;
 		float m_flDistance;
 		int m_iFlags = 0;
 	};

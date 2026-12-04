@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <mutex>
 #include "GlowShaders.h"
 
 class CD3DGlow
@@ -89,7 +91,10 @@ class CD3DGlow
 	int m_nWidth = 0;
 	int m_nHeight = 0;
 	bool m_bAttempted = false;
-	std::atomic<bool> m_bReady = false;
+	bool m_bResetting = false;
+	std::atomic<std::uint64_t> m_ReadyGeneration = 0;
+	std::atomic<std::uint64_t> m_Generation = 1;
+	std::mutex m_Mutex;
 
 	void EndCapture()
 	{
@@ -112,7 +117,7 @@ class CD3DGlow
 			{
 				for (auto& tCleanup : m_Targets)
 					tCleanup.Reset();
-				m_bReady = false;
+				m_ReadyGeneration.store(0, std::memory_order_release);
 				return false;
 			}
 		}
@@ -133,7 +138,7 @@ class CD3DGlow
 		const bool bSuccess = SUCCEEDED(m_pDevice->SetPixelShader(pShader))
 			&& SUCCEEDED(m_pDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, aVertices, sizeof(Vertex_t)));
 		if (!bSuccess)
-			m_bReady = false;
+			m_ReadyGeneration.store(0, std::memory_order_release);
 		return bSuccess;
 	}
 
@@ -143,7 +148,7 @@ class CD3DGlow
 		m_pDevice->SetTexture(1, nullptr);
 		if (FAILED(m_pDevice->SetRenderTarget(0, m_Targets[iTarget].m_pSurface)))
 		{
-			m_bReady = false;
+			m_ReadyGeneration.store(0, std::memory_order_release);
 			return false;
 		}
 		const D3DVIEWPORT9 tViewport = { 0, 0, UINT(m_nWidth), UINT(m_nHeight), 0.f, 1.f };
@@ -164,7 +169,7 @@ class CD3DGlow
 		if (FAILED(m_pDevice->SetRenderTarget(0, m_pDestination))
 			|| FAILED(m_pDevice->SetDepthStencilSurface(m_pDestinationDepth)))
 		{
-			m_bReady = false;
+			m_ReadyGeneration.store(0, std::memory_order_release);
 			return false;
 		}
 		m_pDevice->SetViewport(&m_DestinationViewport);
@@ -193,14 +198,20 @@ class CD3DGlow
 	}
 
 public:
-	bool IsReady() const
+	bool IsReady(std::uint64_t generation) const
 	{
-		return m_bReady.load();
+		return m_ReadyGeneration.load(std::memory_order_acquire) == generation;
 	}
 
-	void Initialize(IDirect3DDevice9* pDevice)
+	std::uint64_t GetGeneration() const
 	{
-		if (m_bAttempted || !pDevice)
+		return m_Generation.load(std::memory_order_acquire);
+	}
+
+	void Initialize(IDirect3DDevice9* pDevice, std::uint64_t generation)
+	{
+		std::scoped_lock lock(m_Mutex);
+		if (generation != m_Generation.load(std::memory_order_acquire) || m_bResetting || m_bAttempted || !pDevice)
 			return;
 		m_bAttempted = true;
 		m_pDevice = pDevice;
@@ -221,27 +232,33 @@ public:
 			Release(m_pState);
 			return;
 		}
-		m_bReady = true;
+		m_ReadyGeneration.store(generation, std::memory_order_release);
 	}
 
-	void Begin(int w, int h)
+	void Begin(int w, int h, std::uint64_t generation)
 	{
+		std::scoped_lock lock(m_Mutex);
+		if (generation != m_Generation.load(std::memory_order_acquire))
+			return;
 		EndCapture();
-		if (!IsReady() || !EnsureTargets(w, h))
+		if (!IsReady(generation) || !EnsureTargets(w, h))
 			return;
 		if (FAILED(m_pDevice->GetRenderTarget(0, &m_pDestination))
 			|| FAILED(m_pDevice->GetViewport(&m_DestinationViewport)))
 		{
 			EndCapture();
-			m_bReady = false;
+			m_ReadyGeneration.store(0, std::memory_order_release);
 			return;
 		}
 		m_pDevice->GetDepthStencilSurface(&m_pDestinationDepth);
 	}
 
-	void Render(const Glow_t& tGlow)
+	void Render(const Glow_t& tGlow, std::uint64_t generation)
 	{
-		if (!IsReady() || !m_pDestination)
+		std::scoped_lock lock(m_Mutex);
+		if (generation != m_Generation.load(std::memory_order_acquire))
+			return;
+		if (!IsReady(generation) || !m_pDestination)
 		{
 			EndCapture();
 			return;
@@ -294,7 +311,7 @@ public:
 						RenderLayers(tGlow);
 				}
 				else
-					m_bReady = false;
+					m_ReadyGeneration.store(0, std::memory_order_release);
 			}
 		}
 		EndCapture();
@@ -335,9 +352,12 @@ public:
 		}
 	}
 
-	void OnDeviceLost()
+	void OnDeviceLost(bool bResetting = false)
 	{
-		m_bReady = false;
+		std::scoped_lock lock(m_Mutex);
+		m_Generation.fetch_add(1, std::memory_order_acq_rel);
+		m_bResetting = m_bResetting || bResetting;
+		m_ReadyGeneration.store(0, std::memory_order_release);
 		EndCapture();
 		for (auto& tTarget : m_Targets)
 			tTarget.Reset();
@@ -349,6 +369,12 @@ public:
 		m_nWidth = m_nHeight = 0;
 		m_pDevice = nullptr;
 		m_bAttempted = false;
+	}
+
+	void OnDeviceReset()
+	{
+		std::scoped_lock lock(m_Mutex);
+		m_bResetting = false;
 	}
 };
 #endif

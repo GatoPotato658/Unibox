@@ -1,11 +1,12 @@
 #include "Groups.h"
 
+#include "../../Binds/Binds.h"
 #include "../../Players/PlayerUtils.h"
 #include "../../Simulation/ProjectileSimulation/ProjectileSimulation.h"
 
 #include <algorithm>
 
-static inline bool ShouldTargetTeam(Group_t& tGroup, int iBit, CBaseEntity* pEntity, CTFPlayer* pLocal)
+static inline bool ShouldTargetTeam(const Group_t& tGroup, int iBit, CBaseEntity* pEntity, CTFPlayer* pLocal)
 {
 	if (!(tGroup.m_iTargets & iBit))
 		return false;
@@ -46,7 +47,7 @@ static inline bool HasRole(uint32_t uAccountID, int iRole)
 	return false;
 }
 
-static inline bool ShouldTargetRole(Group_t& tGroup, CBaseEntity* pOwner)
+static inline bool ShouldTargetRole(const Group_t& tGroup, CBaseEntity* pOwner)
 {
 	if (tGroup.m_vRoles.empty())
 		return true;
@@ -64,7 +65,7 @@ static inline bool ShouldTargetRole(Group_t& tGroup, CBaseEntity* pOwner)
 	return false;
 }
 
-static inline bool ShouldTargetOwner(Group_t& tGroup, int iBit, CBaseEntity* pOwner, CBaseEntity* pEntity, CTFPlayer* pLocal)
+static inline bool ShouldTargetOwner(const Group_t& tGroup, int iBit, CBaseEntity* pOwner, CBaseEntity* pEntity, CTFPlayer* pLocal)
 {
 	if (!(tGroup.m_iTargets & iBit))
 		return false;
@@ -82,7 +83,7 @@ static inline bool ShouldTargetOwner(Group_t& tGroup, int iBit, CBaseEntity* pOw
 	return ShouldTargetTeam(tGroup, iBit, pEntity, pLocal);
 }
 
-static inline bool ShouldTargetPlayer(Group_t& tGroup, int iBit, CBaseEntity* pEntity, CTFPlayer* pLocal)
+static inline bool ShouldTargetPlayer(const Group_t& tGroup, int iBit, CBaseEntity* pEntity, CTFPlayer* pLocal)
 {
 	if (!(tGroup.m_iTargets & iBit))
 		return false;
@@ -125,7 +126,7 @@ static inline bool ShouldTargetPlayer(Group_t& tGroup, int iBit, CBaseEntity* pE
 	return ShouldTargetOwner(tGroup, iBit, pEntity, pEntity, pLocal);
 }
 
-static inline bool ShouldTargetBuilding(Group_t& tGroup, int iBit, CBaseEntity* pOwner, CBaseEntity* pEntity, CTFPlayer* pLocal)
+static inline bool ShouldTargetBuilding(const Group_t& tGroup, int iBit, CBaseEntity* pOwner, CBaseEntity* pEntity, CTFPlayer* pLocal)
 {
 	if (!(tGroup.m_iTargets & iBit))
 		return false;
@@ -158,7 +159,7 @@ static inline bool ShouldTargetBuilding(Group_t& tGroup, int iBit, CBaseEntity* 
 	return ShouldTargetOwner(tGroup, iBit, pOwner, pEntity, pLocal);
 }
 
-static inline bool ShouldTargetProjectile(Group_t& tGroup, int iBit, CBaseEntity* pOwner, CBaseEntity* pEntity, CTFPlayer* pLocal)
+static inline bool ShouldTargetProjectile(const Group_t& tGroup, int iBit, CBaseEntity* pOwner, CBaseEntity* pEntity, CTFPlayer* pLocal)
 {
 	if (!(tGroup.m_iTargets & iBit))
 		return false;
@@ -258,7 +259,7 @@ static inline bool ShouldTargetProjectile(Group_t& tGroup, int iBit, CBaseEntity
 	return ShouldTargetOwner(tGroup, iBit, pOwner, pEntity, pLocal);
 }
 
-static inline bool ShouldTarget(Group_t& tGroup, CBaseEntity* pEntity, CTFPlayer* pLocal, bool bModels)
+static inline bool ShouldTarget(const Group_t& tGroup, CBaseEntity* pEntity, CTFPlayer* pLocal, bool bModels)
 {
 	if (tGroup.m_iConditions & ConditionsEnum::Dormant)
 	{
@@ -414,29 +415,30 @@ static inline bool ShouldTarget(Group_t& tGroup, CBaseEntity* pEntity, CTFPlayer
 
 void CGroups::Store(CTFPlayer* pLocal)
 {
-	if (!pLocal || !GroupsActive())
+	auto pRuntime = std::make_shared<RuntimeGroups_t>();
 	{
-		m_mEntities.clear();
-		m_mModels.clear();
-		m_mModelOnScreen.clear();
+		std::scoped_lock tBindsLock(F::Binds.m_mMutex);
+		auto tGroupsLock = LockEditable();
+		pRuntime->m_vGroups = m_vGroups;
+		pRuntime->m_iActiveGroups = static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value);
+	}
+	if (!pLocal || !GroupsActive(*pRuntime))
+	{
+		m_spRuntime.store(std::move(pRuntime), std::memory_order_release);
 		return;
 	}
-
-	std::erase_if(m_mModelOnScreen, [](const auto& tEntry) { return !tEntry.second.m_bChecked; });
-	for (auto& [pEntity, tCache] : m_mModelOnScreen)
-		tCache.m_bChecked = false;
 
 	bool bAnyEntityVisuals = false;
 	bool bAnyModelVisuals = false;
 	bool bAnyModelConsumers = false;
-	Group_t* aGroups[MAX_GROUPS];
+	const Group_t* aGroups[MAX_GROUPS];
 	size_t iActiveCount = 0;
-	for (int i = static_cast<int>(std::min(m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--)
+	for (int i = static_cast<int>(std::min(pRuntime->m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--)
 	{
-		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
+		if (!(pRuntime->m_iActiveGroups & (1u << i)))
 			continue;
 
-		auto& tGroup = m_vGroups[i];
+		const auto& tGroup = pRuntime->m_vGroups[i];
 		aGroups[iActiveCount++] = &tGroup;
 		if (tGroup.m_tESP.Draw || tGroup.m_bOffscreenArrows
 			|| (tGroup.m_iTrajectory & TrajectoryEnum::Enabled)
@@ -452,27 +454,11 @@ void CGroups::Store(CTFPlayer* pLocal)
 	bAnyModelVisuals &= bAnyModelConsumers;
 	if (!bAnyEntityVisuals && !bAnyModelVisuals)
 	{
-		m_mEntities.clear();
-		m_mModels.clear();
+		m_spRuntime.store(std::move(pRuntime), std::memory_order_release);
 		return;
 	}
 
-	if (bAnyEntityVisuals)
-	{
-		for (auto& [pEntity, pGroup] : m_mEntities)
-			pGroup = nullptr;
-	}
-	else
-		m_mEntities.clear();
-	if (bAnyModelVisuals)
-	{
-		for (auto& [pEntity, pGroup] : m_mModels)
-			pGroup = nullptr;
-	}
-	else
-		m_mModels.clear();
-
-	auto fGetGroup = [&](CBaseEntity* pEntity, bool bModels) -> Group_t*
+	auto fGetGroup = [&](CBaseEntity* pEntity, bool bModels) -> const Group_t*
 		{
 			for (size_t i = 0; i < iActiveCount; i++)
 				if (ShouldTarget(*aGroups[i], pEntity, pLocal, bModels))
@@ -488,81 +474,86 @@ void CGroups::Store(CTFPlayer* pLocal)
 
 		if (bAnyEntityVisuals)
 			if (auto pGroup = fGetGroup(pEntity, false))
-				m_mEntities.insert_or_assign(pEntity, pGroup);
+					pRuntime->m_mEntities.insert_or_assign(pEntity, pGroup);
 		if (bAnyModelVisuals)
 			if (auto pGroup = fGetGroup(pEntity, true))
-				m_mModels.insert_or_assign(pEntity, pGroup);
+					pRuntime->m_mModels.insert_or_assign(pEntity, pGroup);
 	}
-	std::erase_if(m_mEntities, [](const auto& tEntry) { return !tEntry.second; });
-	std::erase_if(m_mModels, [](const auto& tEntry) { return !tEntry.second; });
+	m_spRuntime.store(std::move(pRuntime), std::memory_order_release);
 }
 
-bool CGroups::GetGroup(CBaseEntity* pEntity, Group_t*& pGroup, bool bModels)
+CGroups::GroupRef_t CGroups::GetGroup(CBaseEntity* pEntity, bool bModels)
 {
-	if (!GroupsActive())
-		return false;
+	auto pRuntime = GetSnapshot();
+	if (!pRuntime)
+		return {};
 
-	const auto& mGroups = bModels ? m_mModels : m_mEntities;
+	const auto& mGroups = bModels ? pRuntime->m_mModels : pRuntime->m_mEntities;
 	if (auto it = mGroups.find(pEntity); it != mGroups.end())
-	{
-		pGroup = it->second;
-		return true;
-	}
+		return GroupRef_t(pRuntime, it->second);
 
-	return false;
+	return {};
 }
 
-const std::unordered_map<CBaseEntity*, Group_t*>& CGroups::GetGroup(bool bModels)
+CGroups::GroupMapRef_t CGroups::GetGroup(bool bModels)
 {
-	return !bModels ? m_mEntities : m_mModels;
+	auto pRuntime = GetSnapshot();
+	return GroupMapRef_t(pRuntime, bModels ? &pRuntime->m_mModels : &pRuntime->m_mEntities);
 }
 
 bool CGroups::IsModelOnScreen(CBaseEntity* pEntity)
 {
-	auto& tCache = m_mModelOnScreen[pEntity];
-	if (!tCache.m_bChecked)
+	auto pRuntime = GetSnapshot();
+	if (!pRuntime || !pEntity)
+		return false;
 	{
-		tCache.m_bOnScreen = SDK::IsOnScreen(pEntity, false);
-		tCache.m_bChecked = true;
+		std::scoped_lock lock(pRuntime->m_tModelOnScreenMutex);
+		if (const auto it = pRuntime->m_mModelOnScreen.find(pEntity); it != pRuntime->m_mModelOnScreen.end())
+			return it->second;
 	}
-	return tCache.m_bOnScreen;
+	const bool bOnScreen = SDK::IsOnScreen(pEntity, false);
+	{
+		std::scoped_lock lock(pRuntime->m_tModelOnScreenMutex);
+		return pRuntime->m_mModelOnScreen.try_emplace(pEntity, bOnScreen).first->second;
+	}
 }
 
-bool CGroups::GetGroup(int iType, Group_t*& pGroup, CBaseEntity* pEntity)
+CGroups::GroupRef_t CGroups::GetGroup(int iType, CBaseEntity* pEntity)
 {
-	if (!GroupsActive())
-		return false;
+	auto pRuntime = GetSnapshot();
+	if (!pRuntime || !GroupsActive(*pRuntime))
+		return {};
 
-	for (int i = static_cast<int>(std::min(m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--) // reverse so back groups have higher priority
+	for (int i = static_cast<int>(std::min(pRuntime->m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--)
 	{
-		auto& tGroup = m_vGroups[i];
+		const auto& tGroup = pRuntime->m_vGroups[i];
 
-		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
+		if (!(pRuntime->m_iActiveGroups & (1u << i)))
 			continue;
 
-		if (!(tGroup.m_iTargets & iType) || pEntity && (tGroup.m_iConditions & ConditionsEnum::Dormant ? !pEntity->IsDormant() : pEntity->IsDormant()))
+			if (!(tGroup.m_iTargets & iType) || pEntity && (tGroup.m_iConditions & ConditionsEnum::Dormant ? !pEntity->IsDormant() : pEntity->IsDormant()))
 			continue;
 
-		pGroup = &tGroup;
-		return true;
+		return GroupRef_t(pRuntime, &tGroup);
 	}
 
-	return false;
+	return {};
 }
 
 bool CGroups::GetGroup(int iType)
 {
-	if (!GroupsActive())
+	auto pRuntime = GetSnapshot();
+	if (!pRuntime || !GroupsActive(*pRuntime))
 		return false;
 
-	for (int i = static_cast<int>(std::min(m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--) // reverse so back groups have higher priority
+	for (int i = static_cast<int>(std::min(pRuntime->m_vGroups.size(), size_t(MAX_GROUPS))) - 1; i >= 0; i--) // reverse so back groups have higher priority
 	{
-		auto& tGroup = m_vGroups[i];
+		const auto& tGroup = pRuntime->m_vGroups[i];
 
-		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
+		if (!(pRuntime->m_iActiveGroups & (1u << i)))
 			continue;
 
-		if (!(tGroup.m_iTargets & iType))
+			if (!(tGroup.m_iTargets & iType))
 			continue;
 
 		return true;
@@ -571,7 +562,7 @@ bool CGroups::GetGroup(int iType)
 	return false;
 }
 
-Color_t CGroups::GetColor(CBaseEntity* pEntity, Group_t* pGroup)
+Color_t CGroups::GetColor(CBaseEntity* pEntity, const Group_t* pGroup)
 {
 	if (!pGroup->m_bTagsOverrideColor)
 		return pGroup->m_tColor;
@@ -592,18 +583,18 @@ Color_t CGroups::GetColor(CBaseEntity* pEntity, Group_t* pGroup)
 	return pTag->m_tColor.Alpha(pGroup->m_tColor.a);
 }
 
-bool CGroups::GroupsActive()
+bool CGroups::GroupsActive(const RuntimeGroups_t& tGroups) const
 {
-	if (!Vars::ESP::ActiveGroups.Value || m_vGroups.empty())
+	if (!tGroups.m_iActiveGroups || tGroups.m_vGroups.empty())
 		return false;
 
-	const size_t iCount = std::min(m_vGroups.size(), size_t(MAX_GROUPS));
+	const size_t iCount = std::min(tGroups.m_vGroups.size(), size_t(MAX_GROUPS));
 	for (size_t i = 0; i < iCount; i++)
 	{
-		if (!(static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value) & (1u << i)))
+		if (!(tGroups.m_iActiveGroups & (1u << i)))
 			continue;
 
-		const auto& tGroup = m_vGroups[i];
+		const auto& tGroup = tGroups.m_vGroups[i];
 		if (tGroup.m_tESP.Draw || tGroup.m_tChams(false) || tGroup.m_tGlow()
 			|| tGroup.m_bOffscreenArrows || tGroup.m_bPickupTimer
 			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow()))
@@ -614,8 +605,29 @@ bool CGroups::GroupsActive()
 	return false;
 }
 
+bool CGroups::GroupsActive()
+{
+	auto pRuntime = GetSnapshot();
+	return pRuntime && GroupsActive(*pRuntime);
+}
+
+void CGroups::UpdateValues()
+{
+	std::scoped_lock tBindsLock(F::Binds.m_mMutex);
+	auto tGroupsLock = LockEditable();
+	auto& vValues = Vars::ESP::ActiveGroups.m_vValues;
+	vValues.clear();
+	m_vGroupNames.clear();
+	m_vGroupNames.reserve(MAX_GROUPS);
+	for (const auto& tGroup : m_vGroups)
+		m_vGroupNames.push_back(tGroup.m_sName);
+	for (const auto& sName : m_vGroupNames)
+		vValues.push_back(sName.c_str());
+}
+
 void CGroups::Move(int i1, int i2)
 {
+	auto tLock = LockEditable();
 	m_vGroups.insert(std::next(m_vGroups.begin(), i2 + (i1 < i2 ? 1 : 0)), m_vGroups[i1]);
 	m_vGroups.erase(std::next(m_vGroups.begin(), i1 + (i1 > i2 ? 1 : 0)));
 }

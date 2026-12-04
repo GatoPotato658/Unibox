@@ -13,8 +13,8 @@ void CFakeAngle::Run(CTFPlayer* pLocal)
 		return;
 	}
 
-	Group_t* pGroup = nullptr;
-	if (!F::Groups.GetGroup(TargetsEnum::FakeAngle, pGroup) || !pGroup->m_tChams(true) && !pGroup->m_tGlow())
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::FakeAngle, nullptr);
+	if (!pGroup || !pGroup->m_tChams(true) && !pGroup->m_tGlow())
 	{
 		bBonesSetup = false;
 		return;

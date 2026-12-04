@@ -2,6 +2,7 @@
 #include "../../../SDK/SDK.h"
 
 #include <boost/functional/hash.hpp>
+#include <cstdint>
 
 class CGlow
 {
@@ -10,8 +11,8 @@ private:
 	void End();
 	void FirstBegin(IMatRenderContext* pRenderContext);
 	void FirstEnd(IMatRenderContext* pRenderContext);
-	void SecondBegin(const Glow_t& tGlow, IMatRenderContext* pRenderContext, int w, int h);
-	void SecondEnd(Glow_t tGlow, IMatRenderContext* pRenderContext, int w, int h);
+	void SecondBegin(const Glow_t& tGlow, IMatRenderContext* pRenderContext, int w, int h, std::uint64_t& generation);
+	void SecondEnd(Glow_t tGlow, IMatRenderContext* pRenderContext, int w, int h, std::uint64_t generation);
 	void BeginVisibleMask(IMatRenderContext* pRenderContext);
 	void EndVisibleMask(IMatRenderContext* pRenderContext);
 	bool GetDimensions(IMatRenderContext* pRenderContext, int& w, int& h);
@@ -103,7 +104,8 @@ public:
 
 	void Initialize();
 	void Unload();
-	void OnDeviceLost();
+	void OnDeviceLost(bool bResetting = false);
+	void OnDeviceReset();
 
 	bool m_bRendering = false;
 };

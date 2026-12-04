@@ -274,6 +274,7 @@ static inline std::string modify_vmt(const std::string& vmt)
 
 void CMaterials::LoadMaterials()
 {
+	const CMaterialSystemLock tLock;
 	SDK::CInitTimingScope tTotal("LoadMaterials total");
 	const bool bDx9Shaders = SDK::SupportsDX9Shaders();
 
@@ -569,6 +570,7 @@ std::string CMaterials::GetVMT(uint32_t uHash)
 
 void CMaterials::AddMaterial(const char* sName)
 {
+	const CMaterialSystemLock tLock;
 	std::string sCleanName = sName ? sName : "";
 	if (sCleanName.ends_with(".vmt"))
 		sCleanName.erase(sCleanName.size() - 4);
@@ -685,6 +687,7 @@ void CMaterials::ApplyMaterialEdit(const char* sName, const char* sVMT)
 
 void CMaterials::RemoveMaterial(const char* sName)
 {
+	const CMaterialSystemLock tLock;
 	const std::filesystem::path tPath = GetMaterialFilePath(sName);
 	if (tPath.empty())
 		return;
@@ -717,12 +720,15 @@ void CMaterials::RemoveMaterial(const char* sName)
 					++it;
 			}
 		};
-		for (auto& tGroup : F::Groups.m_vGroups)
 		{
-			fRemoveFromVal(tGroup.m_tChams.Visible);
-			fRemoveFromVal(tGroup.m_tChams.Occluded);
-			fRemoveFromVal(tGroup.m_tBacktrackChams.Visible);
-			fRemoveFromVal(tGroup.m_tBacktrackChams.Occluded);
+			auto tGroupsLock = F::Groups.LockEditable();
+			for (auto& tGroup : F::Groups.m_vGroups)
+			{
+				fRemoveFromVal(tGroup.m_tChams.Visible);
+				fRemoveFromVal(tGroup.m_tChams.Occluded);
+				fRemoveFromVal(tGroup.m_tBacktrackChams.Visible);
+				fRemoveFromVal(tGroup.m_tBacktrackChams.Occluded);
+			}
 		}
 	}
 

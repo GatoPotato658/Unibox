@@ -223,18 +223,20 @@ bool CGlow::GetDimensions(IMatRenderContext* pRenderContext, int& w, int& h)
 		&& h <= m_pRenderBuffer1->GetActualHeight();
 }
 
-void CGlow::SecondBegin(const Glow_t& tGlow, IMatRenderContext* pRenderContext, int w, int h)
+void CGlow::SecondBegin(const Glow_t& tGlow, IMatRenderContext* pRenderContext, int w, int h, std::uint64_t& generation)
 {
 	Begin();
 	m_bD3DPass = false;
+	generation = 0;
 #if defined(_WIN32) && !defined(TEXTMODE)
 	if (I::MaterialSystem->GetRenderBackend() == RENDER_BACKEND_D3D9 && I::DirectXDevice)
 	{
 		auto pDevice = I::DirectXDevice;
-		QueueRenderCall(pRenderContext, [pDevice] { s_D3DGlow.Initialize(pDevice); });
-		m_bD3DPass = s_D3DGlow.IsReady();
+		generation = s_D3DGlow.GetGeneration();
+		QueueRenderCall(pRenderContext, [pDevice, generation] { s_D3DGlow.Initialize(pDevice, generation); });
+		m_bD3DPass = s_D3DGlow.IsReady(generation);
 		if (m_bD3DPass)
-			m_bD3DPass = QueueRenderCall(pRenderContext, [w, h] { s_D3DGlow.Begin(w, h); });
+			m_bD3DPass = QueueRenderCall(pRenderContext, [w, h, generation] { s_D3DGlow.Begin(w, h, generation); });
 	}
 #endif
 
@@ -278,14 +280,14 @@ void CGlow::EndVisibleMask(IMatRenderContext* pRenderContext)
 	I::ModelRender->ForcedMaterialOverride(m_pMatGlowColor);
 }
 
-void CGlow::SecondEnd(Glow_t tGlow, IMatRenderContext* pRenderContext, int w, int h)
+void CGlow::SecondEnd(Glow_t tGlow, IMatRenderContext* pRenderContext, int w, int h, std::uint64_t generation)
 {
 	tGlow = NormalizeGlow(tGlow);
 	pRenderContext->SetStencilEnable(false);
 	pRenderContext->OverrideDepthEnable(false, false);
 	pRenderContext->OverrideAlphaWriteEnable(false, false);
 #if defined(_WIN32) && !defined(TEXTMODE)
-	if (m_bD3DPass && QueueRenderCall(pRenderContext, [tGlow] { s_D3DGlow.Render(tGlow); }))
+	if (m_bD3DPass && QueueRenderCall(pRenderContext, [tGlow, generation] { s_D3DGlow.Render(tGlow, generation); }))
 	{
 		pRenderContext->PopRenderTargetAndViewport();
 		End();
@@ -412,7 +414,8 @@ void CGlow::Store(CTFPlayer* pLocal)
 
 	Vector vLocalOrigin = pLocal->m_vecOrigin();
 	int iLocalTeam = pLocal->m_iTeamNum();
-	for (auto& [pEntity, pGroup] : F::Groups.GetGroup())
+	auto pGroups = F::Groups.GetGroup();
+	for (auto& [pEntity, pGroup] : *pGroups)
 	{
 		const bool bGlow = pGroup->m_tGlow();
 		const bool bBacktrackGlow = (pGroup->m_iBacktrack & BacktrackEnum::Enabled) && pGroup->m_tBacktrackGlow();
@@ -476,9 +479,8 @@ void CGlow::Store(CTFPlayer* pLocal)
 		}
 	}
 
-	Group_t* pGroup = nullptr;
-	if (F::FakeAngle.bDrawChams && F::FakeAngle.bBonesSetup
-		&& F::Groups.GetGroup(TargetsEnum::FakeAngle, pGroup) && pGroup->m_tGlow())
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::FakeAngle, nullptr);
+	if (F::FakeAngle.bDrawChams && F::FakeAngle.bBonesSetup && pGroup && pGroup->m_tGlow())
 	{	// fakeangle
 		m_mEntities[pGroup->m_tGlow].emplace_back(pLocal, pGroup->m_tColor, 1);
 	}
@@ -601,7 +603,8 @@ void CGlow::RenderSecond()
 		const auto tGlow = NormalizeGlow(tSettings);
 		if (!tGlow.Style || vInfo.empty() || tGlow.Intensity <= 0.f || tGlow.Opacity <= 0.f)
 			continue;
-		SecondBegin(tGlow, pRenderContext, w, h);
+		std::uint64_t generation = 0;
+		SecondBegin(tGlow, pRenderContext, w, h, generation);
 		auto fDraw = [&](bool bMask)
 		{
 			for (auto& tInfo : vInfo)
@@ -620,7 +623,7 @@ void CGlow::RenderSecond()
 			EndVisibleMask(pRenderContext);
 		}
 		fDraw(true);
-		SecondEnd(tGlow, pRenderContext, w, h);
+		SecondEnd(tGlow, pRenderContext, w, h, generation);
 	}
 	ClearGlowStencil(pRenderContext);
 }
@@ -656,8 +659,8 @@ void CGlow::RenderViewmodel(CBaseAnimating* rcx, int flags)
 	if (!pRenderContext)
 		return;
 
-	Group_t* pGroup = nullptr;
-	if (!F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, pGroup) || !pGroup->m_tGlow())
+	auto pGroup = F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tGlow())
 		return;
 
 	static auto CBaseAnimating_InternalDrawModel = U::Hooks.Get("CBaseAnimating_InternalDrawModel");
@@ -702,7 +705,8 @@ void CGlow::RenderViewmodel(CBaseAnimating* rcx, int flags)
 	FirstBegin(pRenderContext);
 	CBaseAnimating_InternalDrawModel->As<InternalDrawModelFn>()(rcx, flags);
 	FirstEnd(pRenderContext);
-	SecondBegin(tGlow, pRenderContext, w, h);
+	std::uint64_t generation = 0;
+	SecondBegin(tGlow, pRenderContext, w, h, generation);
 	if (tGlow.Depth == 2)
 	{
 		BeginVisibleMask(pRenderContext);
@@ -713,7 +717,7 @@ void CGlow::RenderViewmodel(CBaseAnimating* rcx, int flags)
 	I::RenderView->SetColorModulation(pGroup->m_tColor);
 	I::RenderView->SetBlend((std::min)(pGroup->m_tColor.a / 255.f, 254.f / 255.f));
 	CBaseAnimating_InternalDrawModel->As<InternalDrawModelFn>()(rcx, flags);
-	SecondEnd(tGlow, pRenderContext, w, h);
+	SecondEnd(tGlow, pRenderContext, w, h, generation);
 	m_bRendering = false;
 	ClearGlowStencil(pRenderContext);
 	pRenderContext->CullMode(G::FlipViewmodels ? MATERIAL_CULLMODE_CW : MATERIAL_CULLMODE_CCW);
@@ -728,8 +732,8 @@ void CGlow::RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t&
 	if (!pRenderContext)
 		return;
 
-	Group_t* pGroup = nullptr;
-	if (!F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, pGroup) || !pGroup->m_tGlow())
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tGlow())
 		return;
 
 	static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");
@@ -771,7 +775,8 @@ void CGlow::RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t&
 	FirstBegin(pRenderContext);
 	IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>()(pModelRender, pState, pInfo, pBoneToWorld);
 	FirstEnd(pRenderContext);
-	SecondBegin(tGlow, pRenderContext, w, h);
+	std::uint64_t generation = 0;
+	SecondBegin(tGlow, pRenderContext, w, h, generation);
 	if (tGlow.Depth == 2)
 	{
 		BeginVisibleMask(pRenderContext);
@@ -782,7 +787,7 @@ void CGlow::RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t&
 	I::RenderView->SetColorModulation(pGroup->m_tColor);
 	I::RenderView->SetBlend((std::min)(pGroup->m_tColor.a / 255.f, 254.f / 255.f));
 	IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>()(pModelRender, pState, pInfo, pBoneToWorld);
-	SecondEnd(tGlow, pRenderContext, w, h);
+	SecondEnd(tGlow, pRenderContext, w, h, generation);
 	m_bRendering = false;
 	ClearGlowStencil(pRenderContext);
 }
@@ -927,8 +932,7 @@ void CGlow::Unload()
 	m_bRendering = false;
 	m_bD3DPass = false;
 #if defined(_WIN32) && !defined(TEXTMODE)
-	const auto tContext = GetGlowContext();
-	QueueRenderCall(tContext.get(), [] { s_D3DGlow.OnDeviceLost(); });
+	s_D3DGlow.OnDeviceLost();
 #endif
 	auto fReleaseMaterial = [](IMaterial*& pMaterial)
 	{
@@ -974,9 +978,16 @@ void CGlow::Unload()
 	fReleaseTexture(m_pLegacyBuffer2);
 }
 
-void CGlow::OnDeviceLost()
+void CGlow::OnDeviceLost(bool bResetting)
 {
 #if defined(_WIN32) && !defined(TEXTMODE)
-	s_D3DGlow.OnDeviceLost();
+	s_D3DGlow.OnDeviceLost(bResetting);
+#endif
+}
+
+void CGlow::OnDeviceReset()
+{
+#if defined(_WIN32) && !defined(TEXTMODE)
+	s_D3DGlow.OnDeviceReset();
 #endif
 }

@@ -613,9 +613,9 @@ void CVisuals::DrawPickupTimers()
 	{
 		auto& tPickup = *it;
 
-		Group_t* pGroup = nullptr;
+		auto pGroup = F::Groups.GetGroup(tPickup.m_iType, nullptr);
 		float flTime = tPickup.m_flTime - I::GlobalVars->curtime;
-		if (!F::Groups.GetGroup(tPickup.m_iType, pGroup) || !pGroup->m_bPickupTimer || flTime < 0.f)
+			if (!pGroup || !pGroup->m_bPickupTimer || flTime < 0.f)
 		{
 			it = m_vPickups.erase(it);
 			continue;
@@ -1339,8 +1339,8 @@ void CVisuals::Event(IGameEvent* pEvent, uint32_t uHash)
 				iType = TargetsEnum::Ammo;
 		}
 
-		Group_t* pGroup = nullptr;
-		if (!F::Groups.GetGroup(iType, pGroup, pEntity) || !pGroup->m_bPickupTimer)
+			auto pGroup = F::Groups.GetGroup(iType, pEntity);
+			if (!pGroup || !pGroup->m_bPickupTimer)
 			return;
 
 		m_vPickups.emplace_back(iType, I::GlobalVars->curtime + 10.f, pEntity->m_vecOrigin());
@@ -1370,15 +1370,14 @@ void CVisuals::Store()
 	if (!F::Groups.GroupsActive())
 		return;
 
-	Group_t* pGroup;
-
 	{
 		static thread_local std::unordered_mapset<CBaseEntity*> mProjectiles;
 		mProjectiles.clear();
 
 		for (auto pEntity : H::Entities.GetGroup(EntityEnum::WorldProjectile))
 		{
-			if (!F::Groups.GetGroup(pEntity, pGroup, false) || !(pGroup->m_iTrajectory & TrajectoryEnum::Enabled))
+				auto pGroup = F::Groups.GetGroup(pEntity, false);
+				if (!pGroup || !(pGroup->m_iTrajectory & TrajectoryEnum::Enabled))
 				continue;
 
 			Projectile_t& tProjectile = m_mProjectiles[pEntity];
@@ -1387,7 +1386,7 @@ void CVisuals::Store()
 			ProjectileInfo tProjInfo = {};
 			F::ProjSim.GetInfo(pEntity, tProjInfo);
 
-			tProjectile.m_tColor = F::Groups.GetColor(pEntity, pGroup);
+				tProjectile.m_tColor = F::Groups.GetColor(pEntity, pGroup.get());
 			tProjectile.m_iFlags = pGroup->m_iTrajectory;
 			tProjectile.m_flRadius = F::AimbotProjectile.GetSplashRadius(pEntity, tProjInfo.m_pWeapon, tProjInfo.m_pOwner);
 
@@ -1487,8 +1486,9 @@ void CVisuals::Store()
 		for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerAll))
 		{
 			auto pPlayer = pEntity->As<CTFPlayer>();
+				auto pGroup = F::Groups.GetGroup(pEntity, false);
 			if (pPlayer->entindex() == iLocalIndex || pPlayer->IsDormant() 
-				|| !F::Groups.GetGroup(pEntity, pGroup, false) 
+					|| !pGroup
 				|| !(pGroup->m_iSightlines & SightlinesEnum::Enabled))
 				continue;
 
@@ -1506,7 +1506,7 @@ void CVisuals::Store()
 			CTraceFilterHitscan filter(pPlayer);
 			SDK::Trace(vShootPos, vShootEnd, MASK_SHOT, &filter, &trace);
 
-			m_vSightLines.emplace_back(vShootPos, trace.endpos, F::Groups.GetColor(pPlayer, pGroup), !(pGroup->m_iSightlines & SightlinesEnum::IgnoreZ));
+			m_vSightLines.emplace_back(vShootPos, trace.endpos, F::Groups.GetColor(pPlayer, pGroup.get()), !(pGroup->m_iSightlines & SightlinesEnum::IgnoreZ));
 		}
 	}
 }

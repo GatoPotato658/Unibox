@@ -94,6 +94,8 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	{
 		{ PROJ_ZONE(EntityStore); H::Entities.Store(); }
 		{ PROJ_ZONE(PlayerStore); F::PlayerUtils.Store(); }
+			auto pLocal = H::Entities.GetLocal();
+			{ PERF_SCOPE("Groups.Store"); F::Groups.Store(pLocal); }
 
 		{ PROJ_ZONE(BacktrackStore); F::Backtrack.Store(); }
 		{ PROJ_ZONE(MoveStore); F::MoveSim.Store(); }
@@ -102,11 +104,9 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 		{ PROJ_ZONE(DetonateStore); F::AutoDetonate.Store(); }
 		{ PERF_SCOPE("Projectile.ShotDiagnostics"); F::AimbotProjectile.UpdateShotDiagnostics(); }
 #ifndef TEXTMODE
-		auto pLocal = H::Entities.GetLocal();
 		{
 			PROJ_ZONE(VisualStore);
 			{ PERF_SCOPE("Aimbot.Store"); F::Aimbot.Store(); }
-			{ PERF_SCOPE("Groups.Store"); F::Groups.Store(pLocal); }
 			{ PERF_SCOPE("ESP.Store"); F::ESP.Store(pLocal); }
 			{ PERF_SCOPE("Chams.Store"); F::Chams.Store(pLocal); }
 			{ PERF_SCOPE("Glow.Store"); F::Glow.Store(pLocal); }

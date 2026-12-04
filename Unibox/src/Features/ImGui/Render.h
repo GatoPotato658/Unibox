@@ -25,6 +25,10 @@ public:
 	void LoadColors();
 	void LoadFonts();
 	void LoadStyle();
+	std::unique_lock<std::recursive_mutex> LockFrame()
+	{
+		return std::unique_lock<std::recursive_mutex>(m_tFrameMutex);
+	}
 
 	int Cursor = 2;
 	bool m_bLoaded = false;
@@ -36,7 +40,7 @@ private:
 	void DrawStartup(const char* sStatus);
 	void DrawContent(bool bDrawVisuals);
 
-	std::mutex m_tFrameMutex;
+	std::recursive_mutex m_tFrameMutex;
 	IDirect3DDevice9* m_pDevice = nullptr;
 	std::atomic<StartupStage> m_eStartupStage = StartupStage::Config;
 	std::chrono::steady_clock::time_point m_tCatalogueWait = {};

@@ -357,7 +357,8 @@ void CChams::Store(CTFPlayer* pLocal)
 		return;
 
 	Vector vLocalOrigin = pLocal->m_vecOrigin();
-	for (auto& [pEntity, pGroup] : F::Groups.GetGroup())
+	auto pGroups = F::Groups.GetGroup();
+	for (auto& [pEntity, pGroup] : *pGroups)
 	{
 		const bool bChams = pGroup->m_tChams();
 		const bool bBacktrackChams = (pGroup->m_iBacktrack & BacktrackEnum::Enabled) && pGroup->m_tBacktrackChams(false);
@@ -382,7 +383,7 @@ void CChams::Store(CTFPlayer* pLocal)
 		{
 			const bool bOnScreen = F::Groups.IsModelOnScreen(pOwner ? pOwner : pEntity);
 			if (bOnScreen)
-				m_vEntities.emplace_back(pEntity, &pGroup->m_tChams, flDistance);
+				m_vEntities.emplace_back(pEntity, std::shared_ptr<const Chams_t>(pGroups, &pGroup->m_tChams), flDistance);
 		}
 
 		if (bBacktrackChams && pEntity->IsPlayer() && pEntity != pLocal
@@ -398,16 +399,15 @@ void CChams::Store(CTFPlayer* pLocal)
 					bShowFriendly = true, bShowEnemy = false;
 
 				if (bShowEnemy && pEntity->m_iTeamNum() != pLocal->m_iTeamNum() || bShowFriendly && pEntity->m_iTeamNum() == pLocal->m_iTeamNum())
-					m_vEntities.emplace_back(pEntity, &pGroup->m_tBacktrackChams, flDistance, pGroup->m_iBacktrack);
+					m_vEntities.emplace_back(pEntity, std::shared_ptr<const Chams_t>(pGroups, &pGroup->m_tBacktrackChams), flDistance, pGroup->m_iBacktrack);
 			}
 		}
 	}
 
-	Group_t* pGroup = nullptr;
-	if (F::FakeAngle.bDrawChams && F::FakeAngle.bBonesSetup
-		&& F::Groups.GetGroup(TargetsEnum::FakeAngle, pGroup) && pGroup->m_tChams(false))
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::FakeAngle, nullptr);
+	if (F::FakeAngle.bDrawChams && F::FakeAngle.bBonesSetup && pGroup && pGroup->m_tChams(false))
 	{
-		m_vEntities.emplace_back(pLocal, &pGroup->m_tChams, -1.f, 1);
+		m_vEntities.emplace_back(pLocal, std::shared_ptr<const Chams_t>(pGroup, &pGroup->m_tChams), -1.f, 1);
 	}
 }
 
@@ -741,7 +741,7 @@ bool CChams::RenderMaterial(const DrawModelState_t& pState, const ModelRenderInf
 }
 
 template <typename FDraw>
-bool CChams::RenderViewmodelMaterial(IMatRenderContext* pRenderContext, Group_t* pGroup, MaterialCullMode_t restore, FDraw fDraw)
+bool CChams::RenderViewmodelMaterial(IMatRenderContext* pRenderContext, const Group_t* pGroup, MaterialCullMode_t restore, FDraw fDraw)
 {
 	Begin();
 	F::D3DMaterials.BeginBatch(pRenderContext);
@@ -784,12 +784,12 @@ bool CChams::RenderViewmodel(CBaseAnimating* rcx, int flags, int* iReturn)
 		return false;
 	const auto tContext = std::unique_ptr<IMatRenderContext, void(*)(IMatRenderContext*)>(pRenderContext, [](auto p) { p->Release(); });
 
-	Group_t* pGroup = nullptr;
-	if (!F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, pGroup) || !pGroup->m_tChams(true))
+	auto pGroup = F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tChams(true))
 		return false;
 
 	static auto CBaseAnimating_InternalDrawModel = U::Hooks.Get("CBaseAnimating_InternalDrawModel");
-	return RenderViewmodelMaterial(pRenderContext, pGroup, G::FlipViewmodels ? MATERIAL_CULLMODE_CW : MATERIAL_CULLMODE_CCW, [&]()
+	return RenderViewmodelMaterial(pRenderContext, pGroup.get(), G::FlipViewmodels ? MATERIAL_CULLMODE_CW : MATERIAL_CULLMODE_CCW, [&]()
 	{
 		*iReturn = CBaseAnimating_InternalDrawModel->As<InternalDrawModelFn>()(rcx, flags);
 	});
@@ -805,12 +805,12 @@ bool CChams::RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t
 		return false;
 	const auto tContext = std::unique_ptr<IMatRenderContext, void(*)(IMatRenderContext*)>(pRenderContext, [](auto p) { p->Release(); });
 
-	Group_t* pGroup = nullptr;
-	if (!F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, pGroup) || !pGroup->m_tChams(true))
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tChams(true))
 		return false;
 
 	static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");
-	return RenderViewmodelMaterial(pRenderContext, pGroup, MATERIAL_CULLMODE_CCW, [&]()
+	return RenderViewmodelMaterial(pRenderContext, pGroup.get(), MATERIAL_CULLMODE_CCW, [&]()
 	{
 		if (!RenderMaterial(pState, pInfo, pBoneToWorld))
 			IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>()(pModelRender, pState, pInfo, pBoneToWorld);

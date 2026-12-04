@@ -2,11 +2,17 @@
 
 #include "../../Definitions/Interfaces/IMatSystemSurface.h"
 #include "../../SDK.h"
+#ifndef TEXTMODE
+#include "../../../Features/ImGui/Render.h"
+#endif
 #include <ranges>
 
 void CFonts::Reload(float flDPI, bool bOutline)
 {
 	SDK::CInitTimingScope tReload("Fonts.Reload");
+#ifndef TEXTMODE
+	auto tRenderLock = F::Render.LockFrame();
+#endif
 
 	int iFlags = !bOutline ? FONTFLAG_ANTIALIAS : FONTFLAG_ANTIALIAS | FONTFLAG_DROPSHADOW;
 

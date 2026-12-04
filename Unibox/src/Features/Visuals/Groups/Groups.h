@@ -1,5 +1,8 @@
 #pragma once
 #include "../../../SDK/SDK.h"
+#include <atomic>
+#include <memory>
+#include <mutex>
 
 Enum(Targets, Players = 1 << 0, Buildings = 1 << 1, Projectiles = 1 << 2, Ragdolls = 1 << 3, Objective = 1 << 4, NPCs = 1 << 5, Health = 1 << 6, Ammo = 1 << 7, Money = 1 << 8, Powerups = 1 << 9, Spellbook = 1 << 10, Bombs = 1 << 11, Gargoyle = 1 << 12, FakeAngle = 1 << 13, ViewmodelWeapon = 1 << 14, ViewmodelHands = 1 << 15, Weapons = 1 << 16, Wearables = 1 << 17, ESP = ~(Ragdolls | FakeAngle | ViewmodelWeapon | ViewmodelHands | Weapons | Wearables), Occluded = ~(ViewmodelWeapon | ViewmodelHands))
 Enum(Conditions, Enemy = 1 << 0, Team = 1 << 1, BLU = 1 << 2, RED = 1 << 3, Local = 1 << 4, Friends = 1 << 5, Party = 1 << 6, Priority = 1 << 7, Target = 1 << 8, Dormant = 1 << 9)
@@ -50,27 +53,47 @@ struct Group_t
 
 class CGroups
 {
-private:
-	std::unordered_map<CBaseEntity*, Group_t*> m_mEntities = {};
-	std::unordered_map<CBaseEntity*, Group_t*> m_mModels = {};
-	struct ModelOnScreen_t
+	public:
+	struct RuntimeGroups_t
 	{
-		bool m_bOnScreen = false;
-		bool m_bChecked = false;
+		using GroupMap_t = std::unordered_map<CBaseEntity*, const Group_t*>;
+		std::vector<Group_t> m_vGroups = {};
+		GroupMap_t m_mEntities = {};
+		GroupMap_t m_mModels = {};
+		unsigned int m_iActiveGroups = 0;
+		mutable std::mutex m_tModelOnScreenMutex;
+		mutable std::unordered_map<CBaseEntity*, bool> m_mModelOnScreen = {};
 	};
-	std::unordered_map<CBaseEntity*, ModelOnScreen_t> m_mModelOnScreen = {};
+	using GroupRef_t = std::shared_ptr<const Group_t>;
+	using GroupMapRef_t = std::shared_ptr<const RuntimeGroups_t::GroupMap_t>;
+
+private:
+	std::recursive_mutex m_tEditableMutex;
+	std::vector<std::string> m_vGroupNames;
+	std::atomic<std::shared_ptr<const RuntimeGroups_t>> m_spRuntime{ std::make_shared<RuntimeGroups_t>() };
+	bool GroupsActive(const RuntimeGroups_t& tGroups) const;
 
 public:
+	std::unique_lock<std::recursive_mutex> LockEditable()
+	{
+		return std::unique_lock<std::recursive_mutex>(m_tEditableMutex);
+	}
+	std::shared_ptr<const RuntimeGroups_t> GetSnapshot() const
+	{
+		return m_spRuntime.load(std::memory_order_acquire);
+	}
+	void UpdateValues();
+
 	void Store(CTFPlayer* pLocal);
 
-	bool GetGroup(CBaseEntity* pEntity, Group_t*& pGroup, bool bModels = true); // cached
-	const std::unordered_map<CBaseEntity*, Group_t*>& GetGroup(bool bModels = true);
+	GroupRef_t GetGroup(CBaseEntity* pEntity, bool bModels = true);
+	GroupMapRef_t GetGroup(bool bModels = true);
 
 	bool IsModelOnScreen(CBaseEntity* pEntity);
-	bool GetGroup(int iType, Group_t*& pGroup, CBaseEntity* pEntity = nullptr);
+	GroupRef_t GetGroup(int iType, CBaseEntity* pEntity);
 	bool GetGroup(int iType);
 
-	Color_t GetColor(CBaseEntity* pEntity, Group_t* pGroup);
+	Color_t GetColor(CBaseEntity* pEntity, const Group_t* pGroup);
 	bool GroupsActive();
 
 	void Move(int i1, int i2);

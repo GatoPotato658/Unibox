@@ -54,7 +54,7 @@ MAKE_HOOK(Direct3DDevice9_Reset, U::Memory.GetVirtual(I::DirectXDevice, 16), HRE
 	PERF_SCOPE("Hook.DeviceReset");
 
 	F::D3DMaterials.Unload();
-	F::Glow.OnDeviceLost();
+	F::Glow.OnDeviceLost(true);
 	F::CaptureOverlay.ReleaseDeviceObjects();
 	InvalidateESPIconTextures();
 	F::SteamProfileCache.ReleaseTextures();
@@ -65,7 +65,10 @@ MAKE_HOOK(Direct3DDevice9_Reset, U::Memory.GetVirtual(I::DirectXDevice, 16), HRE
 		Original = CALL_ORIGINAL(pDevice, pPresentationParameters);
 	}
 	if (SUCCEEDED(Original))
+	{
+		F::Glow.OnDeviceReset();
 		F::Render.OnDeviceReset();
+	}
 	return Original;
 }
 

@@ -942,6 +942,7 @@ static inline void LoadMain(ConfigVar<T>* pVar, boost::property_tree::ptree& tTr
 
 static void SaveGroups(boost::property_tree::ptree& tWrite)
 {
+	auto tGroupsLock = F::Groups.LockEditable();
 	boost::property_tree::ptree tSub;
 	for (int iID = 0; iID < F::Groups.m_vGroups.size() && iID < MAX_GROUPS; iID++)
 	{
@@ -979,38 +980,43 @@ static void LoadGroups(const boost::property_tree::ptree& tRead)
 	if (!tSub)
 	{
 		SDK::Output("unibox", "Config groups not found", ERROR_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_CANCEL);
+		F::Groups.UpdateValues();
 		return;
 	}
 
-	for (const auto& tChild : *tSub | std::views::values)
 	{
-		if (F::Groups.m_vGroups.size() >= MAX_GROUPS)
-			break;
+		auto tGroupsLock = F::Groups.LockEditable();
+		for (const auto& tChild : *tSub | std::views::values)
+		{
+			if (F::Groups.m_vGroups.size() >= MAX_GROUPS)
+				break;
 
-		Group_t tGroup = {};
-		F::Configs.LoadJson(tChild, "Name", tGroup.m_sName);
-		F::Configs.LoadJson(tChild, "Color", tGroup.m_tColor);
-		F::Configs.LoadJson(tChild, "TagsOverrideColor", tGroup.m_bTagsOverrideColor);
-		F::Configs.LoadJson(tChild, "Targets", tGroup.m_iTargets);
-		F::Configs.LoadJson(tChild, "Conditions", tGroup.m_iConditions);
-		F::Configs.LoadJson(tChild, "Roles", tGroup.m_vRoles);
-		F::Configs.LoadJson(tChild, "Players", tGroup.m_iPlayers);
-		F::Configs.LoadJson(tChild, "Buildings", tGroup.m_iBuildings);
-		F::Configs.LoadJson(tChild, "Projectiles", tGroup.m_iProjectiles);
-		F::Configs.LoadJson(tChild, "ESP", tGroup.m_tESP);
-		F::Configs.LoadJson(tChild, "Chams", tGroup.m_tChams);
-		F::Configs.LoadJson(tChild, "Glow", tGroup.m_tGlow);
-		F::Configs.LoadJson(tChild, "OffscreenArrows", tGroup.m_bOffscreenArrows);
-		F::Configs.LoadJson(tChild, "OffscreenArrowsOffset", tGroup.m_iOffscreenArrowsOffset);
-		F::Configs.LoadJson(tChild, "OffscreenArrowsMaxDistance", tGroup.m_flOffscreenArrowsMaxDistance);
-		F::Configs.LoadJson(tChild, "PickupTimer", tGroup.m_bPickupTimer);
-		F::Configs.LoadJson(tChild, "Backtrack", tGroup.m_iBacktrack);
-		F::Configs.LoadJson(tChild, "BacktrackChams", tGroup.m_tBacktrackChams);
-		F::Configs.LoadJson(tChild, "BacktrackGlow", tGroup.m_tBacktrackGlow);
-		F::Configs.LoadJson(tChild, "Trajectory", tGroup.m_iTrajectory);
-		F::Configs.LoadJson(tChild, "Sightlines", tGroup.m_iSightlines);
-		F::Groups.m_vGroups.push_back(tGroup);
+			Group_t tGroup = {};
+			F::Configs.LoadJson(tChild, "Name", tGroup.m_sName);
+			F::Configs.LoadJson(tChild, "Color", tGroup.m_tColor);
+			F::Configs.LoadJson(tChild, "TagsOverrideColor", tGroup.m_bTagsOverrideColor);
+			F::Configs.LoadJson(tChild, "Targets", tGroup.m_iTargets);
+			F::Configs.LoadJson(tChild, "Conditions", tGroup.m_iConditions);
+			F::Configs.LoadJson(tChild, "Roles", tGroup.m_vRoles);
+			F::Configs.LoadJson(tChild, "Players", tGroup.m_iPlayers);
+			F::Configs.LoadJson(tChild, "Buildings", tGroup.m_iBuildings);
+			F::Configs.LoadJson(tChild, "Projectiles", tGroup.m_iProjectiles);
+			F::Configs.LoadJson(tChild, "ESP", tGroup.m_tESP);
+			F::Configs.LoadJson(tChild, "Chams", tGroup.m_tChams);
+			F::Configs.LoadJson(tChild, "Glow", tGroup.m_tGlow);
+			F::Configs.LoadJson(tChild, "OffscreenArrows", tGroup.m_bOffscreenArrows);
+			F::Configs.LoadJson(tChild, "OffscreenArrowsOffset", tGroup.m_iOffscreenArrowsOffset);
+			F::Configs.LoadJson(tChild, "OffscreenArrowsMaxDistance", tGroup.m_flOffscreenArrowsMaxDistance);
+			F::Configs.LoadJson(tChild, "PickupTimer", tGroup.m_bPickupTimer);
+			F::Configs.LoadJson(tChild, "Backtrack", tGroup.m_iBacktrack);
+			F::Configs.LoadJson(tChild, "BacktrackChams", tGroup.m_tBacktrackChams);
+			F::Configs.LoadJson(tChild, "BacktrackGlow", tGroup.m_tBacktrackGlow);
+			F::Configs.LoadJson(tChild, "Trajectory", tGroup.m_iTrajectory);
+			F::Configs.LoadJson(tChild, "Sightlines", tGroup.m_iSightlines);
+			F::Groups.m_vGroups.push_back(tGroup);
 	}
+	}
+	F::Groups.UpdateValues();
 }
 
 bool CConfigs::SaveConfig(const std::string& sConfigName, bool bNotify)
@@ -1098,17 +1104,24 @@ bool CConfigs::LoadConfig(const std::string& sConfigName, bool bNotify)
 				ResetConfig("default", false);
 			return false;
 		}
-		std::scoped_lock lock(F::Binds.m_mMutex);
+			std::unique_lock<std::recursive_mutex> tBindsLock(F::Binds.m_mMutex);
 
 		boost::property_tree::ptree tRead;
 		read_json(tPath.string(), tRead);
 		vOldBinds = F::Binds.m_vBinds;
-		vOldGroups = F::Groups.m_vGroups;
+			{
+				auto tGroupsLock = F::Groups.LockEditable();
+				vOldGroups = F::Groups.m_vGroups;
+			}
 		vRestore = CaptureConfigMaps();
 		bTransaction = true;
 
 		F::Binds.m_vBinds.clear();
-		F::Groups.m_vGroups.clear();
+			{
+				auto tGroupsLock = F::Groups.LockEditable();
+				F::Groups.m_vGroups.clear();
+			}
+			LoadGroups(tRead);
 
 		if (auto tSub = tRead.get_child_optional("Binds"))
 		{
@@ -1171,16 +1184,18 @@ bool CConfigs::LoadConfig(const std::string& sConfigName, bool bNotify)
 		else
 			SDK::Output("unibox", "Config vars not found", ERROR_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_CANCEL);
 
-		LoadGroups(tRead);
-
 		F::Binds.SetVars(nullptr, nullptr, false);
+			tBindsLock.unlock();
 		H::Fonts.Reload();
 
-		m_sCurrentConfig = sConfigName; m_sCurrentVisuals = "";
-		SaveState();
+			{
+				std::scoped_lock lock(F::Binds.m_mMutex);
+				m_sCurrentConfig = sConfigName; m_sCurrentVisuals = "";
+				SaveState();
+				bTransaction = false;
+			}
 		if (bNotify)
 			SDK::Output("unibox", std::format("Config {} loaded", sConfigName).c_str(), INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_INFO);
-		bTransaction = false;
 	}
 	catch (...)
 	{
@@ -1188,7 +1203,10 @@ bool CConfigs::LoadConfig(const std::string& sConfigName, bool bNotify)
 		{
 			std::scoped_lock lock(F::Binds.m_mMutex);
 			F::Binds.m_vBinds = std::move(vOldBinds);
-			F::Groups.m_vGroups = std::move(vOldGroups);
+				{
+					auto tGroupsLock = F::Groups.LockEditable();
+					F::Groups.m_vGroups = std::move(vOldGroups);
+				}
 			for (auto& fRestore : vRestore)
 				fRestore();
 			m_sCurrentConfig = sOldCurrentConfig;
@@ -1274,11 +1292,18 @@ bool CConfigs::LoadVisual(const std::string& sConfigName, bool bNotify)
 
 		boost::property_tree::ptree tRead;
 		read_json(tPath.string(), tRead);
-		vOldGroups = F::Groups.m_vGroups;
+			{
+				auto tGroupsLock = F::Groups.LockEditable();
+				vOldGroups = F::Groups.m_vGroups;
+			}
 		vRestore = CaptureConfigMaps();
 		bTransaction = true;
 
-		F::Groups.m_vGroups.clear();
+			{
+				auto tGroupsLock = F::Groups.LockEditable();
+				F::Groups.m_vGroups.clear();
+			}
+			LoadGroups(tRead);
 
 		if (auto tSub = tRead.get_child_optional("Vars");
 			tSub || (tSub = tRead))
@@ -1295,8 +1320,6 @@ bool CConfigs::LoadVisual(const std::string& sConfigName, bool bNotify)
 		else
 			SDK::Output("unibox", "Config vars not found", ERROR_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_CANCEL);
 
-		LoadGroups(tRead);
-
 		F::Binds.SetVars(nullptr, nullptr, false);
 
 		m_sCurrentVisuals = sConfigName;
@@ -1310,7 +1333,10 @@ bool CConfigs::LoadVisual(const std::string& sConfigName, bool bNotify)
 		if (bTransaction)
 		{
 			std::scoped_lock lock(F::Binds.m_mMutex);
-			F::Groups.m_vGroups = std::move(vOldGroups);
+				{
+					auto tGroupsLock = F::Groups.LockEditable();
+					F::Groups.m_vGroups = std::move(vOldGroups);
+				}
 			for (auto& fRestore : vRestore)
 				fRestore();
 			m_sCurrentVisuals = sOldCurrentVisuals;
@@ -1331,7 +1357,11 @@ static inline void ResetMain(ConfigVar<T>* pVar)
 static void ResetMainConfig(bool bNoSave)
 {
 	F::Binds.m_vBinds.clear();
-	F::Groups.m_vGroups.clear();
+	{
+		auto tGroupsLock = F::Groups.LockEditable();
+		F::Groups.m_vGroups.clear();
+	}
+	F::Groups.UpdateValues();
 
 	for (auto& pBase : G::Vars())
 	{
@@ -1350,18 +1380,26 @@ void CConfigs::DeleteConfig(const std::string& sConfigName, bool bNotify)
 
 	try
 	{
-		std::scoped_lock lock(F::Binds.m_mMutex);
 		std::filesystem::remove(tPath);
-		if (sConfigName == "default")
+		bool bReloadFonts = false;
+		bool bLoadDefault = false;
+		{
+			std::scoped_lock lock(F::Binds.m_mMutex);
+			if (sConfigName == "default")
 		{
 			ResetMainConfig(false);
 			F::Binds.SetVars(nullptr, nullptr, false);
-			H::Fonts.Reload();
 			m_sCurrentConfig = "default";
 			m_sCurrentVisuals.clear();
 			SaveState();
+				bReloadFonts = true;
 		}
 		else if (m_sCurrentConfig == sConfigName)
+				bLoadDefault = true;
+		}
+		if (bReloadFonts)
+			H::Fonts.Reload();
+		else if (bLoadDefault)
 			LoadConfig("default", false);
 
 		if (bNotify)
@@ -1380,12 +1418,14 @@ void CConfigs::ResetConfig(const std::string& sConfigName, bool bNotify)
 
 	try
 	{
-		std::scoped_lock lock(F::Binds.m_mMutex);
-		const bool bNoSave = sConfigName != "default" && !Vars::Config::LoadDebugSettings.Value && !(GetAsyncKeyState(VK_SHIFT) & 0x8000);
-		ResetMainConfig(bNoSave);
+		{
+			std::scoped_lock lock(F::Binds.m_mMutex);
+				const bool bNoSave = sConfigName != "default" && !Vars::Config::LoadDebugSettings.Value && !(GetAsyncKeyState(VK_SHIFT) & 0x8000);
+				ResetMainConfig(bNoSave);
 
-		SaveConfig(sConfigName, false);
-		F::Binds.SetVars(nullptr, nullptr, false);
+				SaveConfig(sConfigName, false);
+				F::Binds.SetVars(nullptr, nullptr, false);
+		}
 		H::Fonts.Reload();
 
 		if (bNotify)
@@ -1423,7 +1463,12 @@ void CConfigs::ResetVisual(const std::string& sConfigName, bool bNotify)
 
 	try
 	{
-		F::Groups.m_vGroups.clear();
+		std::scoped_lock lock(F::Binds.m_mMutex);
+		{
+			auto tGroupsLock = F::Groups.LockEditable();
+			F::Groups.m_vGroups.clear();
+		}
+			F::Groups.UpdateValues();
 
 		bool bNoSave = !(GetAsyncKeyState(VK_SHIFT) & 0x8000);
 		for (auto& pBase : G::Vars())

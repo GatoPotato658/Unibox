@@ -5,6 +5,7 @@
 #include "Components.h"
 #include "../../AntiCheatCompatibility/AntiCheatCompatibility.h"
 #include "../../Configs/Configs.h"
+#include "../../Binds/Binds.h"
 #include "../../Players/PlayerUtils.h"
 #include "../../Misc/AutoQueue/MvmQueue.h"
 #include "../../Misc/Radio/Radio.h"
@@ -2441,7 +2442,12 @@ void Pages::Search(const std::string& sSearch)
 						{ 28, "Africa", ForceRegionsEnum::JNB }
 					});
 				}
-				else
+					else if (uHash == FNV1A::Hash32Const("Vars::ESP::ActiveGroups"))
+					{
+						std::scoped_lock tBindsLock(F::Binds.m_mMutex);
+						FDropdown(*pVar);
+					}
+					else
 					FDropdown(*pVar);
 			}
 			else if (pVar->m_sExtra)

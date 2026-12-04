@@ -137,6 +137,8 @@ void CMenu::DrawMenu()
 void CMenu::MenuESP()
 {
 	using namespace ImGui;
+	std::scoped_lock tBindsLock(F::Binds.m_mMutex);
+	auto tGroupsLock = F::Groups.LockEditable();
 
 	static size_t iCurrentGroup = 0;
 
@@ -264,7 +266,9 @@ void CMenu::MenuESP()
 				PopID();
 
 				if (bDelete)
+				{
 					it = F::Groups.m_vGroups.erase(it);
+				}
 				else if (bDuplicate)
 				{
 					it = F::Groups.m_vGroups.insert(it + 1, tGroup);
@@ -4128,9 +4132,7 @@ void CMenu::DrawBinds()
 
 static inline void ManageVars()
 {
-	Vars::ESP::ActiveGroups.m_vValues = {};
-	for (auto& tGroup : F::Groups.m_vGroups)
-		Vars::ESP::ActiveGroups.m_vValues.push_back(tGroup.m_sName.c_str());
+	F::Groups.UpdateValues();
 }
 
 static inline std::string GetNoticePath()

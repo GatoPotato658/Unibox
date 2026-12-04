@@ -79,7 +79,7 @@ static inline Color_t GetESPColor(const Color_t& tCustom, const Color_t& tFallba
 	return tCustom.a ? tCustom : tFallback;
 }
 
-static inline void AddESPNameText(std::vector<Text_t>& vText, int iMode, std::string sText, Group_t* pGroup, const Color_t& tFallback)
+static inline void AddESPNameText(std::vector<Text_t>& vText, int iMode, std::string sText, const Group_t* pGroup, const Color_t& tFallback)
 {
 	const auto& tColors = pGroup->m_tESP.Colors;
 	const bool bBackground = pGroup->m_tESP.Draw & ESPEnum::NameBackground;
@@ -110,7 +110,7 @@ static inline void SetESPHealthBarColors(Bar_t& tBar, const ESPColors_t& tColors
 	tBar.m_tDamage = GetESPColor(tColors.HealthBarDamage, tBar.m_tDamage);
 }
 
-static inline bool GetDistanceThing(Vector vTargetPos, Vector vLocalPos, Group_t* pGroup, float& flOut)
+static inline bool GetDistanceThing(Vector vTargetPos, Vector vLocalPos, const Group_t* pGroup, float& flOut)
 {
 	const Vec3 vDelta = vTargetPos - vLocalPos;
 	const float flDistance = vDelta.Length();
@@ -128,7 +128,7 @@ static inline bool GetDistanceThing(Vector vTargetPos, Vector vLocalPos, Group_t
 	return true;
 }
 
-static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
+static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, const Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
 {
 	int iIndex = pPlayer->entindex();
 
@@ -577,7 +577,7 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, Group_t* p
 	}
 }
 
-static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
+static inline void StoreBuilding(CBaseObject* pBuilding, CTFPlayer* pLocal, const Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
 {
 	auto pOwner = pBuilding->m_hBuilder().Get();
 	int iIndex = pOwner ? pOwner->entindex() : -1;
@@ -731,7 +731,7 @@ static inline const char* GetProjectileName(CBaseEntity* pProjectile)
 	}
 	return sReturn;
 }
-static inline void StoreProjectile(CBaseEntity* pProjectile, CTFPlayer* pLocal, Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
+static inline void StoreProjectile(CBaseEntity* pProjectile, CTFPlayer* pLocal, const Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
 {
 	auto pOwner = F::ProjSim.GetEntities(pProjectile).second;
 	int iIndex = pOwner ? pOwner->entindex() : -1;
@@ -836,7 +836,7 @@ static inline void StoreProjectile(CBaseEntity* pProjectile, CTFPlayer* pLocal, 
 	}
 }
 
-static inline void StoreObjective(CBaseEntity* pObjective, CTFPlayer* pLocal, Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
+static inline void StoreObjective(CBaseEntity* pObjective, CTFPlayer* pLocal, const Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
 {
 	auto pOwner = pObjective->m_hOwnerEntity()->As<CTFPlayer>();
 	if (pOwner == pLocal)
@@ -899,7 +899,7 @@ static inline void StoreObjective(CBaseEntity* pObjective, CTFPlayer* pLocal, Gr
 	}
 }
 
-static inline void StoreMisc(CBaseEntity* pEntity, CTFPlayer* pLocal, Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
+static inline void StoreMisc(CBaseEntity* pEntity, CTFPlayer* pLocal, const Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
 {
 	float flAlpha;
 	if (!GetDistanceThing(pEntity->m_vecOrigin(), pLocal->m_vecOrigin(), pGroup, flAlpha)) 
@@ -1000,7 +1000,8 @@ void CESP::Store(CTFPlayer* pLocal)
 	m_mBuildingCache.clear();
 	m_mEntityCache.clear();
 
-	for (auto& [pEntity, pGroup] : F::Groups.GetGroup(false))
+	auto pGroups = F::Groups.GetGroup(false);
+	for (auto& [pEntity, pGroup] : *pGroups)
 	{
 		if (!pGroup->m_tESP.Draw)
 			continue;
@@ -1082,12 +1083,12 @@ void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 		return iIndex != iLocal && iIndex != iObserved;
 	};
 
-	const auto& mGroups = F::Groups.GetGroup(false);
+	auto pGroups = F::Groups.GetGroup(false);
 
 	Vec3 vOffset;
 	for (auto& [pEntity, spContent] : m_mEntityCache)
 	{
-		if (mGroups.find(pEntity) == mGroups.end())
+			if (pGroups->find(pEntity) == pGroups->end())
 			continue;
 
 		float x, y, w, h;
@@ -1102,7 +1103,7 @@ void CESP::CacheDrawInfo(CTFPlayer* pLocal)
 
 	for (auto& [pEntity, spContent] : m_mBuildingCache)
 	{
-		if (mGroups.find(pEntity) == mGroups.end())
+			if (pGroups->find(pEntity) == pGroups->end())
 			continue;
 
 		float x, y, w, h;
