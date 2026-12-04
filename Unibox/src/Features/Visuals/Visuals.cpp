@@ -1190,8 +1190,9 @@ void CVisuals::FOV(CTFPlayer* pLocal, CViewSetup* pView)
 
 	float flRegularOverride = Vars::Visuals::UI::FieldOfView.Value;
 	float flZoomOverride = Vars::Visuals::UI::ZoomFieldOfView.Value;
+	float flViewmodelOverride = Vars::Visuals::Viewmodel::FieldOfView.Value;
 	if (SDK::CleanScreenshot())
-		flRegularOverride = flZoomOverride = 0.f;
+		flRegularOverride = flZoomOverride = flViewmodelOverride = 0.f;
 
 	if (flRegularOverride || flZoomOverride)
 	{
@@ -1210,6 +1211,9 @@ void CVisuals::FOV(CTFPlayer* pLocal, CViewSetup* pView)
 			}
 		}
 	}
+
+	if (flViewmodelOverride)
+		pView->fovViewmodel = flViewmodelOverride;
 
 	G::FOV = pView->fov;
 	if (pLocal->IsAlive())

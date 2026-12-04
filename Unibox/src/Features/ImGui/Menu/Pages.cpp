@@ -732,6 +732,7 @@ static void VisualsView()
 		FSlider(Vars::Visuals::Viewmodel::Pitch);
 		FSlider(Vars::Visuals::Viewmodel::Yaw);
 		FSlider(Vars::Visuals::Viewmodel::Roll);
+		FSlider(Vars::Visuals::Viewmodel::FieldOfView);
 		PushTransparent(!Vars::Visuals::Viewmodel::SwayScale.Value || !Vars::Visuals::Viewmodel::SwayInterp.Value);
 		{
 			FSlider(Vars::Visuals::Viewmodel::SwayScale);
