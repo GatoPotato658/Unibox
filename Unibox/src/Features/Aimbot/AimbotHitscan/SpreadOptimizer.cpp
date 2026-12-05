@@ -1,4 +1,5 @@
 #include "SpreadOptimizer.h"
+#include "../../../Utils/Profiler/Profiler.h"
 
 #include "../../NoSpread/SpreadMath.h"
 #include "../../NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
@@ -13,10 +14,9 @@ static constexpr float SpreadEpsilon = 0.0001f;
 
 static const std::array<std::pair<float, float>, SpreadSeeds + MaxBullets>& SpreadTable()
 {
-	static std::array<std::pair<float, float>, SpreadSeeds + MaxBullets> aTable = {};
-	static bool bBuilt = false;
-	if (!bBuilt)
+	static const std::array<std::pair<float, float>, SpreadSeeds + MaxBullets> aTable = []
 	{
+		std::array<std::pair<float, float>, SpreadSeeds + MaxBullets> aTable = {};
 		CValve_Random tRandom = {};
 		for (int iSeed = 0; iSeed < int(aTable.size()); iSeed++)
 		{
@@ -27,8 +27,8 @@ static const std::array<std::pair<float, float>, SpreadSeeds + MaxBullets>& Spre
 			y += tRandom.RandomFloat(-0.5f, 0.5f);
 			aTable[iSeed] = { x, y };
 		}
-		bBuilt = true;
-	}
+		return aTable;
+	}();
 	return aTable;
 }
 
@@ -86,17 +86,26 @@ bool CSpreadOptimizer::Applies(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 bool CSpreadOptimizer::BuildKernel(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 {
-	m_vKernel.clear();
-	m_flKernelWeight = 0.f;
-	m_bPrior = false;
-
 	const int iBullets = std::clamp(pWeapon->GetBulletsPerShot(), 1, MaxBullets);
 	m_flSpread = pWeapon->GetWeaponSpread();
 	m_flRange = pWeapon->GetRange();
 	if (m_flSpread <= 0.f || m_flRange <= 0.f)
 		return false;
 
-	if (F::NoSpreadHitscan.IsFixedSpread(pWeapon))
+	const bool bFixed = F::NoSpreadHitscan.IsFixedSpread(pWeapon);
+	const bool bBonus = !bFixed && TICKS_TO_TIME(pLocal->m_nTickBase()) - pWeapon->m_flLastFireTime() > (iBullets > 1 ? 0.25f : 1.25f);
+	const int iFirst = bBonus && !SDK::AttribHookValue(0.f, "mult_spread_scale_first_shot", pWeapon) ? 1 : 0;
+	if (m_iKernelBullets == iBullets && m_iKernelFirst == iFirst && m_bKernelFixed == bFixed && !m_vKernel.empty())
+		return true;
+
+	m_iKernelBullets = iBullets;
+	m_iKernelFirst = iFirst;
+	m_bKernelFixed = bFixed;
+	m_vKernel.clear();
+	m_vKernel.reserve(SpreadSeeds + MaxBullets);
+	m_flKernelWeight = 0.f;
+	m_bPrior = !bFixed;
+	if (bFixed)
 	{
 		for (int i = 0; i < iBullets; i++)
 		{
@@ -108,8 +117,6 @@ bool CSpreadOptimizer::BuildKernel(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 	}
 	else
 	{
-		const bool bBonus = TICKS_TO_TIME(pLocal->m_nTickBase()) - pWeapon->m_flLastFireTime() > (iBullets > 1 ? 0.25f : 1.25f);
-		const int iFirst = bBonus && !SDK::AttribHookValue(0.f, "mult_spread_scale_first_shot", pWeapon) ? 1 : 0;
 		if (iFirst)
 			m_vKernel.push_back({ 0.f, 0.f, 1.f });
 
@@ -123,7 +130,6 @@ bool CSpreadOptimizer::BuildKernel(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 			m_vKernel.push_back({ aTable[iSeed].first, aTable[iSeed].second, float(iHigh - iLow + 1) / float(SpreadSeeds) });
 		}
-		m_bPrior = true;
 	}
 
 	std::sort(m_vKernel.begin(), m_vKernel.end(), [](const KernelEntry_t& a, const KernelEntry_t& b)
@@ -182,7 +188,7 @@ bool CSpreadOptimizer::SetupMask(CBaseEntity* pTarget, const matrix3x4* aBones, 
 	for (auto& tCell : m_aCells)
 		tCell = Cell_t::Unknown;
 	m_iTraces = 0;
-	m_iTraceLimit = m_bPrior ? PriorTraceBudget : TraceBudget;
+	m_iTraceLimit = std::min(m_bPrior ? PriorTraceBudget : TraceBudget, *m_pRemainingTraces);
 	m_flOpenHits = 0.f;
 
 	for (int nHitbox = 0; nHitbox < m_iHitboxes; nHitbox++)
@@ -217,9 +223,10 @@ bool CSpreadOptimizer::SetupMask(CBaseEntity* pTarget, const matrix3x4* aBones, 
 	return true;
 }
 
-CSpreadOptimizer::Cell_t CSpreadOptimizer::Ray(const Vec3& vEnd, float flU, float flV)
+CSpreadOptimizer::Cell_t CSpreadOptimizer::Ray(const Vec3& vDirection, float flU, float flV)
 {
-	const Vec3 vDirection = (vEnd - m_vEye).Normalized();
+	if (!RayHitsBox(m_vEye, vDirection, m_vHullMins, m_vHullMaxs))
+		return Cell_t::Miss;
 
 	float flNearest = FLT_MAX;
 	for (int nHitbox = 0; nHitbox < m_iHitboxes; nHitbox++)
@@ -234,13 +241,14 @@ CSpreadOptimizer::Cell_t CSpreadOptimizer::Ray(const Vec3& vEnd, float flU, floa
 			flNearest = std::min(flNearest, flDistance);
 	}
 
-	if (flNearest > m_flRange || !RayHitsBox(m_vEye, vDirection, m_vHullMins, m_vHullMaxs))
+	if (flNearest > m_flRange)
 		return Cell_t::Miss;
 
-	if (m_iTraces >= m_iTraceLimit)
+	if (m_iTraces >= m_iTraceLimit || *m_pRemainingTraces <= 0)
 		return Cell_t::Blocked;
 
 	m_iTraces++;
+	--*m_pRemainingTraces;
 	CGameTrace tTrace = {};
 	SDK::Trace(m_vEye, m_vEye + vDirection * flNearest, MASK_SHOT | CONTENTS_GRATE, m_pTraceFilter, &tTrace);
 	return tTrace.DidHit() ? Cell_t::Blocked : Cell_t::Hit;
@@ -254,8 +262,7 @@ CSpreadOptimizer::Cell_t CSpreadOptimizer::Cell(int iI, int iJ)
 	Cell_t& tCell = m_aCells[(iJ + MaskHalf) * MaskSize + (iI + MaskHalf)];
 	if (tCell == Cell_t::Unknown)
 	{
-		const Vec3 vEnd = m_vEye + (Point(float(iI), float(iJ)) - m_vEye).Normalized() * m_flRange;
-		tCell = Ray(vEnd, iI * m_flCell, iJ * m_flCell);
+		tCell = Ray((Point(float(iI), float(iJ)) - m_vEye).Normalized(), iI * m_flCell, iJ * m_flCell);
 	}
 	return tCell;
 }
@@ -279,7 +286,7 @@ CSpreadOptimizer::Score_t CSpreadOptimizer::Score(float flA, float flB)
 		const float flJ = vDirection.Dot(m_vUp) * flScale;
 		const Cell_t tState = m_bPrior
 			? Cell(ToCell(flI), ToCell(flJ))
-			: Ray(m_vEye + vDirection.Normalized() * m_flRange, flI * m_flCell, flJ * m_flCell);
+			: Ray(vDirection.Normalized(), flI * m_flCell, flJ * m_flCell);
 
 		switch (tState)
 		{
@@ -310,6 +317,8 @@ CSpreadOptimizer::Score_t CSpreadOptimizer::Score(float flA, float flB)
 CSpreadOptimizer::Score_t CSpreadOptimizer::Refine(float& flA, float& flB, Score_t tBest)
 {
 	const float flSeedA = flA, flSeedB = flB;
+	if (!m_bPrior && m_iTraces >= m_iTraceLimit)
+		return tBest;
 
 	if (!m_bPrior)
 	{
@@ -318,6 +327,8 @@ CSpreadOptimizer::Score_t CSpreadOptimizer::Refine(float& flA, float& flB, Score
 		const int iCount = std::min(int(m_vKernel.size()), PolishMaxEntries);
 		for (int i = 0; i < iCount && tBest.m_flHits < m_flKernelWeight; i++)
 		{
+			if (m_iTraces >= m_iTraceLimit)
+				break;
 			const auto& tEntry = m_vKernel[i];
 			const Vec3 vAngles = SpreadMath::SolveAngles(vDirection, { tEntry.m_flX * m_flSpread, tEntry.m_flY * m_flSpread }, 0.f, flPitch);
 
@@ -338,6 +349,8 @@ CSpreadOptimizer::Score_t CSpreadOptimizer::Refine(float& flA, float& flB, Score
 
 	for (int iStep = 0; iStep < ShiftSteps && tBest.m_flHits > 0.f && tBest.m_flHits < m_flKernelWeight; iStep++)
 	{
+		if (!m_bPrior && m_iTraces >= m_iTraceLimit)
+			break;
 		const float flNextA = m_bPrior ? float(ToCell(tBest.m_flMeanI)) : flA + flSeedA - tBest.m_flMeanI;
 		const float flNextB = m_bPrior ? float(ToCell(tBest.m_flMeanJ)) : flB + flSeedB - tBest.m_flMeanJ;
 		if (flNextA == flA && flNextB == flB)
@@ -375,23 +388,35 @@ CSpreadOptimizer::Score_t CSpreadOptimizer::Refine(float& flA, float& flB, Score
 	return tBest;
 }
 
-bool CSpreadOptimizer::Optimize(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pTarget, const matrix3x4* aBones, float flModelScale, const Vec3& vHullMins, const Vec3& vHullMaxs, const Vec3& vEye, Vec3& vAimPos, ITraceFilter& tTraceFilter)
+bool CSpreadOptimizer::Optimize(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pTarget, const matrix3x4* aBones, float flModelScale, const Vec3& vHullMins, const Vec3& vHullMaxs, const Vec3& vEye, Vec3& vAimPos, ITraceFilter& tTraceFilter, int& iRemainingTraces)
 {
+	PERF_SCOPE("Hitscan.SpreadOptimizer");
+	if (iRemainingTraces <= 0)
+		return false;
+	m_pRemainingTraces = &iRemainingTraces;
 	if (!BuildKernel(pLocal, pWeapon) || !SetupMask(pTarget, aBones, flModelScale, vHullMins, vHullMaxs, vEye))
+	{
+		m_pRemainingTraces = nullptr;
 		return true;
+	}
 
 	float flU, flV;
 	if (!Project(vAimPos, flU, flV))
+	{
+		m_pRemainingTraces = nullptr;
 		return true;
+	}
 
 	float flA = flU / m_flCell, flB = flV / m_flCell;
 	const float flSeedA = flA, flSeedB = flB;
 	m_pTraceFilter = &tTraceFilter;
 	const Score_t tBest = Refine(flA, flB, Score(flA, flB));
 	m_pTraceFilter = nullptr;
+	m_pRemainingTraces = nullptr;
 	if (flA != flSeedA || flB != flSeedB)
 		vAimPos = Point(flA, flB);
 
 	const float flCoverage = m_flOpenHits > 0.f ? tBest.m_flHits / m_flOpenHits : 0.f;
+	PERF_WORK(m_iTraces, 0, 0, 0);
 	return flCoverage * 100.f >= Vars::Aimbot::Hitscan::SpreadHitChance.Value;
 }

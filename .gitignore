@@ -381,7 +381,8 @@ Unibox/src/Features/Misc/ProfileStalker/ProfileStalker.cpp
 Unibox/src/Features/Misc/ProfileStalker/ProfileStalker.h
 # menu ui pack
 MenuUI.zip
-benchmarks/
+benchmarks/*
+!benchmarks/multipoint_benchmark.py
 nul
 ml_pipeline/cpp_bench/
 ml_pipeline/.venv/

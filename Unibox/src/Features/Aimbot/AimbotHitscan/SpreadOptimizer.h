@@ -42,13 +42,15 @@ private:
 	bool SetupMask(CBaseEntity* pTarget, const matrix3x4* aBones, float flModelScale, const Vec3& vHullMins, const Vec3& vHullMaxs, const Vec3& vEye);
 	bool Project(const Vec3& vPoint, float& flU, float& flV) const;
 	Vec3 Point(float flI, float flJ) const;
-	Cell_t Ray(const Vec3& vEnd, float flU, float flV);
+	Cell_t Ray(const Vec3& vDirection, float flU, float flV);
 	Cell_t Cell(int iI, int iJ);
 	Score_t Score(float flA, float flB);
 	Score_t Refine(float& flA, float& flB, Score_t tBest);
 
 	std::vector<KernelEntry_t> m_vKernel = {};
 	float m_flKernelWeight = 0.f;
+	int m_iKernelBullets = 0, m_iKernelFirst = -1;
+	bool m_bKernelFixed = false;
 	float m_flSpread = 0.f;
 	float m_flRange = 0.f;
 	bool m_bPrior = false;
@@ -69,11 +71,12 @@ private:
 	Cell_t m_aCells[MaskSize * MaskSize] = {};
 	int m_iTraces = 0;
 	int m_iTraceLimit = 0;
+	int* m_pRemainingTraces = nullptr;
 	float m_flOpenHits = 0.f;
 
 public:
 	bool Applies(CTFPlayer* pLocal, CTFWeaponBase* pWeapon);
-	bool Optimize(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pTarget, const matrix3x4* aBones, float flModelScale, const Vec3& vHullMins, const Vec3& vHullMaxs, const Vec3& vEye, Vec3& vAimPos, ITraceFilter& tTraceFilter);
+	bool Optimize(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pTarget, const matrix3x4* aBones, float flModelScale, const Vec3& vHullMins, const Vec3& vHullMaxs, const Vec3& vEye, Vec3& vAimPos, ITraceFilter& tTraceFilter, int& iRemainingTraces);
 };
 
 ADD_FEATURE(CSpreadOptimizer, SpreadOptimizer);

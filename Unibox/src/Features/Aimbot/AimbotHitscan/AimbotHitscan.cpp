@@ -28,13 +28,12 @@ namespace
 		const IHandleEntity* m_pTarget;
 	};
 
+	constexpr int HitscanTraceBudget = 160;
 	constexpr float aPointOffsets[][3] = {
 		{ 0, 0, 0 },
 		{ 0, 0, 1 }, { 0, 0, -1 },
 		{ -1, 0, 0 }, { 1, 0, 0 },
-		{ 0, -1, 0 }, { 0, 1, 0 },
-		{ -1, -1, 1 }, { 1, -1, 1 }, { -1, 1, 1 }, { 1, 1, 1 },
-		{ -1, -1, -1 }, { 1, -1, -1 }, { -1, 1, -1 }, { 1, 1, -1 }
+		{ 0, -1, 0 }, { 0, 1, 0 }
 	};
 }
 
@@ -534,135 +533,231 @@ int CAimbotHitscan::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBase* 
 		});
 	}
 
-	float flBoneScale = std::max(Vars::Aimbot::Hitscan::BoneSizeMinimumScale.Value, Vars::Aimbot::Hitscan::MultipointScale.Value / 100.f);
-	float flBoneSubtract = Vars::Aimbot::Hitscan::BoneSizeSubtract.Value;
-	Vec3 vMins, vMaxs;
-	const matrix3x4* pTransform = &m_mMatrix;
+	const float flBoneScale = std::clamp(std::max(Vars::Aimbot::Hitscan::BoneSizeMinimumScale.Value, Vars::Aimbot::Hitscan::MultipointScale.Value / 100.f), 0.f, 1.f);
+	const float flBoneSubtract = std::max(Vars::Aimbot::Hitscan::BoneSizeSubtract.Value, 0.f);
 	const bool bCheckHull = bPlayer && !bWrangler;
 	const Vec3 vPunch = pLocal->m_vecPunchAngle();
 	const Vec3 vHeldOffset = pHoldAngle ? F::NoSpread.GetOffset() : Vec3();
-	const bool bOptimizeSpread = bCheckHull && F::SpreadOptimizer.Applies(pLocal, pWeapon);
+	const bool bOptimizeSpread = bCheckHull && !pHoldAngle && F::SpreadOptimizer.Applies(pLocal, pWeapon);
+	int iRemainingTraces = HitscanTraceBudget;
+	PERF_SCOPE("Hitscan.Multipoint");
+	struct TraceAccounting_t
+	{
+		int& m_iRemaining;
+		~TraceAccounting_t()
+		{
+			Profiler::AddWork({ static_cast<std::uint64_t>(HitscanTraceBudget - m_iRemaining) });
+		}
+	} tTraceAccounting{ iRemainingTraces };
+	struct CachedHitbox_t
+	{
+		matrix3x4 m_mTransform = {};
+		Vec3 m_vCenter = {}, m_vBoxScale = {}, m_vPointHalfSize = {};
+		Vec3 m_vCheckMins = {}, m_vCheckMaxs = {}, m_vBoxMins = {}, m_vBoxMaxs = {};
+		float m_flPointScale = 0.f;
+		bool m_bPrepared = false, m_bValid = false;
+	};
+	struct CachedRecord_t
+	{
+		TickRecord* m_pRecord = nullptr;
+		matrix3x4 m_mHullMatrix = {};
+		std::vector<CachedHitbox_t> m_vHitboxes = {};
+	};
+	static thread_local std::vector<CachedRecord_t> vGeometryCache;
+	if (vGeometryCache.size() < vRecords.size() + 1)
+		vGeometryCache.resize(vRecords.size() + 1);
+	for (size_t i = 0; i <= vRecords.size(); i++)
+		vGeometryCache[i].m_pRecord = nullptr;
 	CTraceFilterHitscanRecord tRecordFilter(pLocal, tTarget.m_pEntity);
 	auto VisRecorded = [&](const Vec3& vFrom, const Vec3& vTo)
 	{
+		if (iRemainingTraces <= 0)
+			return false;
+		--iRemainingTraces;
 		CGameTrace tTrace = {};
 		SDK::Trace(vFrom, vTo, MASK_SHOT | CONTENTS_GRATE, &tRecordFilter, &tTrace);
 		return !tTrace.DidHit();
 	};
-
-	for (size_t i = 0; i <= vRecords.size(); i++)
+	auto VisEntity = [&](const Vec3& vFrom, const Vec3& vTo)
 	{
-		const bool bForward = i == vRecords.size();
-		if (bForward && !pNewestRecord)
-			break;
+		if (iRemainingTraces <= 0)
+			return false;
+		--iRemainingTraces;
+		return SDK::VisPos(pLocal, tTarget.m_pEntity, vFrom, vTo);
+	};
 
-		auto pRecord = bForward ? BuildForwardRecord(tTarget.m_pEntity->As<CTFPlayer>(), pNewestRecord, pCmd) : vRecords[i];
-		if (!pRecord)
-			break;
-
-		auto aBones = pRecord->m_aBones;
-		const Vec3& vHullMins = pRecord->m_vMins;
-		const Vec3& vHullMaxs = pRecord->m_vMaxs;
-		if (bCheckHull)
-			Math::MatrixInitialize(m_mHullMatrix, pRecord->m_vOrigin, false);
-
-		for (auto& tHitbox : vHitboxes)
+	TickRecord* pForwardRecord = nullptr;
+	bool bForwardAttempted = false;
+	for (int iStage = 0; iStage < 2; iStage++)
+	{
+		for (size_t i = 0; i <= vRecords.size() && iRemainingTraces > 0; i++)
 		{
-			GetHitboxInfo(tHitbox, tTarget.m_pEntity, aBones, &pTransform, &vMins, &vMaxs);
-			Vec3 vBoxScale(1.f, 1.f, 1.f);
-			if (tHitbox.m_pBox)
+			const bool bForward = i == vRecords.size();
+			if (bForward && !pNewestRecord)
+				break;
+
+			if (bForward && !bForwardAttempted)
 			{
-				for (int i = 0; i < 3; i++)
-					vBoxScale[i] = Vec3((*pTransform)[0][i], (*pTransform)[1][i], (*pTransform)[2][i]).Length();
+				pForwardRecord = BuildForwardRecord(tTarget.m_pEntity->As<CTFPlayer>(), pNewestRecord, pCmd);
+				bForwardAttempted = true;
 			}
+			auto pRecord = bForward ? pForwardRecord : vRecords[i];
+			if (!pRecord)
+				continue;
 
-			const Vec3 vCenter = (vMins + vMaxs) / 2;
-			const Vec3 vHalfSize = (vMaxs - vMins) / 2;
-			const Vec3 vCheckCenter = vCenter * vBoxScale;
-			const Vec3 vCheckHalfSize = (vHalfSize * vBoxScale - flBoneSubtract).Max(0.f) * flBoneScale;
-			const Vec3 vCheckMins = vCheckCenter - vCheckHalfSize;
-			const Vec3 vCheckMaxs = vCheckCenter + vCheckHalfSize;
-			const Vec3 vBoxMins = vMins * vBoxScale;
-			const Vec3 vBoxMaxs = vMaxs * vBoxScale;
-			const float flPointScale = GetMultipointScale(tTarget.m_pEntity, pWeapon, tHitbox.m_iHitbox);
-			const Vec3 vPointHalfSize = vHalfSize * flPointScale;
-			const auto iPoints = flPointScale > 0.f ? std::size(aPointOffsets) : 1;
-
-			auto VisPlayerRay = [&](const Vec3& vFrom, const Vec3& vDirection, float flRangeSqr)
+			auto& tCachedRecord = vGeometryCache[i];
+			if (tCachedRecord.m_pRecord != pRecord)
 			{
-				float flEntry;
-				return Math::RayToOBB(vFrom, vDirection, vBoxMins, vBoxMaxs, *pTransform, 1.f, &flEntry)
-					&& flEntry * flEntry <= flRangeSqr
-					&& VisRecorded(vFrom, vFrom + vDirection * (flEntry / vDirection.Length()));
-			};
+				tCachedRecord.m_pRecord = pRecord;
+				tCachedRecord.m_vHitboxes.resize(vHitboxes.size());
+				for (auto& tCachedHitbox : tCachedRecord.m_vHitboxes)
+					tCachedHitbox.m_bPrepared = false;
+				if (bCheckHull)
+					Math::MatrixInitialize(tCachedRecord.m_mHullMatrix, pRecord->m_vOrigin, true);
+			}
+			auto aBones = pRecord->m_aBones;
+			const Vec3& vHullMins = pRecord->m_vMins;
+			const Vec3& vHullMaxs = pRecord->m_vMaxs;
 
-			auto VisPoint = [&](const Vec3& vFrom, const Vec3& vPoint)
+			for (size_t iHitbox = 0; iHitbox < vHitboxes.size(); iHitbox++)
 			{
-				return tHitbox.m_pBox ? VisPlayerRay(vFrom, vPoint - vFrom, FLT_MAX)
-					: SDK::VisPos(pLocal, tTarget.m_pEntity, vFrom, vPoint);
-			};
-
-			for (size_t iPoint = 0; iPoint < iPoints; iPoint++)
-			{
-				const auto& aOffset = aPointOffsets[iPoint];
-				Vec3 vOrigin = Math::VectorTransform(vCenter + Vec3(aOffset) * vPointHalfSize, *pTransform);
-				const float flDistanceSqr = m_vEyePos.DistToSqr(vOrigin);
-				if (flDistanceSqr > flMaxRangeSqr)
-					continue;
-
-				Vec3 vAngles; bool bChanged = Aim(G::CurrentUserCmd->viewangles, Math::CalcAngle(m_vEyePos, vOrigin), vAngles);
-				vAngles -= vHeldOffset;
-				if (!F::AimbotGlobal.ShouldAimAtAngle(vAngles))
-					continue;
-
-				Vec3 vForward; Math::AngleVectors(vAngles + vPunch, &vForward);
-				const bool bHullHit = !bCheckHull || Math::RayToOBB(m_vEyePos, vForward, vHullMins, vHullMaxs, m_mHullMatrix);
-				const bool bCanFire = bHullHit && (!bChanged || Math::RayToOBB(m_vEyePos, vForward, vCheckMins, vCheckMaxs, *pTransform))
-					&& (tHitbox.m_pBox ? VisPlayerRay(m_vEyePos, vForward, flMaxRangeSqr)
-						: VisPoint(m_vEyePos, bChanged ? m_vEyePos + vForward * sqrtf(flDistanceSqr) : vOrigin));
-				if (bCanFire)
+				auto& tHitbox = vHitboxes[iHitbox];
+				auto& tCachedHitbox = tCachedRecord.m_vHitboxes[iHitbox];
+				if (!tCachedHitbox.m_bPrepared)
 				{
-					if (vPeekPos && !VisPoint(*vPeekPos, vOrigin))
+					tCachedHitbox.m_bPrepared = true;
+					tCachedHitbox.m_bValid = false;
+					if (tHitbox.m_pBox && (tHitbox.m_pBox->bone < 0 || tHitbox.m_pBox->bone >= MAXSTUDIOBONES))
+						continue;
+					const matrix3x4* pTransform = nullptr;
+					Vec3 vMins, vMaxs;
+					GetHitboxInfo(tHitbox, tTarget.m_pEntity, aBones, &pTransform, &vMins, &vMaxs);
+					if (!pTransform || vMins.x > vMaxs.x || vMins.y > vMaxs.y || vMins.z > vMaxs.z)
 						continue;
 
-					if (bOptimizeSpread && tHitbox.m_pBox)
-					{
-						Vec3 vSpreadPos = vOrigin;
-						if (!F::SpreadOptimizer.Optimize(pLocal, pWeapon, tTarget.m_pEntity, aBones, pRecord->m_flModelScale,
-							pRecord->m_vOrigin + vHullMins, pRecord->m_vOrigin + vHullMaxs, m_vEyePos, vSpreadPos, tRecordFilter))
-							goto skip;
-
-						if (!pHoldAngle && vSpreadPos != vOrigin)
-						{
-							Vec3 vSpreadAngles; Aim(G::CurrentUserCmd->viewangles, Math::CalcAngle(m_vEyePos, vSpreadPos), vSpreadAngles);
-							if (F::AimbotGlobal.ShouldAimAtAngle(vSpreadAngles) && (!vPeekPos || VisRecorded(*vPeekPos, vSpreadPos)))
-								vAngles = vSpreadAngles, vOrigin = vSpreadPos;
-						}
-					}
-
-					tTarget.m_vAngleTo = vAngles;
-					tTarget.m_pRecord = pRecord;
-					tTarget.m_vPos = vOrigin;
+					Vec3 vBoxScale(1.f, 1.f, 1.f);
 					if (tHitbox.m_pBox)
 					{
-						tTarget.m_bBacktrack = !bForward;
-						tTarget.m_nAimedHitbox = tHitbox.m_iHitbox;
-						iTargetBone = tHitbox.m_pBox->bone;
+						for (int iAxis = 0; iAxis < 3; iAxis++)
+							vBoxScale[iAxis] = Vec3((*pTransform)[0][iAxis], (*pTransform)[1][iAxis], (*pTransform)[2][iAxis]).Length();
+						if (vBoxScale.Min() <= 0.000001f)
+							continue;
 					}
-					return true;
+
+					const Vec3 vCenter = (vMins + vMaxs) / 2.f;
+					const Vec3 vHalfSize = (vMaxs - vMins) / 2.f;
+					const Vec3 vCheckCenter = vCenter * vBoxScale;
+					const Vec3 vCheckHalfSize = (vHalfSize * vBoxScale - flBoneSubtract).Max(0.f) * flBoneScale;
+					const float flPointScale = GetMultipointScale(tTarget.m_pEntity, pWeapon, tHitbox.m_iHitbox);
+
+					Math::MatrixCopy(*pTransform, tCachedHitbox.m_mTransform);
+					tCachedHitbox.m_vCenter = vCenter;
+					tCachedHitbox.m_vBoxScale = vBoxScale;
+					tCachedHitbox.m_vPointHalfSize = (vHalfSize * flPointScale).Min((vCheckHalfSize / vBoxScale - 0.001f).Max(0.f));
+					tCachedHitbox.m_vCheckMins = vCheckCenter - vCheckHalfSize;
+					tCachedHitbox.m_vCheckMaxs = vCheckCenter + vCheckHalfSize;
+					tCachedHitbox.m_vBoxMins = vMins * vBoxScale;
+					tCachedHitbox.m_vBoxMaxs = vMaxs * vBoxScale;
+					tCachedHitbox.m_flPointScale = flPointScale;
+					tCachedHitbox.m_bValid = true;
 				}
-				else if (bChanged && VisPoint(m_vEyePos, vOrigin) && (!vPeekPos || VisPoint(*vPeekPos, vOrigin)))
+				if (!tCachedHitbox.m_bValid)
+					continue;
+				const matrix3x4* pTransform = &tCachedHitbox.m_mTransform;
+				const Vec3& vCenter = tCachedHitbox.m_vCenter;
+				const Vec3& vBoxScale = tCachedHitbox.m_vBoxScale;
+				const Vec3& vPointHalfSize = tCachedHitbox.m_vPointHalfSize;
+				const Vec3& vCheckMins = tCachedHitbox.m_vCheckMins;
+				const Vec3& vCheckMaxs = tCachedHitbox.m_vCheckMaxs;
+				const Vec3& vBoxMins = tCachedHitbox.m_vBoxMins;
+				const Vec3& vBoxMaxs = tCachedHitbox.m_vBoxMaxs;
+				const float flPointScale = tCachedHitbox.m_flPointScale;
+				if (iStage && flPointScale <= 0.f)
+					continue;
+				const auto iPoints = iStage ? std::size(aPointOffsets) : 1;
+
+				auto VisPlayerRay = [&](const Vec3& vFrom, const Vec3& vDirection, float flRangeSqr)
 				{
-					if (iReturn != 2 || vAngles.DeltaAngle(G::CurrentUserCmd->viewangles).Length2DSqr() < tTarget.m_vAngleTo.DeltaAngle(G::CurrentUserCmd->viewangles).Length2DSqr())
-						tTarget.m_vAngleTo = vAngles, tTarget.m_vPos = vOrigin;
-					iReturn = 2;
+					float flEntry;
+					return Math::RayToOBB(vFrom, vDirection, vBoxMins, vBoxMaxs, *pTransform, 1.f, &flEntry)
+						&& flEntry * flEntry <= flRangeSqr
+						&& VisRecorded(vFrom, vFrom + vDirection * (flEntry / vDirection.Length()));
+				};
+
+				auto VisPoint = [&](const Vec3& vFrom, const Vec3& vPoint)
+				{
+					return tHitbox.m_pBox ? VisPlayerRay(vFrom, vPoint - vFrom, FLT_MAX)
+						: VisEntity(vFrom, vPoint);
+				};
+
+				for (size_t iPoint = iStage ? 1 : 0; iPoint < iPoints && iRemainingTraces > 0; iPoint++)
+				{
+					const auto& aOffset = aPointOffsets[iPoint];
+					const Vec3 vLocalPoint = vCenter + Vec3(aOffset) * vPointHalfSize;
+					const Vec3 vInsetPoint = vLocalPoint * vBoxScale;
+					if (vInsetPoint != vInsetPoint.Clamp(vCheckMins, vCheckMaxs))
+						continue;
+					Vec3 vOrigin = Math::VectorTransform(vLocalPoint, *pTransform);
+					const float flDistanceSqr = m_vEyePos.DistToSqr(vOrigin);
+					if (flDistanceSqr > flMaxRangeSqr)
+						continue;
+
+					Vec3 vAngles; bool bChanged = Aim(G::CurrentUserCmd->viewangles, Math::CalcAngle(m_vEyePos, vOrigin), vAngles);
+					vAngles -= vHeldOffset;
+					if (!F::AimbotGlobal.ShouldAimAtAngle(vAngles))
+						continue;
+
+					Vec3 vForward; Math::AngleVectors(vAngles + vPunch, &vForward);
+					const bool bHullHit = !bCheckHull || Math::RayToOBB(m_vEyePos, vForward, vHullMins, vHullMaxs, tCachedRecord.m_mHullMatrix);
+					const bool bCanFire = bHullHit && Math::RayToOBB(m_vEyePos, vForward, vCheckMins, vCheckMaxs, *pTransform)
+						&& (tHitbox.m_pBox ? VisPlayerRay(m_vEyePos, vForward, flMaxRangeSqr)
+							: VisPoint(m_vEyePos, bChanged ? m_vEyePos + vForward * sqrtf(flDistanceSqr) : vOrigin));
+					if (bCanFire)
+					{
+						if (vPeekPos && !VisPoint(*vPeekPos, vOrigin))
+							continue;
+
+						if (bOptimizeSpread && tHitbox.m_pBox)
+						{
+							Vec3 vSpreadPos = vOrigin;
+							if (!F::SpreadOptimizer.Optimize(pLocal, pWeapon, tTarget.m_pEntity, aBones, pRecord->m_flModelScale,
+								pRecord->m_vOrigin + vHullMins, pRecord->m_vOrigin + vHullMaxs, m_vEyePos, vSpreadPos, tRecordFilter, iRemainingTraces))
+								continue;
+
+							if (vSpreadPos != vOrigin)
+							{
+								Vec3 vSpreadAngles; Aim(G::CurrentUserCmd->viewangles, Math::CalcAngle(m_vEyePos, vSpreadPos), vSpreadAngles);
+								Vec3 vSpreadForward; Math::AngleVectors(vSpreadAngles + vPunch, &vSpreadForward);
+								if (!F::AimbotGlobal.ShouldAimAtAngle(vSpreadAngles)
+									|| !Math::RayToOBB(m_vEyePos, vSpreadForward, vCheckMins, vCheckMaxs, *pTransform)
+									|| !VisPlayerRay(m_vEyePos, vSpreadForward, flMaxRangeSqr)
+									|| (vPeekPos && !VisRecorded(*vPeekPos, vSpreadPos)))
+									continue;
+								vAngles = vSpreadAngles, vOrigin = vSpreadPos;
+							}
+						}
+
+						tTarget.m_vAngleTo = vAngles;
+						tTarget.m_pRecord = pRecord;
+						tTarget.m_vPos = vOrigin;
+						if (tHitbox.m_pBox)
+						{
+							tTarget.m_bBacktrack = !bForward;
+							tTarget.m_nAimedHitbox = tHitbox.m_iHitbox;
+							iTargetBone = tHitbox.m_pBox->bone;
+						}
+						return true;
+					}
+					else if (bChanged && VisPoint(m_vEyePos, vOrigin) && (!vPeekPos || VisPoint(*vPeekPos, vOrigin)))
+					{
+						if (iReturn != 2 || vAngles.DeltaAngle(G::CurrentUserCmd->viewangles).Length2DSqr() < tTarget.m_vAngleTo.DeltaAngle(G::CurrentUserCmd->viewangles).Length2DSqr())
+							tTarget.m_vAngleTo = vAngles, tTarget.m_vPos = vOrigin;
+						iReturn = 2;
+					}
 				}
 			}
 		}
-
-		skip: continue;
 	}
-
 	return iReturn;
 }
 
