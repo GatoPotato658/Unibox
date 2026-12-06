@@ -45,7 +45,6 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 
 	LoadColors();
 	const char* sStartupStatus = nullptr;
-	std::string sIconProgress;
 	if (eStage == StartupStage::Features)
 		sStartupStatus = "Starting features...";
 	else if (!m_bStartupFrame)
@@ -55,7 +54,7 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 		LoadFonts();
 		LoadStyle();
 		PrecacheESPIcons();
-		sStartupStatus = "Preparing backpack catalogue...";
+		sStartupStatus = "Preparing menu assets...";
 	}
 	else
 	{
@@ -68,29 +67,12 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 			Reload();
 		}
 
-		Profiler::Scope tPrecache("Menu.PrecacheAssets");
-		const auto [uPrepared, uTotal] = F::Menu.PrecacheAssets();
-		tPrecache.Close();
 		if (!m_bStartupComplete)
 		{
-			using Clock = std::chrono::steady_clock;
-			if (m_tCatalogueWait == Clock::time_point{})
-				m_tCatalogueWait = Clock::now();
-
-			if (uTotal && uPrepared < uTotal)
-			{
-				sIconProgress = std::format("Caching backpack icons... {}/{}", uPrepared, uTotal);
-				sStartupStatus = sIconProgress.c_str();
-			}
-			else if (!uTotal && Clock::now() - m_tCatalogueWait < std::chrono::seconds(3))
-				sStartupStatus = "Waiting for backpack catalogue...";
-			else
-			{
-				m_bStartupComplete = true;
-				for (auto& pBlur : m_aStartupBlur)
-					pBlur.Reset();
-				m_pStartupResolve.Reset();
-			}
+			m_bStartupComplete = true;
+			for (auto& pBlur : m_aStartupBlur)
+				pBlur.Reset();
+			m_pStartupResolve.Reset();
 		}
 	}
 

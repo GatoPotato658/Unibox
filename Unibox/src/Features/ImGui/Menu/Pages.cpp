@@ -1997,6 +1997,8 @@ static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector
 		const ImU32 uRootBg = GetColorU32(F::Render.Background1.Value);
 
 		unsigned iHiddenAboveDepth = UINT_MAX;
+		std::vector<const IndexedPerfRow*> vRows;
+		vRows.reserve(vEntries.size());
 		for (const auto& tEntry : vEntries)
 		{
 			const auto& tRow = *tEntry.row;
@@ -2012,6 +2014,16 @@ static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector
 			if (!MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine))
 				continue;
 
+			vRows.push_back(&tEntry);
+		}
+
+		ImGuiListClipper tClipper;
+		tClipper.Begin(static_cast<int>(vRows.size()));
+		while (tClipper.Step())
+		for (int i = tClipper.DisplayStart; i < tClipper.DisplayEnd; ++i)
+		{
+			const auto& tEntry = *vRows[i];
+			const auto& tRow = *tEntry.row;
 			TableNextRow();
 			if (tRow.depth == 0)
 				TableSetBgColor(ImGuiTableBgTarget_RowBg0, uRootBg);
@@ -2120,8 +2132,12 @@ static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::ve
 		}
 
 		const ImU32 uBarColor = PerfBarColor();
-		for (const auto* pEntry : vRows)
+		ImGuiListClipper tClipper;
+		tClipper.Begin(static_cast<int>(vRows.size()));
+		while (tClipper.Step())
+		for (int i = tClipper.DisplayStart; i < tClipper.DisplayEnd; ++i)
 		{
+			const auto* pEntry = vRows[i];
 			const auto& tRow = *pEntry->row;
 			TableNextRow();
 			TableSetColumnIndex(0);
@@ -2157,12 +2173,16 @@ static void SettingsPerformance()
 	static bool s_bHideEngine = false;
 	static std::string s_sFilter;
 	static std::string s_sStatus;
-	static Profiler::Snapshot s_tPausedSnapshot = {};
+	static std::shared_ptr<const Profiler::Snapshot> s_pPausedSnapshot;
+	static std::shared_ptr<const Profiler::Snapshot> s_pIndexedSnapshot;
+	static std::vector<IndexedPerfRow> s_vIndexed;
 	static std::vector<Profiler::FrameSample> s_vPausedGraph = {};
 
-	const auto tLiveSnapshot = Profiler::GetSnapshot();
-	const auto vLiveGraph = Profiler::GetFrameHistory();
-	const auto& tSnapshot = (s_bPaused && s_tPausedSnapshot.frames) ? s_tPausedSnapshot : tLiveSnapshot;
+	const auto pLiveSnapshot = Profiler::GetSnapshot();
+	const auto vLiveGraph = s_bPaused && !s_vPausedGraph.empty() ? std::vector<Profiler::FrameSample>{} : Profiler::GetFrameHistory();
+	const auto pSnapshot = s_bPaused && s_pPausedSnapshot ? s_pPausedSnapshot : pLiveSnapshot;
+	static const Profiler::Snapshot tEmptySnapshot;
+	const auto& tSnapshot = pSnapshot ? *pSnapshot : tEmptySnapshot;
 	const auto& vGraph = (s_bPaused && !s_vPausedGraph.empty()) ? s_vPausedGraph : vLiveGraph;
 	const auto tPath = std::filesystem::path(F::Configs.m_sConfigPath) / "profiler-history.csv";
 
@@ -2182,14 +2202,16 @@ static void SettingsPerformance()
 		s_bPaused = !s_bPaused;
 		if (s_bPaused)
 		{
-			s_tPausedSnapshot = tLiveSnapshot;
+			s_pPausedSnapshot = pLiveSnapshot;
 			s_vPausedGraph = vLiveGraph;
 		}
 	}
 	if (FButton("Reset", FButtonEnum::Fit | FButtonEnum::SameLine))
 	{
 		Profiler::Reset();
-		s_tPausedSnapshot = {};
+		s_pPausedSnapshot.reset();
+		s_pIndexedSnapshot.reset();
+		s_vIndexed.clear();
 		s_vPausedGraph.clear();
 		s_sStatus = "Profiler counters cleared";
 	}
@@ -2230,13 +2252,17 @@ static void SettingsPerformance()
 
 	DrawProfilerGraph(vGraph);
 
-	const auto vIndexed = BuildIndexedRows(tSnapshot);
+	if (s_pIndexedSnapshot != pSnapshot)
+	{
+		s_vIndexed = BuildIndexedRows(tSnapshot);
+		s_pIndexedSnapshot = pSnapshot;
+	}
 	if (s_iViewMode == 0)
-		DrawOverviewColumns(tSnapshot, vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+		DrawOverviewColumns(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
 	else if (s_iViewMode == 1)
-		DrawTreeTable(tSnapshot, vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+		DrawTreeTable(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
 	else
-		DrawHotspotsTable(tSnapshot, vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+		DrawHotspotsTable(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
 }
 
 bool Pages::Draw(int iPage, int iSub)

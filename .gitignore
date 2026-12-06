@@ -383,6 +383,7 @@ Unibox/src/Features/Misc/ProfileStalker/ProfileStalker.h
 MenuUI.zip
 benchmarks/*
 !benchmarks/multipoint_benchmark.py
+!benchmarks/profiler_benchmark.cpp
 nul
 ml_pipeline/cpp_bench/
 ml_pipeline/.venv/

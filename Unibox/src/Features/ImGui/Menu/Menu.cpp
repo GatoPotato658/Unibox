@@ -1813,12 +1813,29 @@ namespace
 		int iHeight = 0;
 	};
 
-	std::unordered_map<uint16_t, ItemIcon_t> s_mItemIcons = {};
 	using ItemIconKey_t = std::tuple<std::string, std::string, std::string, int, int, float, float, float>;
-	std::map<ItemIconKey_t, uint16_t> s_mSharedItemIcons;
+	std::map<ItemIconKey_t, ItemIcon_t> s_mItemIcons;
 	uint64_t s_uIconRevision = 0;
-	size_t s_uIconCursor = 0;
-	bool s_bIconsComplete = false;
+
+	struct IconLoadBudget_t
+	{
+		size_t uRemaining = 4;
+		std::chrono::steady_clock::time_point tDeadline = {};
+
+		bool Consume()
+		{
+			if (!uRemaining)
+				return false;
+			using Clock = std::chrono::steady_clock;
+			const auto tNow = Clock::now();
+			if (tDeadline == Clock::time_point{})
+				tDeadline = tNow + std::chrono::milliseconds(2);
+			else if (tNow >= tDeadline)
+				return false;
+			--uRemaining;
+			return true;
+		}
+	};
 
 	void GetAlphaBounds(const uint8_t* pData, int iWidth, int iHeight, int& iLeft, int& iTop, int& iRight, int& iBottom)
 	{
@@ -1925,9 +1942,10 @@ namespace
 		return uHash;
 	}
 
-	uint64_t HashItemIconKey(const ItemInfo_t& tItem)
+	uint64_t HashItemIconKey(const ItemInfo_t& tItem, int iBuild)
 	{
 		uint64_t uHash = 14695981039346656037ull;
+		uHash = HashIconBytes(uHash, &iBuild, sizeof(iBuild));
 		uHash = HashIconBytes(uHash, tItem.sImage.data(), tItem.sImage.size());
 		uHash = HashIconBytes(uHash, tItem.sImageOverlay.data(), tItem.sImageOverlay.size());
 		uHash = HashIconBytes(uHash, tItem.sToolTargetImage.data(), tItem.sToolTargetImage.size());
@@ -2030,7 +2048,7 @@ namespace
 			return false;
 
 		const std::streamoff nEnd = fStream.tellg();
-		if (nEnd < std::streamoff(sizeof(DiskIconHeader_t)) || nEnd > std::streamoff(sizeof(DiskIconHeader_t) + 65536))
+		if (nEnd < std::streamoff(sizeof(DiskIconHeader_t)) || nEnd > std::streamoff(sizeof(DiskIconHeader_t) + 128 * 96 * 4 * 2))
 			return false;
 
 		const size_t nSize = size_t(nEnd);
@@ -2175,9 +2193,10 @@ namespace
 		if (tItem.sImage.empty() || !I::FileSystem)
 			return {};
 
-		const uint64_t uDiskKey = HashItemIconKey(tItem);
+		static const int iBuild = I::SteamApps ? I::SteamApps->GetAppBuildId() : 0;
+		const uint64_t uDiskKey = HashItemIconKey(tItem, iBuild);
 		ItemIcon_t tIcon;
-		if (ReadDiskIcon(uDiskKey, tIcon))
+		if (iBuild > 0 && ReadDiskIcon(uDiskKey, tIcon))
 			return tIcon;
 
 		auto CreateScaled = [&tIcon, uDiskKey](const uint8_t* pData, int iWidth, int iHeight) -> Microsoft::WRL::ComPtr<IDirect3DTexture9>
@@ -2197,7 +2216,8 @@ namespace
 			const int iTargetHeight = std::max(1, int(iSourceHeight * flScale));
 
 			const auto vScaled = ResizeItemPixels(pData, iWidth, iHeight, iLeft, iTop, iSourceWidth, iSourceHeight, iTargetWidth, iTargetHeight);
-			WriteDiskIcon(uDiskKey, vScaled.data(), iTargetWidth, iTargetHeight);
+			if (iBuild > 0)
+				WriteDiskIcon(uDiskKey, vScaled.data(), iTargetWidth, iTargetHeight);
 			auto pTexture = CreateItemTexture(vScaled.data(), uint32_t(iTargetWidth), uint32_t(iTargetHeight));
 			if (pTexture)
 			{
@@ -2226,6 +2246,20 @@ namespace
 		return tIcon;
 	}
 
+	const ItemIcon_t* GetItemIcon(const ItemInfo_t& tItem, IconLoadBudget_t& tBudget)
+	{
+		if (tItem.sImage.empty())
+			return nullptr;
+
+		ItemIconKey_t tKey{ tItem.sImage, tItem.sImageOverlay, tItem.sToolTargetImage,
+			tItem.iPaintColor, tItem.iPaintColor2, tItem.flToolIconX, tItem.flToolIconY, tItem.flToolIconScale };
+		if (const auto it = s_mItemIcons.find(tKey); it != s_mItemIcons.end())
+			return &it->second;
+		if (!I::FileSystem || !F::Render.GetDevice() || !tBudget.Consume())
+			return nullptr;
+		return &s_mItemIcons.emplace(std::move(tKey), LoadItemIcon(tItem)).first->second;
+	}
+
 	std::string Lowercase(const std::string& sText)
 	{
 		return ToLower(sText);
@@ -2237,7 +2271,7 @@ namespace
 		uint16_t uDoubleClicked = 0;
 	};
 
-	ItemGrid_t DrawItemGrid(const char* sID, const std::vector<const ItemInfo_t*>& vItems, const std::unordered_set<uint16_t>& tOwned, uint16_t uSelected, float flHeight, const std::unordered_map<uint16_t, int>* pCounts = nullptr)
+	ItemGrid_t DrawItemGrid(const char* sID, const std::vector<const ItemInfo_t*>& vItems, const std::unordered_set<uint16_t>& tOwned, uint16_t uSelected, float flHeight, IconLoadBudget_t& tBudget, const std::unordered_map<uint16_t, int>* pCounts = nullptr)
 	{
 		ItemGrid_t tResult = {};
 		const float flSpacing = H::Draw.Scale(6), flMinCellWidth = H::Draw.Scale(92);
@@ -2298,19 +2332,19 @@ namespace
 					if (tOwned.contains(pItem->iDef))
 						pDrawList->AddCircleFilled(vPos + ImVec2(H::Draw.Scale(9), H::Draw.Scale(9)), H::Draw.Scale(3), FadeColor(F::Render.Accent), 12);
 
-					const auto itIcon = s_mItemIcons.find(pItem->iDef);
+					const auto* pIcon = GetItemIcon(*pItem, tBudget);
 					const float flIconWidth = std::max(1.f, flCellW - H::Draw.Scale(14)), flIconHeight = flIconH;
 					const ImVec2 vIconMin = vPos + ImVec2((flCellW - flIconWidth) / 2, H::Draw.Scale(6));
-					if (itIcon != s_mItemIcons.end() && itIcon->second.pTexture)
+					if (pIcon && pIcon->pTexture)
 					{
-						const auto& tIcon = itIcon->second;
+						const auto& tIcon = *pIcon;
 						const ImVec2 vSourceSize = { float(tIcon.iWidth), float(tIcon.iHeight) };
 						const float flScale = std::min(flIconWidth / vSourceSize.x, flIconHeight / vSourceSize.y);
 						const ImVec2 vIconSize = vSourceSize * flScale;
 						const ImVec2 vIcon = vIconMin + ImVec2((flIconWidth - vIconSize.x) / 2, (flIconHeight - vIconSize.y) / 2);
 						pDrawList->AddImage(reinterpret_cast<ImTextureID>(tIcon.pTexture.Get()), vIcon, vIcon + vIconSize, { 0, 0 }, { 1, 1 }, FadeColor(ImVec4(1, 1, 1, 1)));
 					}
-					else if (itIcon == s_mItemIcons.end() && !pItem->sImage.empty())
+					else if (!pIcon && !pItem->sImage.empty())
 						FSkeletonRect(pDrawList, vIconMin, vIconMin + ImVec2(flIconWidth, flIconHeight), H::Draw.Scale(4));
 					else
 						pDrawList->AddRectFilled(vIconMin, vIconMin + ImVec2(flIconWidth, flIconHeight), FadeColor(F::Render.Background1p5), H::Draw.Scale(4));
@@ -2410,68 +2444,19 @@ namespace
 	}
 }
 
-std::pair<size_t, size_t> CMenu::PrecacheAssets()
-{
-	if (s_bIconsComplete && CSkinChanger::GetCatalogueRevision() == s_uIconRevision)
-		return { s_uIconCursor, s_uIconCursor };
-
-	const auto pCatalogue = CSkinChanger::GetCatalogueSnapshot();
-	const auto& vItems = pCatalogue->vItems;
-	const uint64_t uRevision = pCatalogue->uRevision;
-	if (uRevision != s_uIconRevision)
-	{
-		InvalidateItemIcons(true);
-		s_uIconRevision = uRevision;
-		s_mItemIcons.reserve(vItems.size());
-		GetSkinWeapons();
-		GetUnusualEffects();
-	}
-
-	using Clock = std::chrono::steady_clock;
-	const auto tDeadline = Clock::now() + std::chrono::milliseconds(5);
-	while (s_uIconCursor < vItems.size())
-	{
-		const auto& tItem = vItems[s_uIconCursor++];
-		if (!tItem.sImage.empty())
-		{
-			auto [itShared, bNew] = s_mSharedItemIcons.try_emplace(
-				ItemIconKey_t{ tItem.sImage, tItem.sImageOverlay, tItem.sToolTargetImage,
-					tItem.iPaintColor, tItem.iPaintColor2, tItem.flToolIconX, tItem.flToolIconY, tItem.flToolIconScale }, tItem.iDef);
-			if (!s_mItemIcons.contains(tItem.iDef))
-			{
-				ItemIcon_t tIcon = bNew ? LoadItemIcon(tItem) : s_mItemIcons.at(itShared->second);
-				s_mItemIcons.emplace(tItem.iDef, std::move(tIcon));
-			}
-		}
-		if (Clock::now() >= tDeadline)
-			break;
-	}
-	if (!vItems.empty() && s_uIconCursor == vItems.size())
-	{
-		s_bIconsComplete = true;
-		s_mSharedItemIcons.clear();
-	}
-	return { s_uIconCursor, vItems.size() };
-}
-
 void CMenu::InvalidateItemIcons(bool bDeviceChanged)
 {
 	if (bDeviceChanged)
 		s_mItemIcons.clear();
 	else
 	{
-		const auto uRemoved = std::erase_if(s_mItemIcons, [](const auto& tEntry)
+		std::erase_if(s_mItemIcons, [](const auto& tEntry)
 		{
 			D3DSURFACE_DESC tDesc{};
 			const auto& pTexture = tEntry.second.pTexture;
-			return pTexture && (FAILED(pTexture->GetLevelDesc(0, &tDesc)) || tDesc.Pool == D3DPOOL_DEFAULT);
+			return !pTexture || FAILED(pTexture->GetLevelDesc(0, &tDesc)) || tDesc.Pool == D3DPOOL_DEFAULT;
 		});
-		if (!uRemoved)
-			return;
 	}
-	s_bIconsComplete = false;
-	s_uIconCursor = 0;
-	s_mSharedItemIcons.clear();
 }
 
 void CMenu::MenuSkins(int iTab)
@@ -2681,6 +2666,14 @@ void CMenu::MenuSkins(int iTab)
 		const float flSectionHeight = std::max(H::Draw.Scale(360), GetContentRegionAvail().y - GetStyle().WindowPadding.y);
 		if (!BeginTable("SkinsBackpack", 2))
 			break;
+		const auto pInventory = F::SkinChanger.GetInventorySnapshot();
+		const auto& pCatalogue = pInventory->pCatalogue;
+		if (s_uIconRevision != pInventory->uCatalogueRevision)
+		{
+			InvalidateItemIcons(true);
+			s_uIconRevision = pInventory->uCatalogueRevision;
+		}
+		IconLoadBudget_t tIconBudget{ m_bIsOpen ? 4u : 0u };
 
 		TableSetupColumn("##Owned", ImGuiTableColumnFlags_WidthStretch, 1.f);
 		TableSetupColumn("##Catalogue", ImGuiTableColumnFlags_WidthStretch, 1.35f);
@@ -2691,7 +2684,6 @@ void CMenu::MenuSkins(int iTab)
 			DebugDummy({ 0, H::Draw.Scale(4) });
 			FInputText("Search", sBackpackSearch, GetWindowWidth() - GetStyle().WindowPadding.x * 2);
 
-			const auto pInventory = F::SkinChanger.GetInventorySnapshot();
 			const auto& vBackpack = pInventory->vItems;
 			static std::vector<const ItemInfo_t*> s_vBackpackFiltered = {};
 			static std::string s_sBackpackSearch;
@@ -2720,7 +2712,7 @@ void CMenu::MenuSkins(int iTab)
 			const bool bHasStyles = bSelectedAdded && !pSelected->vStyles.empty();
 			const bool bLocalCrate = bSelectedAdded && pSelected->sClass == "supply_crate";
 			const float flGridHeight = std::max(H::Draw.Scale(120), GetWindowHeight() - GetCursorPosY() - GetStyle().WindowPadding.y - H::Draw.Scale(44 + (bHasStyles ? 36 : 0) + (bLocalCrate ? 36 : 0)));
-			const ItemGrid_t tGrid = DrawItemGrid("##OwnedGrid", s_vBackpackFiltered, {}, bSelectedOwned ? uBackpackSelected : 0, flGridHeight, &pInventory->mCounts);
+			const ItemGrid_t tGrid = DrawItemGrid("##OwnedGrid", s_vBackpackFiltered, {}, bSelectedOwned ? uBackpackSelected : 0, flGridHeight, tIconBudget, &pInventory->mCounts);
 			if (tGrid.uClicked)
 				uBackpackSelected = tGrid.uClicked;
 			if (tGrid.uDoubleClicked && F::SkinChanger.InBackpack(tGrid.uDoubleClicked))
@@ -2761,7 +2753,6 @@ void CMenu::MenuSkins(int iTab)
 			DebugDummy({ 0, H::Draw.Scale(4) });
 			FInputText("Search", sItemSearch, GetWindowWidth() - GetStyle().WindowPadding.x * 2);
 
-			const auto pCatalogue = CSkinChanger::GetCatalogueSnapshot();
 			const auto& vItems = pCatalogue->vItems;
 			static std::shared_ptr<const ItemCatalogueSnapshot_t> s_pCatalogueSnapshot = {};
 			static std::vector<const ItemInfo_t*> s_vCatalogueFiltered = {};
@@ -2807,7 +2798,7 @@ void CMenu::MenuSkins(int iTab)
 			const bool bHasStyles = pSelected && !pSelected->vStyles.empty();
 			const float flFooterHeight = H::Draw.Scale((bWearable ? 82 : 44) + (bHasStyles ? 36 : 0));
 			const float flGridHeight = std::max(H::Draw.Scale(120), GetWindowHeight() - GetCursorPosY() - GetStyle().WindowPadding.y - flFooterHeight);
-			const ItemGrid_t tGrid = DrawItemGrid("##CatalogueGrid", s_vCatalogueFiltered, tBackpack, uBackpackSelected, flGridHeight);
+			const ItemGrid_t tGrid = DrawItemGrid("##CatalogueGrid", s_vCatalogueFiltered, tBackpack, uBackpackSelected, flGridHeight, tIconBudget);
 			if (tGrid.uClicked)
 				uBackpackSelected = tGrid.uClicked;
 

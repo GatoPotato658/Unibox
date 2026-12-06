@@ -8,8 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstdio>
 #include <format>
+#include <fstream>
 #include <locale>
 #include <memory>
 #include <mutex>
@@ -46,6 +46,8 @@ namespace Profiler
 			}
 		};
 
+		struct MergedNode;
+
 		struct ThreadNode
 		{
 			std::string name;
@@ -53,6 +55,8 @@ namespace Profiler
 			ThreadNode* parent = nullptr;
 			std::vector<std::unique_ptr<ThreadNode>> children;
 			AtomicCounter pending;
+			MergedNode* merged = nullptr;
+			const std::vector<std::unique_ptr<MergedNode>>* mergedTarget = nullptr;
 		};
 
 		struct MergedNode
@@ -92,7 +96,7 @@ namespace Profiler
 			std::mutex mutex;
 			std::vector<ThreadSlot*> slots;
 			std::vector<std::unique_ptr<MergedNode>> roots;
-			std::array<Snapshot, HistoryCapacity> history;
+			std::array<std::shared_ptr<const Snapshot>, HistoryCapacity> history;
 			std::array<FrameSample, FrameGraphCapacity> frameGraph;
 			size_t frameGraphHead = 0, frameGraphCount = 0;
 			std::uint64_t sequence = 0, cpuAtStart = 0;
@@ -250,19 +254,30 @@ namespace Profiler
 			double workersMs = 0;
 		};
 
+		template <typename T>
+		T DrainCounter(std::atomic<T>& tCounter) noexcept
+		{
+			return tCounter.load(std::memory_order_relaxed) ? tCounter.exchange(0, std::memory_order_relaxed) : 0;
+		}
+
 		void DrainThreadNode(ThreadNode& tSource, std::vector<std::unique_ptr<MergedNode>>& vTarget, bool bWorker, bool bDiscard, FrameDrainTotals& tTotals)
 		{
-			const auto iSelf = tSource.pending.self.exchange(0, std::memory_order_relaxed);
-			const auto iInclusive = tSource.pending.inclusive.exchange(0, std::memory_order_relaxed);
-			const auto iMaxCall = tSource.pending.maxCall.exchange(0, std::memory_order_relaxed);
-			const auto iCalls = tSource.pending.calls.exchange(0, std::memory_order_relaxed);
-			const auto iItems = tSource.pending.items.exchange(0, std::memory_order_relaxed);
-			const auto iHits = tSource.pending.hits.exchange(0, std::memory_order_relaxed);
-			const auto iMisses = tSource.pending.misses.exchange(0, std::memory_order_relaxed);
-			const auto iGrowths = tSource.pending.growths.exchange(0, std::memory_order_relaxed);
+			const auto iSelf = DrainCounter(tSource.pending.self);
+			const auto iInclusive = DrainCounter(tSource.pending.inclusive);
+			const auto iMaxCall = DrainCounter(tSource.pending.maxCall);
+			const auto iCalls = DrainCounter(tSource.pending.calls);
+			const auto iItems = DrainCounter(tSource.pending.items);
+			const auto iHits = DrainCounter(tSource.pending.hits);
+			const auto iMisses = DrainCounter(tSource.pending.misses);
+			const auto iGrowths = DrainCounter(tSource.pending.growths);
 
-			MergedNode* pMerged = FindOrCreateMerged(vTarget, tSource.name, tSource.isEngine, bWorker);
-			if (!bDiscard && (iCalls || iSelf || iInclusive || iItems || iHits || iMisses || iGrowths))
+			if (tSource.mergedTarget != &vTarget)
+			{
+				tSource.merged = FindOrCreateMerged(vTarget, tSource.name, tSource.isEngine, bWorker);
+				tSource.mergedTarget = &vTarget;
+			}
+			MergedNode* pMerged = tSource.merged;
+			if (!bDiscard && (iCalls || iSelf || iInclusive || iMaxCall || iItems || iHits || iMisses || iGrowths))
 			{
 				const double flSelf = ToMs(iSelf);
 				const double flInclusive = ToMs(iInclusive);
@@ -362,9 +377,7 @@ namespace Profiler
 		{
 			SortMergedRoots(tState.roots);
 			const auto iCpu = ProcessCpu();
-			Snapshot tSnapshot = BuildSnapshotLocked(tState, iCpu);
-
-			tState.history[tState.sequence % HistoryCapacity] = std::move(tSnapshot);
+			tState.history[tState.sequence % HistoryCapacity] = std::make_shared<const Snapshot>(BuildSnapshotLocked(tState, iCpu));
 			++tState.sequence;
 			tState.cpuAtStart = iCpu;
 			tState.elapsedMs = tState.framePeakMs = 0;
@@ -376,14 +389,18 @@ namespace Profiler
 
 		void WriteField(std::ostream& tFile, std::string_view sValue)
 		{
-			tFile << '"';
-			for (const char c : sValue)
+			tFile.put('"');
+			while (!sValue.empty())
 			{
-				if (c == '"')
-					tFile << '"';
-				tFile << c;
+				const auto iQuote = sValue.find('"');
+				const auto iLength = iQuote == std::string_view::npos ? sValue.size() : iQuote;
+				tFile.write(sValue.data(), static_cast<std::streamsize>(iLength));
+				if (iQuote == std::string_view::npos)
+					break;
+				tFile.write("\"\"", 2);
+				sValue.remove_prefix(iQuote + 1);
 			}
-			tFile << '"';
+			tFile.put('"');
 		}
 
 		const char* RowKind(const Row& tRow) noexcept
@@ -393,7 +410,7 @@ namespace Profiler
 			return "feature";
 		}
 
-		void WriteRow(std::ostream& tFile, const Snapshot& tSnapshot, const Row& tRow, const std::vector<const Row*>& vParents)
+		void WriteRow(std::ostream& tFile, const Snapshot& tSnapshot, const Row& tRow, const std::vector<const Row*>& vParents, std::string& sPath)
 		{
 			const double flCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
 			const double flShare = tSnapshot.frameMs > 0.0 ? (tRow.avgMs * 100.0 / tSnapshot.frameMs) : 0.0;
@@ -408,7 +425,7 @@ namespace Profiler
 			WriteField(tFile, vParents.empty() ? std::string_view{} : std::string_view(vParents.back()->name));
 			tFile << ',';
 
-			std::string sPath;
+			sPath.clear();
 			const auto AppendName = [&](std::string_view sName)
 			{
 				if (!sPath.empty())
@@ -443,6 +460,12 @@ namespace Profiler
 			auto& tState = GetState();
 			std::lock_guard tStateLock(tState.mutex);
 			std::lock_guard tTreeLock(treeMutex);
+			if (s_bShutdown.load(std::memory_order_acquire) || epoch != s_uResetEpoch.load(std::memory_order_acquire))
+			{
+				std::erase(tState.slots, this);
+				registered = false;
+				return;
+			}
 			FrameDrainTotals tDummy = {};
 			for (const auto& pNode : roots)
 			{
@@ -521,8 +544,11 @@ namespace Profiler
 			return;
 		try
 		{
-			s_tSlot.threadName = name ? name : "";
-			s_tSlot.isWorker = isWorker;
+			{
+				std::lock_guard tLock(s_tSlot.treeMutex);
+				s_tSlot.threadName = name ? name : "";
+				s_tSlot.isWorker = isWorker;
+			}
 			EnsureSlotRegistered(s_tSlot);
 		}
 		catch (...) {}
@@ -557,6 +583,8 @@ namespace Profiler
 		{
 			auto& tState = GetState();
 			std::lock_guard tLock(tState.mutex);
+			if (s_bShutdown.load(std::memory_order_acquire))
+				return;
 			const auto iNow = Now();
 			const bool bFirstFrame = !tState.lastFrame;
 
@@ -632,13 +660,13 @@ namespace Profiler
 			tState.frames = 0;
 			tState.frameGraphHead = tState.frameGraphCount = 0;
 			for (auto& tSnap : tState.history)
-				tSnap = Snapshot{};
+				tSnap.reset();
 			Log::Info("profiler", "Profiler counters and history reset");
 		}
 		catch (...) {}
 	}
 
-	Snapshot GetSnapshot()
+	std::shared_ptr<const Snapshot> GetSnapshot()
 	{
 		auto& tState = GetState();
 		std::lock_guard tLock(tState.mutex);
@@ -647,9 +675,9 @@ namespace Profiler
 		if (tState.frames)
 		{
 			SortMergedRoots(tState.roots);
-			return BuildSnapshotLocked(tState, ProcessCpu());
+			return std::make_shared<const Snapshot>(BuildSnapshotLocked(tState, ProcessCpu()));
 		}
-		return Snapshot{};
+		return {};
 	}
 
 	std::vector<FrameSample> GetFrameHistory()
@@ -714,7 +742,7 @@ namespace Profiler
 			static std::mutex tExportMutex;
 			std::lock_guard tExportLock(tExportMutex);
 
-			std::vector<Snapshot> vHistory;
+			std::vector<std::shared_ptr<const Snapshot>> vHistory;
 			{
 				auto& tState = GetState();
 				std::lock_guard tLock(tState.mutex);
@@ -725,7 +753,7 @@ namespace Profiler
 				if (vHistory.empty() && tState.frames)
 				{
 					SortMergedRoots(tState.roots);
-					vHistory.push_back(BuildSnapshotLocked(tState, ProcessCpu()));
+					vHistory.push_back(std::make_shared<const Snapshot>(BuildSnapshotLocked(tState, ProcessCpu())));
 				}
 			}
 			if (vHistory.empty())
@@ -738,38 +766,36 @@ namespace Profiler
 			tTemporary = path;
 			tTemporary += L".tmp";
 
-			std::ostringstream tBuffer;
+			std::ofstream tBuffer(tTemporary, std::ios::out | std::ios::binary | std::ios::trunc);
+			if (!tBuffer)
+				return false;
+			bTemporaryCreated = true;
 			tBuffer.imbue(std::locale::classic());
 			tBuffer.precision(9);
 			tBuffer << "sequence,frames,elapsed_ms,process_cpu_ms,process_cpu_cores,frame_avg_ms,frame_peak_ms,features_avg_ms,engine_avg_ms,workers_avg_ms,depth,kind,section,section_parent,section_path,avg_ms,peak_ms,session_peak_ms,scope_inclusive_avg_ms,scope_inclusive_peak_ms,max_call_ms,calls_per_frame,calls_total,exclusive_us_per_call,inclusive_us_per_call,frame_share_pct,items,cache_hits,cache_misses,capacity_growth_observations\n";
 
 			std::vector<const Row*> vParents;
 			vParents.reserve(MaxDepth);
-			for (const auto& tSnapshot : vHistory)
+			std::string sPath;
+			for (const auto& pSnapshot : vHistory)
 			{
+				const auto& tSnapshot = *pSnapshot;
 				vParents.clear();
 				if (tSnapshot.rows.empty())
-					WriteRow(tBuffer, tSnapshot, Row{}, vParents);
+					WriteRow(tBuffer, tSnapshot, Row{}, vParents, sPath);
 				else
 				{
 					for (const auto& tRow : tSnapshot.rows)
 					{
 						vParents.resize(tRow.depth);
-						WriteRow(tBuffer, tSnapshot, tRow, vParents);
+						WriteRow(tBuffer, tSnapshot, tRow, vParents, sPath);
 						vParents.push_back(&tRow);
 					}
 				}
 			}
 
-			const std::string sData = tBuffer.str();
-			FILE* pFile = nullptr;
-			if (_wfopen_s(&pFile, tTemporary.c_str(), L"wb") != 0 || !pFile)
-				return false;
-			bTemporaryCreated = true;
-
-			const bool bWrote = std::fwrite(sData.data(), 1, sData.size(), pFile) == sData.size();
-			const bool bClosed = std::fclose(pFile) == 0;
-			if (bWrote && bClosed && MoveFileExW(tTemporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+			tBuffer.close();
+			if (tBuffer && MoveFileExW(tTemporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 			{
 				Log::Info("profiler", "Exported {} window(s) to {}", vHistory.size(), path.string());
 				return true;
@@ -791,7 +817,7 @@ namespace Profiler
 			auto& tState = GetState();
 			std::lock_guard tLock(tState.mutex);
 			for (auto& tSnapshot : tState.history)
-				tSnapshot = Snapshot{};
+				tSnapshot.reset();
 			std::vector<std::unique_ptr<MergedNode>>{}.swap(tState.roots);
 			tState.slots.clear();
 			tState.sequence = tState.cpuAtStart = 0;

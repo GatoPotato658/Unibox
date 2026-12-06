@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -68,7 +69,7 @@ namespace Profiler
 	void RestoreDepth(unsigned depth) noexcept;
 	void EndFrame() noexcept;
 	void Reset() noexcept;
-	Snapshot GetSnapshot();
+	std::shared_ptr<const Snapshot> GetSnapshot();
 	std::vector<FrameSample> GetFrameHistory();
 	std::string FormatSummary(const Snapshot& snapshot, size_t maxHotspots = 15);
 	bool ExportCSV(const std::filesystem::path& path);

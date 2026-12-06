@@ -43,7 +43,6 @@ private:
 	std::recursive_mutex m_tFrameMutex;
 	IDirect3DDevice9* m_pDevice = nullptr;
 	std::atomic<StartupStage> m_eStartupStage = StartupStage::Config;
-	std::chrono::steady_clock::time_point m_tCatalogueWait = {};
 #ifndef TEXTMODE
 	static constexpr int BLUR_LEVELS = 4;
 	Microsoft::WRL::ComPtr<IDirect3DTexture9> m_aStartupBlur[BLUR_LEVELS];
