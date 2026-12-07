@@ -1787,6 +1787,8 @@ struct IndexedPerfRow
 	std::string path;
 	bool hasChildren;
 	double usPerCall;
+	double callsPerSecond;
+	double itemsPerSecond;
 };
 
 static std::vector<IndexedPerfRow> BuildIndexedRows(const Profiler::Snapshot& tSnapshot)
@@ -1810,17 +1812,21 @@ static std::vector<IndexedPerfRow> BuildIndexedRows(const Profiler::Snapshot& tS
 
 		const bool bHasChildren = (i + 1 < tSnapshot.rows.size()) && (tSnapshot.rows[i + 1].depth > tRow.depth);
 		const double flUs = tRow.totalCalls ? tRow.avgMs * 1000.0 * double(tSnapshot.frames) / double(tRow.totalCalls) : 0.0;
-		vOut.push_back({ &tRow, std::move(sPath), bHasChildren, flUs });
+		const double flCallsPerSecond = tSnapshot.elapsedMs > 0.0 ? 1000.0 * double(tRow.totalCalls) / tSnapshot.elapsedMs : 0.0;
+		const double flItemsPerSecond = tSnapshot.elapsedMs > 0.0 ? 1000.0 * double(tRow.work.items) / tSnapshot.elapsedMs : 0.0;
+		vOut.push_back({ &tRow, std::move(sPath), bHasChildren, flUs, flCallsPerSecond, flItemsPerSecond });
 	}
 	return vOut;
 }
 
-static bool MatchesPerfFilter(const IndexedPerfRow& tEntry, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+static bool MatchesPerfFilter(const IndexedPerfRow& tEntry, const std::string& sFilter, bool bHideIdle, bool bHideEngine, bool bHideWorkers)
 {
 	const auto& tRow = *tEntry.row;
 	if (bHideIdle && tRow.idle)
 		return false;
 	if (bHideEngine && tRow.isEngine)
+		return false;
+	if (bHideWorkers && tRow.isWorker)
 		return false;
 	return ContainsCaseInsensitive(tRow.name, sFilter) || ContainsCaseInsensitive(tEntry.path, sFilter);
 }
@@ -1840,10 +1846,16 @@ static void DrawScopeTooltip(const IndexedPerfRow& tEntry)
 	if (!IsItemHovered())
 		return;
 	const auto& tRow = *tEntry.row;
-	SetTooltip("%s\nSelf: %.3f ms (peak %.3f ms, session %.3f ms)\nIncl: %.3f ms (peak %.3f ms, max call %.3f ms)\nCalls: %.2f/f (%llu total, %.1f us/call)",
+	const double flCacheTotal = double(tRow.work.cacheHits) + double(tRow.work.cacheMisses);
+	SetTooltip("%s\nSelf: %.3f ms (peak %.3f ms, session %.3f ms)\nIncl: %.3f ms (peak %.3f ms, max call %.3f ms)\nCalls: %.2f/f (%llu total, %.1f us/call)\nActive frames: %llu (peak %llu calls/frame)\nWork: %llu items, %llu hits, %llu misses, %llu growths\nThroughput: %.1f calls/s, %.1f items/s, %.2f items/call\nCache hit rate: %s",
 		tEntry.path.c_str(), tRow.avgMs, tRow.peakMs, tRow.sessionPeakMs,
 		tRow.inclusiveAvgMs, tRow.inclusivePeakMs, tRow.maxCallMs,
-		tRow.callsPerFrame, static_cast<unsigned long long>(tRow.totalCalls), tEntry.usPerCall);
+		tRow.callsPerFrame, static_cast<unsigned long long>(tRow.totalCalls), tEntry.usPerCall,
+		static_cast<unsigned long long>(tRow.intervalsWithCalls), static_cast<unsigned long long>(tRow.peakCallsPerInterval),
+		static_cast<unsigned long long>(tRow.work.items), static_cast<unsigned long long>(tRow.work.cacheHits),
+		static_cast<unsigned long long>(tRow.work.cacheMisses), static_cast<unsigned long long>(tRow.work.capacityGrowths),
+		tEntry.callsPerSecond, tEntry.itemsPerSecond, tRow.totalCalls ? double(tRow.work.items) / double(tRow.totalCalls) : 0.0,
+		flCacheTotal ? std::format("{:.1f}%", 100.0 * double(tRow.work.cacheHits) / flCacheTotal).c_str() : "n/a");
 }
 
 static ImU32 PerfBarColor()
@@ -1853,7 +1865,7 @@ static ImU32 PerfBarColor()
 	return GetColorU32(vBar);
 }
 
-static void DrawOverviewColumns(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vIndexed, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+static void DrawOverviewColumns(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vIndexed, const std::string& sFilter, bool bHideIdle, bool bHideEngine, bool bHideWorkers)
 {
 	struct OverviewItem
 	{
@@ -1868,7 +1880,7 @@ static void DrawOverviewColumns(const Profiler::Snapshot& tSnapshot, const std::
 	std::vector<OverviewBlock> vBlocks;
 	for (const auto& tEntry : vIndexed)
 	{
-		const bool bVisible = MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine);
+		const bool bVisible = MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine, bHideWorkers);
 		if (tEntry.row->depth == 0)
 		{
 			vBlocks.emplace_back();
@@ -1970,14 +1982,14 @@ static void DrawOverviewColumns(const Profiler::Snapshot& tSnapshot, const std::
 	EndChild();
 }
 
-static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vEntries, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vEntries, const std::string& sFilter, bool bHideIdle, bool bHideEngine, bool bHideWorkers)
 {
 	static std::unordered_set<std::string> s_setCollapsed;
 
 	const bool bFiltering = !sFilter.empty();
 	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
 	const ImGuiTableFlags iFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable;
-	if (BeginTable("##PerformanceTree", 11, iFlags, { 0.f, flHeight }))
+	if (BeginTable("##PerformanceTree", 14, iFlags, { 0.f, flHeight }))
 	{
 		TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(280));
 		TableSetupColumn("Self avg", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(62));
@@ -1990,6 +2002,9 @@ static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector
 		TableSetupColumn("Calls/f", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(58));
 		TableSetupColumn("Total", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
 		TableSetupColumn("Work", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(90));
+		TableSetupColumn("Growth", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(64));
+		TableSetupColumn("Active", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(64));
+		TableSetupColumn("Peak calls/f", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(80));
 		TableSetupScrollFreeze(1, 1);
 		TableHeadersRow();
 
@@ -2011,7 +2026,7 @@ static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector
 					iHiddenAboveDepth = tRow.depth;
 			}
 
-			if (!MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine))
+			if (!MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine, bHideWorkers))
 				continue;
 
 			vRows.push_back(&tEntry);
@@ -2075,25 +2090,28 @@ static void DrawTreeTable(const Profiler::Snapshot& tSnapshot, const std::vector
 				Text("%llu (%llu/%llu)", static_cast<unsigned long long>(tRow.work.items), static_cast<unsigned long long>(tRow.work.cacheHits), static_cast<unsigned long long>(tRow.work.cacheMisses));
 			else
 				TextUnformatted("-");
+			TableSetColumnIndex(11); Text("%llu", static_cast<unsigned long long>(tRow.work.capacityGrowths));
+			TableSetColumnIndex(12); Text("%llu", static_cast<unsigned long long>(tRow.intervalsWithCalls));
+			TableSetColumnIndex(13); Text("%llu", static_cast<unsigned long long>(tRow.peakCallsPerInterval));
 			PopStyleColor();
 		}
 		EndTable();
 	}
 }
 
-static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vIndexed, const std::string& sFilter, bool bHideIdle, bool bHideEngine)
+static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::vector<IndexedPerfRow>& vIndexed, const std::string& sFilter, bool bHideIdle, bool bHideEngine, bool bHideWorkers)
 {
 	std::vector<const IndexedPerfRow*> vRows;
 	vRows.reserve(vIndexed.size());
 	for (const auto& tEntry : vIndexed)
 	{
-		if (MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine))
+		if (MatchesPerfFilter(tEntry, sFilter, bHideIdle, bHideEngine, bHideWorkers))
 			vRows.push_back(&tEntry);
 	}
 
 	const float flHeight = std::max(GetContentRegionAvail().y, float(H::Draw.Scale(180)));
 	const ImGuiTableFlags iFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable;
-	if (BeginTable("##PerformanceHotspots", 10, iFlags, { 0.f, flHeight }))
+	if (BeginTable("##PerformanceHotspots", 12, iFlags, { 0.f, flHeight }))
 	{
 		TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(260));
 		TableSetupColumn("Self avg", ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
@@ -2104,6 +2122,8 @@ static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::ve
 		TableSetupColumn("us/call", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(62));
 		TableSetupColumn("Calls/f", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(60));
 		TableSetupColumn("Total", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(68));
+		TableSetupColumn("Items", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
+		TableSetupColumn("Misses", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(66));
 		TableSetupColumn("Share %", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, H::Draw.Scale(60));
 		TableSetupScrollFreeze(1, 1);
 		TableHeadersRow();
@@ -2126,6 +2146,8 @@ static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::ve
 				case 6: return Cmp(a->usPerCall, b->usPerCall);
 				case 7: return Cmp(a->row->callsPerFrame, b->row->callsPerFrame);
 				case 8: return Cmp(a->row->totalCalls, b->row->totalCalls);
+				case 9: return Cmp(a->row->work.items, b->row->work.items);
+				case 10: return Cmp(a->row->work.cacheMisses, b->row->work.cacheMisses);
 				default: return Cmp(a->row->avgMs, b->row->avgMs);
 				}
 			});
@@ -2154,7 +2176,9 @@ static void DrawHotspotsTable(const Profiler::Snapshot& tSnapshot, const std::ve
 			TableSetColumnIndex(6); if (tRow.idle) TextUnformatted("-"); else Text("%.1f", pEntry->usPerCall);
 			TableSetColumnIndex(7); if (tRow.idle) TextUnformatted("-"); else Text("%.2f", tRow.callsPerFrame);
 			TableSetColumnIndex(8); if (tRow.idle) TextUnformatted("-"); else Text("%llu", static_cast<unsigned long long>(tRow.totalCalls));
-			TableSetColumnIndex(9);
+			TableSetColumnIndex(9); Text("%llu", static_cast<unsigned long long>(tRow.work.items));
+			TableSetColumnIndex(10); Text("%llu", static_cast<unsigned long long>(tRow.work.cacheMisses));
+			TableSetColumnIndex(11);
 			if (tRow.idle || tSnapshot.frameMs <= 0.0)
 				TextUnformatted("-");
 			else
@@ -2171,6 +2195,7 @@ static void SettingsPerformance()
 	static int s_iViewMode = 0;
 	static bool s_bHideIdle = false;
 	static bool s_bHideEngine = false;
+	static bool s_bHideWorkers = false;
 	static std::string s_sFilter;
 	static std::string s_sStatus;
 	static std::shared_ptr<const Profiler::Snapshot> s_pPausedSnapshot;
@@ -2230,6 +2255,8 @@ static void SettingsPerformance()
 		s_bHideIdle = !s_bHideIdle;
 	if (FButton(s_bHideEngine ? "Engine: hidden" : "Engine: shown", FButtonEnum::Fit | FButtonEnum::SameLine | (s_bHideEngine ? FButtonEnum::Primary : FButtonEnum::None)))
 		s_bHideEngine = !s_bHideEngine;
+	if (FButton(s_bHideWorkers ? "Workers: hidden" : "Workers: shown", FButtonEnum::Fit | FButtonEnum::SameLine | (s_bHideWorkers ? FButtonEnum::Primary : FButtonEnum::None)))
+		s_bHideWorkers = !s_bHideWorkers;
 	SameLine();
 	FInputText("Filter scopes...", s_sFilter, std::max(GetContentRegionAvail().x, H::Draw.Scale(110.f)));
 
@@ -2242,13 +2269,26 @@ static void SettingsPerformance()
 	const double flFPS = tSnapshot.frameMs > 0.0 ? 1000.0 / tSnapshot.frameMs : 0.0;
 	const double flShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.featuresMs / tSnapshot.frameMs : 0.0;
 	const double flEngineShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.engineMs / tSnapshot.frameMs : 0.0;
-	const double flCPUCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
-	Text("Frame: %.2f ms (%.0f FPS) | Peak: %.2f ms (Session: %.2f ms) | CPU: %.2f cores",
-		tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs, tSnapshot.sessionFramePeakMs, flCPUCores);
+	const std::string sCPUCores = tSnapshot.processCpuValid && tSnapshot.elapsedMs > 0.0
+		? std::format("{:.2f}", tSnapshot.processCpuMs / tSnapshot.elapsedMs) : "n/a";
+	Text("Frame: %.2f ms (%.0f FPS) | Peak: %.2f ms (Session: %.2f ms) | CPU: %s cores",
+		tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs, tSnapshot.sessionFramePeakMs, sCPUCores.c_str());
+	Text("Frame min/p50/p95/p99: %.2f / %.2f / %.2f / %.2f ms | Collector: %.3f ms/f (peak %.3f)",
+		tSnapshot.frameMinMs, tSnapshot.frameP50Ms, tSnapshot.frameP95Ms, tSnapshot.frameP99Ms,
+		tSnapshot.collectorMs, tSnapshot.collectorPeakMs);
 	Text("Cheat: %.3f ms (%.1f%%) | Engine: %.2f ms (%.1f%%) | Workers: %.2f ms | Win #%llu (%u frames)",
 		tSnapshot.featuresMs, flShare, tSnapshot.engineMs, flEngineShare, tSnapshot.workersMs,
 		static_cast<unsigned long long>(tSnapshot.sequence), tSnapshot.frames);
-	TextWrapped("%s", s_sStatus.empty() ? "0.5 s windows (1200 history). Self excludes child scopes; [E] = engine original, [W] = worker thread." : s_sStatus.c_str());
+	const auto uPublished = tSnapshot.sequence - (tSnapshot.partialWindow ? 1ULL : 0ULL);
+	Text("Frame range: %llu-%llu | Window: %.1f ms %s | Retained: %llu/1200 | Overwritten: %llu",
+		static_cast<unsigned long long>(tSnapshot.firstFrame), static_cast<unsigned long long>(tSnapshot.lastFrame),
+		tSnapshot.elapsedMs, tSnapshot.partialWindow ? "(partial)" : "",
+		static_cast<unsigned long long>(std::min<std::uint64_t>(uPublished, 1200)),
+		static_cast<unsigned long long>(tSnapshot.historyOverwritten));
+	Text("Lost scopes: %llu | Collector failures: %llu | Unattributed non-worker wall: %+.3f ms/f",
+		static_cast<unsigned long long>(tSnapshot.droppedScopes), static_cast<unsigned long long>(tSnapshot.collectorFailures),
+		tSnapshot.frameMs - tSnapshot.featuresMs - tSnapshot.engineMs);
+	TextWrapped("%s", s_sStatus.empty() ? "Self excludes child scopes. [E] = engine original, [W] = worker. Worker time is parallel; unattributed wall can be negative with concurrent non-worker threads. Idle means no activity in this window or its descendants." : s_sStatus.c_str());
 
 	DrawProfilerGraph(vGraph);
 
@@ -2258,11 +2298,11 @@ static void SettingsPerformance()
 		s_pIndexedSnapshot = pSnapshot;
 	}
 	if (s_iViewMode == 0)
-		DrawOverviewColumns(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+		DrawOverviewColumns(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine, s_bHideWorkers);
 	else if (s_iViewMode == 1)
-		DrawTreeTable(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+		DrawTreeTable(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine, s_bHideWorkers);
 	else
-		DrawHotspotsTable(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine);
+		DrawHotspotsTable(tSnapshot, s_vIndexed, s_sFilter, s_bHideIdle, s_bHideEngine, s_bHideWorkers);
 }
 
 bool Pages::Draw(int iPage, int iSub)

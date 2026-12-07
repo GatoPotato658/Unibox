@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <fstream>
 #include <locale>
@@ -113,6 +114,8 @@ namespace Profiler
 
 		std::atomic<bool> s_bShutdown = false;
 		std::atomic<std::uint64_t> s_uResetEpoch = 1;
+		std::atomic<std::uint64_t> s_uDroppedScopes = 0;
+		std::atomic<std::uint64_t> s_uCollectorFailures = 0;
 		thread_local ThreadSlot s_tSlot = {};
 		thread_local std::array<ActiveScope, MaxDepth> s_aScopes = {};
 		thread_local unsigned s_iDepth = 0;
@@ -341,15 +344,15 @@ namespace Profiler
 			});
 		}
 
-		void AppendRows(Snapshot& tSnapshot, const MergedNode& tNode, unsigned iDepth)
+		bool AppendRows(Snapshot& tSnapshot, const MergedNode& tNode, unsigned iDepth)
 		{
 			const double flFrames = double(std::max(tSnapshot.frames, 1u));
+			const size_t iIndex = tSnapshot.rows.size();
 			auto& tRow = tSnapshot.rows.emplace_back();
 			tRow.name = tNode.name;
 			tRow.depth = iDepth;
 			tRow.isEngine = tNode.isEngine;
 			tRow.isWorker = tNode.isWorker;
-			tRow.idle = tNode.totalCalls == 0;
 			tRow.avgMs = tNode.sumMs / flFrames;
 			tRow.peakMs = tNode.peakMs;
 			tRow.sessionPeakMs = tNode.sessionPeakMs;
@@ -369,8 +372,12 @@ namespace Profiler
 			else
 				tSnapshot.featuresMs += tRow.avgMs;
 
+			bool bActive = tNode.totalCalls != 0 || tNode.sumMs != 0 || tNode.inclusiveSumMs != 0 ||
+				tNode.work.items != 0 || tNode.work.cacheHits != 0 || tNode.work.cacheMisses != 0 || tNode.work.capacityGrowths != 0;
 			for (const auto& pChild : tNode.children)
-				AppendRows(tSnapshot, *pChild, iDepth + 1);
+				bActive |= AppendRows(tSnapshot, *pChild, iDepth + 1);
+			tSnapshot.rows[iIndex].idle = !bActive;
+			return bActive;
 		}
 
 		void ResetWindow(MergedNode& tNode) noexcept
@@ -386,6 +393,12 @@ namespace Profiler
 		{
 			Snapshot tSnapshot;
 			tSnapshot.sequence = tState.sequence + 1;
+			tSnapshot.unixTimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::system_clock::now().time_since_epoch()).count();
+			tSnapshot.droppedScopes = s_uDroppedScopes.load(std::memory_order_relaxed);
+			tSnapshot.collectorFailures = s_uCollectorFailures.load(std::memory_order_relaxed);
+			const auto iArchived = tState.sequence + (bPartial ? 0 : 1);
+			tSnapshot.historyOverwritten = iArchived > HistoryCapacity ? iArchived - HistoryCapacity : 0;
 			tSnapshot.frames = std::max(tState.frames, 1u);
 			tSnapshot.elapsedMs = tState.elapsedMs;
 			tSnapshot.frameMs = tState.elapsedMs / double(tSnapshot.frames);
@@ -397,7 +410,8 @@ namespace Profiler
 			tSnapshot.sessionElapsedMs = tState.sessionElapsedMs;
 			tSnapshot.collectorMs = tState.collectionSumMs / double(tSnapshot.frames);
 			tSnapshot.collectorPeakMs = tState.collectionPeakMs;
-			tSnapshot.processCpuValid = tState.cpuAtStart && tState.cpuAtLastFrame >= tState.cpuAtStart;
+			tSnapshot.processCpuValid = tState.cpuAtStart != 0 && tState.cpuAtLastFrame != 0 &&
+				tState.cpuAtLastFrame >= tState.cpuAtStart;
 			if (tSnapshot.processCpuValid)
 				tSnapshot.processCpuMs = double(tState.cpuAtLastFrame - tState.cpuAtStart) / 10000.0;
 			if (!tState.frameTimes.empty())
@@ -457,12 +471,14 @@ namespace Profiler
 
 		void WriteRow(std::ostream& tFile, const Snapshot& tSnapshot, const Row& tRow, const std::vector<const Row*>& vParents, std::string& sPath)
 		{
-			const double flCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
 			const double flShare = tSnapshot.frameMs > 0.0 ? (tRow.avgMs * 100.0 / tSnapshot.frameMs) : 0.0;
 			const double flUsPerCall = tRow.totalCalls ? 1000.0 * double(tSnapshot.frames) / double(tRow.totalCalls) : 0.0;
 
 			tFile << tSnapshot.sequence << ',' << tSnapshot.frames << ',' << tSnapshot.elapsedMs << ','
-				<< tSnapshot.processCpuMs << ',' << flCores << ',' << tSnapshot.frameMs << ',' << tSnapshot.framePeakMs << ','
+				<< tSnapshot.processCpuMs << ',';
+			if (tSnapshot.processCpuValid && tSnapshot.elapsedMs > 0.0)
+				tFile << tSnapshot.processCpuMs / tSnapshot.elapsedMs;
+			tFile << ',' << tSnapshot.frameMs << ',' << tSnapshot.framePeakMs << ','
 				<< tSnapshot.featuresMs << ',' << tSnapshot.engineMs << ',' << tSnapshot.workersMs << ','
 				<< tRow.depth << ',' << RowKind(tRow) << ',';
 			WriteField(tFile, tRow.name);
@@ -493,7 +509,7 @@ namespace Profiler
 				<< tRow.avgMs * flUsPerCall << ',' << tRow.inclusiveAvgMs * flUsPerCall << ','
 				<< flShare << ','
 				<< tRow.work.items << ',' << tRow.work.cacheHits << ',' << tRow.work.cacheMisses << ',' << tRow.work.capacityGrowths
-				<< ",2,";
+				<< ",3,";
 			WriteField(tFile, __DATE__ " " __TIME__);
 			tFile << ',' << tSnapshot.partialWindow << ',' << tSnapshot.firstFrame << ',' << tSnapshot.lastFrame
 				<< ',' << tSnapshot.sessionElapsedMs - tSnapshot.elapsedMs << ',' << tSnapshot.sessionElapsedMs
@@ -511,7 +527,9 @@ namespace Profiler
 			const double flCacheTotal = double(tRow.work.cacheHits) + double(tRow.work.cacheMisses);
 			if (flCacheTotal > 0.0)
 				tFile << 100.0 * double(tRow.work.cacheHits) / flCacheTotal;
-			tFile << '\n';
+			tFile << ',' << tSnapshot.unixTimeMs << ',' << tSnapshot.droppedScopes << ','
+				<< tSnapshot.collectorFailures << ',' << tSnapshot.historyOverwritten << ','
+				<< tRow.idle << ',' << tRow.isWorker << '\n';
 		}
 	}
 
@@ -550,13 +568,18 @@ namespace Profiler
 				}
 			}
 		}
-		catch (...) {}
+		catch (...) { s_uCollectorFailures.fetch_add(1, std::memory_order_relaxed); }
 	}
 
 	Scope::Scope(const char* name, bool isEngine) noexcept
 	{
-		if (!name || !*name || s_iDepth == MaxDepth || s_bShutdown.load(std::memory_order_acquire))
+		if (!name || !*name || s_bShutdown.load(std::memory_order_acquire))
 			return;
+		if (s_iDepth == MaxDepth)
+		{
+			s_uDroppedScopes.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
 		try
 		{
 			EnsureSlotEpoch(s_tSlot);
@@ -567,7 +590,7 @@ namespace Profiler
 			m_iIndex = s_iDepth;
 			s_aScopes[s_iDepth++] = { pNode, Now(), 0, m_iToken, {} };
 		}
-		catch (...) {}
+		catch (...) { s_uDroppedScopes.fetch_add(1, std::memory_order_relaxed); }
 	}
 
 	void Scope::Close() noexcept
@@ -632,6 +655,9 @@ namespace Profiler
 
 	void RestoreDepth(unsigned depth) noexcept
 	{
+		if (depth < s_iDepth && !s_bShutdown.load(std::memory_order_relaxed) &&
+			s_tSlot.epoch == s_uResetEpoch.load(std::memory_order_acquire))
+			s_uDroppedScopes.fetch_add(s_iDepth - depth, std::memory_order_relaxed);
 		s_iDepth = std::min(s_iDepth, depth);
 	}
 
@@ -710,7 +736,7 @@ namespace Profiler
 				Publish(tState);
 			tState.previousCollectionMs = ToMs(Now() - iNow);
 		}
-		catch (...) {}
+		catch (...) { s_uCollectorFailures.fetch_add(1, std::memory_order_relaxed); }
 	}
 
 	void Reset() noexcept
@@ -722,6 +748,8 @@ namespace Profiler
 			auto& tState = GetState();
 			std::lock_guard tLock(tState.mutex);
 			s_uResetEpoch.fetch_add(1, std::memory_order_acq_rel);
+			s_uDroppedScopes.store(0, std::memory_order_relaxed);
+			s_uCollectorFailures.store(0, std::memory_order_relaxed);
 			tState.roots.clear();
 			tState.sequence = tState.totalFrames = 0;
 			tState.lastFrame = Now();
@@ -771,34 +799,50 @@ namespace Profiler
 
 		const double flFPS = tSnapshot.frameMs > 0.0 ? 1000.0 / tSnapshot.frameMs : 0.0;
 		const double flShare = tSnapshot.frameMs > 0.0 ? 100.0 * tSnapshot.featuresMs / tSnapshot.frameMs : 0.0;
-		const double flCores = tSnapshot.elapsedMs > 0.0 ? tSnapshot.processCpuMs / tSnapshot.elapsedMs : 0.0;
+		const std::string sCores = tSnapshot.processCpuValid && tSnapshot.elapsedMs > 0.0
+			? std::format("{:.2f}", tSnapshot.processCpuMs / tSnapshot.elapsedMs) : "n/a";
 
 		std::ostringstream tStream;
 		tStream.imbue(std::locale::classic());
 		tStream << std::format(
 			"Frame: {:.2f} ms ({:.0f} FPS) | Peak: {:.2f} ms (Session: {:.2f} ms)\n"
-			"Cheat: {:.3f} ms ({:.1f}%) | Engine: {:.2f} ms | Workers: {:.2f} ms | CPU: {:.2f} cores\n\n",
+			"Cheat: {:.3f} ms ({:.1f}%) | Engine: {:.2f} ms | Workers: {:.2f} ms | CPU: {} cores\n"
+			"Frame min/p50/p95/p99: {:.2f}/{:.2f}/{:.2f}/{:.2f} ms | Collector: {:.3f} ms/f (peak {:.3f})\n"
+			"Window #{}{}: frames {}-{} | Lost scopes: {} | Collector failures: {} | History overwritten: {}\n\n",
 			tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs, tSnapshot.sessionFramePeakMs,
-			tSnapshot.featuresMs, flShare, tSnapshot.engineMs, tSnapshot.workersMs, flCores);
+			tSnapshot.featuresMs, flShare, tSnapshot.engineMs, tSnapshot.workersMs, sCores,
+			tSnapshot.frameMinMs, tSnapshot.frameP50Ms, tSnapshot.frameP95Ms, tSnapshot.frameP99Ms,
+			tSnapshot.collectorMs, tSnapshot.collectorPeakMs, tSnapshot.sequence,
+			tSnapshot.partialWindow ? " (partial)" : "", tSnapshot.firstFrame, tSnapshot.lastFrame,
+			tSnapshot.droppedScopes, tSnapshot.collectorFailures, tSnapshot.historyOverwritten);
 
-		std::vector<const Row*> vHot;
-		vHot.reserve(tSnapshot.rows.size());
-		for (const auto& tRow : tSnapshot.rows)
+		const auto AppendHotspots = [&](std::string_view sTitle, bool bEngine, bool bWorker)
 		{
-			if (!tRow.isEngine && !tRow.isWorker && !tRow.idle)
-				vHot.push_back(&tRow);
-		}
-		std::sort(vHot.begin(), vHot.end(), [](const Row* a, const Row* b) { return a->avgMs > b->avgMs; });
-		if (vHot.size() > iMaxHotspots)
-			vHot.resize(iMaxHotspots);
+			std::vector<const Row*> vHot;
+			vHot.reserve(tSnapshot.rows.size());
+			for (const auto& tRow : tSnapshot.rows)
+			{
+				if (tRow.isEngine == bEngine && tRow.isWorker == bWorker && !tRow.idle && tRow.totalCalls)
+					vHot.push_back(&tRow);
+			}
+			std::sort(vHot.begin(), vHot.end(), [](const Row* a, const Row* b) { return a->avgMs > b->avgMs; });
+			if (vHot.size() > iMaxHotspots)
+				vHot.resize(iMaxHotspots);
 
-		tStream << "Top Cheat Hotspots (self ms/frame):\n";
-		for (const Row* pRow : vHot)
-		{
-			tStream << std::format(
-				"  {:<36} avg {:>7.3f} ms  peak {:>7.3f} ms  incl {:>7.3f} ms  calls/f {:>6.2f}\n",
-				pRow->name, pRow->avgMs, pRow->peakMs, pRow->inclusiveAvgMs, pRow->callsPerFrame);
-		}
+			tStream << sTitle << " (self ms/frame):\n";
+			for (const Row* pRow : vHot)
+			{
+				tStream << std::format(
+					"  {:<36} avg {:>7.3f}  peak {:>7.3f}  incl {:>7.3f}  max {:>7.3f}  calls/f {:>6.2f}  work {}  hits/misses {}/{}\n",
+					pRow->name, pRow->avgMs, pRow->peakMs, pRow->inclusiveAvgMs, pRow->maxCallMs, pRow->callsPerFrame,
+					pRow->work.items, pRow->work.cacheHits, pRow->work.cacheMisses);
+			}
+			tStream << '\n';
+		};
+		AppendHotspots("Top Cheat Hotspots", false, false);
+		AppendHotspots("Top Engine Hotspots", true, false);
+		AppendHotspots("Top Worker Hotspots", false, true);
+		AppendHotspots("Top Worker Engine Hotspots", true, true);
 		return tStream.str();
 	}
 
@@ -845,7 +889,7 @@ namespace Profiler
 			tBuffer.imbue(std::locale::classic());
 			tBuffer.precision(9);
 			tBuffer << "sequence,frames,elapsed_ms,process_cpu_ms,process_cpu_cores,frame_avg_ms,frame_peak_ms,features_avg_ms,engine_avg_ms,workers_avg_ms,depth,kind,section,section_parent,section_path,avg_ms,peak_ms,session_peak_ms,scope_inclusive_avg_ms,scope_inclusive_peak_ms,max_call_ms,calls_per_frame,calls_total,exclusive_us_per_call,inclusive_us_per_call,frame_share_pct,items,cache_hits,cache_misses,capacity_growth_observations,"
-				"schema_version,profiler_compiled_at,partial_window,first_frame,last_frame,window_start_ms,window_end_ms,frame_min_ms,frame_p50_ms,frame_p95_ms,frame_p99_ms,session_frame_peak_ms,process_cpu_valid,unclassified_wall_ms,collector_avg_ms,collector_peak_ms,scope_engine,intervals_with_calls,peak_calls_per_interval,calls_per_second,items_per_second,items_per_call,cache_hit_rate_pct\n";
+				"schema_version,profiler_compiled_at,partial_window,first_frame,last_frame,window_start_ms,window_end_ms,frame_min_ms,frame_p50_ms,frame_p95_ms,frame_p99_ms,session_frame_peak_ms,process_cpu_valid,nonworker_unattributed_wall_ms_signed,collector_avg_ms,collector_peak_ms,scope_engine,intervals_with_calls,peak_calls_per_interval,calls_per_second,items_per_second,items_per_call,cache_hit_rate_pct,snapshot_unix_ms,dropped_scope_calls,collector_failures,history_overwritten_windows,scope_idle,scope_worker\n";
 
 			std::vector<const Row*> vParents;
 			vParents.reserve(MaxDepth);
@@ -855,7 +899,11 @@ namespace Profiler
 				const auto& tSnapshot = *pSnapshot;
 				vParents.clear();
 				if (tSnapshot.rows.empty())
-					WriteRow(tBuffer, tSnapshot, Row{}, vParents, sPath);
+				{
+					Row tEmpty;
+					tEmpty.idle = true;
+					WriteRow(tBuffer, tSnapshot, tEmpty, vParents, sPath);
+				}
 				else
 				{
 					for (const auto& tRow : tSnapshot.rows)

@@ -42,6 +42,8 @@ namespace Profiler
 		double sessionElapsedMs = 0;
 		std::uint64_t sequence = 0;
 		std::uint64_t firstFrame = 0, lastFrame = 0;
+		std::int64_t unixTimeMs = 0;
+		std::uint64_t droppedScopes = 0, collectorFailures = 0, historyOverwritten = 0;
 		bool partialWindow = false, processCpuValid = false;
 		std::vector<Row> rows;
 	};
