@@ -27,16 +27,22 @@ namespace Profiler
 		double inclusiveAvgMs = 0, inclusivePeakMs = 0, maxCallMs = 0;
 		double callsPerFrame = 0;
 		std::uint64_t totalCalls = 0;
+		std::uint64_t intervalsWithCalls = 0, peakCallsPerInterval = 0;
 		WorkCounts work = {};
 	};
 
 	struct Snapshot
 	{
 		double frameMs = 0, framePeakMs = 0, sessionFramePeakMs = 0;
+		double frameMinMs = 0, frameP50Ms = 0, frameP95Ms = 0, frameP99Ms = 0;
 		double featuresMs = 0, engineMs = 0, workersMs = 0;
+		double collectorMs = 0, collectorPeakMs = 0;
 		unsigned frames = 0;
 		double elapsedMs = 0, processCpuMs = 0;
+		double sessionElapsedMs = 0;
 		std::uint64_t sequence = 0;
+		std::uint64_t firstFrame = 0, lastFrame = 0;
+		bool partialWindow = false, processCpuValid = false;
 		std::vector<Row> rows;
 	};
 
