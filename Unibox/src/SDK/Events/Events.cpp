@@ -10,7 +10,9 @@
 #include "../../Features/PacketManip/AntiAim/AntiAim.h"
 #include "../../Features/Output/Output.h"
 #include "../../Features/Resolver/Resolver.h"
+#ifdef _DEBUG
 #include "../../Features/Simulation/NeuralPrediction/NeuralPrediction.h"
+#endif
 #include "../../Features/Visuals/Visuals.h"
 #include "../../Features/Visuals/Hitmarker/Hitmarker.h"
 #include "../../Features/Killstreak/Killstreak.h"
@@ -86,12 +88,16 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 	{
 	case FNV1A::Hash32Const("client_disconnect"):
 		Log::Info("event", "client_disconnect");
+#ifdef _DEBUG
 		F::NeuralPred.OnLevelChange();
+#endif
 		bAutoAbandonedMannUp = false;
 		return;
 	case FNV1A::Hash32Const("game_newmap"):
 		Log::Info("event", "game_newmap ({})", pEvent->GetString("mapname"));
+#ifdef _DEBUG
 		F::NeuralPred.OnLevelChange();
+#endif
 		bAutoAbandonedMannUp = false;
 		return;
 	case FNV1A::Hash32Const("teamplay_round_start"):
@@ -126,16 +132,20 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 	case FNV1A::Hash32Const("player_hurt"):
 	{
 		F::Resolver.PlayerHurt(pEvent);
+#ifdef _DEBUG
 		const int iVictim = I::EngineClient->GetPlayerForUserID(pEvent->GetInt("userid"));
 		if (iVictim > 0 && iVictim < CNeuralPrediction::kMaxPlayers)
 			F::NeuralPred.OnPlayerEvent(iVictim, false);
+#endif
 		return;
 	}
 	case FNV1A::Hash32Const("player_death"):
 	{
+#ifdef _DEBUG
 		const int iVictim = I::EngineClient->GetPlayerForUserID(pEvent->GetInt("userid"));
 		if (iVictim > 0 && iVictim < CNeuralPrediction::kMaxPlayers)
 			F::NeuralPred.OnPlayerEvent(iVictim, true);
+#endif
 		return;
 	}
 	case FNV1A::Hash32Const("player_spawn"):

@@ -1,11 +1,17 @@
 #pragma once
 #include "../../../SDK/SDK.h"
+#ifdef _DEBUG
 #include "../NeuralPrediction/NeuralPrediction.h"
+#endif
 #include <functional>
 #include <utility>
 
 Enum(Move, Ground, Air, Swim)
+#ifdef _DEBUG
 Enum(MoveModel, None, Input, Stop, World, View, Sweep, Charge, Neural)
+#else
+Enum(MoveModel, None, Input, Stop, World, View, Sweep, Charge)
+#endif
 
 using RunTickCallback = const std::function<void(CMoveData&)>;
 
@@ -111,12 +117,14 @@ struct MoveStorage
 
 	std::vector<Vec3> m_vPath = {};
 
+#ifdef _DEBUG
 	NeuralHorizon_t m_tNeural = {};
 	bool m_bNeuralGround = false;
 	bool m_bNeuralAir = false;
 	int m_iNeuralStartTick = 0;
 	float m_flNeuralBaseYaw = 0.f;
 	int m_iNeuralStep = 0;
+#endif
 
 	bool m_bFailed = false;
 	bool m_bInitFailed = false;
@@ -153,7 +161,9 @@ private:
 		float m_flSimTime = 0.f;
 		float m_flPredictedSimTime = 0.f;
 		bool m_bPredictNetworked = true;
+#ifdef _DEBUG
 		int m_iNeuralStep = 0;
+#endif
 	};
 
 	struct MoveCacheEntry_t

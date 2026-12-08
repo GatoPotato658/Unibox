@@ -2792,6 +2792,7 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 		iSimTime = std::ceil(flTime / I::GlobalVars->interval_per_tick);
 	}
 
+#ifdef _DEBUG
 	if (Vars::Aimbot::Projectile::HitChance.Value > 0.f && m_tInfo.m_pTarget && m_tInfo.m_pTarget->m_iTargetType == TargetEnum::Player
 		&& (m_tMoveStorage.m_bNeuralGround || m_tMoveStorage.m_bNeuralAir))
 	{
@@ -2804,6 +2805,7 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 		if (flProb < Vars::Aimbot::Projectile::HitChance.Value)
 			return false;
 	}
+#endif
 
 	if (!m_tInfo.m_pProjectile
 		? TestAngle(vPoint, vAngles, iSimTime, iType, iFlags, false, pCache)
@@ -3682,6 +3684,7 @@ void CAimbotProjectile::LogShot(const Target_t& tTarget, const CUserCmd* pCmd)
 
 	if (bHasPathSample && iHorizon > 0)
 	{
+#ifdef _DEBUG
 		uint32_t uSteamId32 = 0;
 		player_info_t tPlayerInfo = {};
 		if (I::EngineClient && I::EngineClient->GetPlayerInfo(pTarget->entindex(), &tPlayerInfo))
@@ -3710,11 +3713,15 @@ void CAimbotProjectile::LogShot(const Target_t& tTarget, const CUserCmd* pCmd)
 		}
 
 		const bool bNeuralUsed = m_tMoveStorage.m_bNeuralGround || m_tMoveStorage.m_bNeuralAir;
+#endif
 		if (m_vShotDiagnostics.size() >= 64)
 			m_vShotDiagnostics.pop_front();
 		m_vShotDiagnostics.push_back({ pTarget->GetRefEHandle(), pCmd->command_number, iStartTick + iHorizon,
-			iServerTick, std::max(iServerTick, iStartTick + iHorizon) + TIME_TO_TICKS(1.f), vPredicted, vProjectileEnd, bHasProjectileEnd,
-			uSteamId32, iStartTick, bHasSpread, bNeuralUsed });
+			iServerTick, std::max(iServerTick, iStartTick + iHorizon) + TIME_TO_TICKS(1.f), vPredicted, vProjectileEnd, bHasProjectileEnd
+#ifdef _DEBUG
+			, uSteamId32, iStartTick, bHasSpread, bNeuralUsed
+#endif
+		});
 	}
 }
 
@@ -3743,7 +3750,8 @@ void CAimbotProjectile::UpdateShotDiagnostics()
 			if (Vars::Debug::Logging.Value && iActualTick < tShot.m_iTargetTick)
 				return false;
 
-			ShotFeedback_t tFeedback = {};
+#ifdef _DEBUG
+		ShotFeedback_t tFeedback = {};
 			tFeedback.m_iEntIndex = pTarget->entindex();
 			tFeedback.m_uSteamId32 = tShot.m_uSteamId32;
 			tFeedback.m_iStartTick = tShot.m_iStartTick;
@@ -3756,6 +3764,7 @@ void CAimbotProjectile::UpdateShotDiagnostics()
 			tFeedback.m_bHasSpread = tShot.m_bHasSpread;
 			tFeedback.m_bNeuralUsed = tShot.m_bNeuralUsed;
 			F::NeuralPred.RecordShotFeedback(tFeedback);
+#endif
 			return true;
 		}
 
@@ -3785,7 +3794,8 @@ void CAimbotProjectile::UpdateShotDiagnostics()
 				flSpeed > 0.01f ? flAlong / (flSpeed * TICK_INTERVAL) : 0.f, flHullGap).c_str());
 		}
 
-		ShotFeedback_t tFeedback = {};
+#ifdef _DEBUG
+			ShotFeedback_t tFeedback = {};
 		tFeedback.m_iEntIndex = pTarget->entindex();
 		tFeedback.m_uSteamId32 = tShot.m_uSteamId32;
 		tFeedback.m_iStartTick = tShot.m_iStartTick;
@@ -3801,6 +3811,7 @@ void CAimbotProjectile::UpdateShotDiagnostics()
 		tFeedback.m_bHitEvent = flHullGap == 0.f;
 		tFeedback.m_flTargetEyeYaw = pTarget->m_angEyeAnglesY();
 		F::NeuralPred.RecordShotFeedback(tFeedback);
+#endif
 		return true;
 	});
 }

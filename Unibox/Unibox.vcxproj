@@ -540,7 +540,9 @@
     <ClCompile Include="src\Features\Resolver\Resolver.cpp" />
     <ClCompile Include="src\Features\Simulation\CartSim\CartSim.cpp" />
     <ClCompile Include="src\Features\Simulation\MovementSimulation\MovementSimulation.cpp" />
-    <ClCompile Include="src\Features\Simulation\NeuralPrediction\NeuralPrediction.cpp" />
+    <ClCompile Include="src\Features\Simulation\NeuralPrediction\NeuralPrediction.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Debug' and '$(Configuration)'!='DebugAVX2'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="src\Features\Simulation\ProjectileSimulation\ProjectileSimulation.cpp" />
     <ClCompile Include="src\Features\Spectate\Spectate.cpp" />
     <ClCompile Include="src\Features\Ticks\Ticks.cpp" />

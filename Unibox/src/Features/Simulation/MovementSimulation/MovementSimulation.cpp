@@ -472,6 +472,7 @@ static void GetWish(const MoveStorage& tMoveStorage, bool bGround, Vec3& vWish, 
 		vWish = YawDirection(tMoveStorage.m_flViewYaw);
 		flWishSpeed = tPhysics.m_flChargeSpeed * flCrop;
 		return;
+#ifdef _DEBUG
 	case MoveModelEnum::Neural:
 	{
 		const auto tKnot = tMoveStorage.m_tNeural.SampleAtTick(tMoveStorage.m_iNeuralStep + 1);
@@ -486,6 +487,7 @@ static void GetWish(const MoveStorage& tMoveStorage, bool bGround, Vec3& vWish, 
 		flWishSpeed = std::min(flMag, 1.f) * flCap * flNeuralCrop;
 		return;
 	}
+#endif
 	}
 }
 
@@ -1486,7 +1488,9 @@ void CMovementSimulation::Store()
 			{
 				vRecords.clear();
 				m_mFits.erase(iIndex);
+#ifdef _DEBUG
 				F::NeuralPred.ResetPlayer(iIndex);
+#endif
 				fInvalidateCache(iIndex, true, 0.f);
 			}
 			continue;
@@ -1509,6 +1513,7 @@ void CMovementSimulation::Store()
 		tRecord.m_bDucked = pPlayer->IsDucking();
 		StoreRecord(pPlayer, vRecords, tRecord);
 
+#ifdef _DEBUG
 		const auto& tNewest = vRecords.front();
 		NeuralBaseline_t tBaseline = {};
 		if (auto itFit = m_mFits.find(iIndex); itFit != m_mFits.end())
@@ -1532,6 +1537,7 @@ void CMovementSimulation::Store()
 			tBaseline.m_flGroundScale = 1.f;
 		}
 		F::NeuralPred.OnPlayerUpdate(pPlayer, tNewest.m_vOrigin, tNewest.m_vVelocity, flSimTime, tNewest.m_flEyeYaw, tNewest.m_flMaxSpeed, tNewest.m_bDucked, tBaseline);
+#endif
 	}
 	if (bInvalidateCache)
 		std::erase_if(m_vCache, [&](const MoveCacheEntry_t& tEntry)
@@ -1855,11 +1861,14 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 	if (pPlayer->InCond(TF_COND_STUNNED) && (pPlayer->m_iStunFlags() & TF_STUN_CONTROLS || pPlayer->m_iStunFlags() & TF_STUN_MOVEMENT && pPlayer->m_iMovementStunAmount() == 255))
 	{
 		tMoveStorage.m_tGround = { MoveModelEnum::Stop }, tMoveStorage.m_tAir = { MoveModelEnum::None };
+#ifdef _DEBUG
 		tMoveStorage.m_bNeuralGround = false;
 		tMoveStorage.m_bNeuralAir = false;
+#endif
 		return;
 	}
 
+#ifdef _DEBUG
 	tMoveStorage.m_bNeuralGround = false;
 	tMoveStorage.m_bNeuralAir = false;
 	tMoveStorage.m_iNeuralStep = 0;
@@ -1908,6 +1917,7 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 			}
 		}
 	}
+#endif
 }
 
 bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveStorage, bool bHitchance, bool bStrafe, bool bPredict, const Vec3* pvOrigin)
@@ -2003,7 +2013,9 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 	if (!tMoveStorage.m_bLocal && bStrafe)
 	{
 		const auto& tController = tMoveStorage.m_bOnGround ? tMoveStorage.m_tGround : tMoveStorage.m_tAir;
+#ifdef _DEBUG
 		if (tController.m_iModel != MoveModelEnum::Neural)
+#endif
 		{
 			if (auto it = m_mFits.find(iEntIndex); it != m_mFits.end())
 			{
@@ -2092,8 +2104,10 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 			tMoveStorage.m_tAir = { MoveModelEnum::None };
 	}
 
+#ifdef _DEBUG
 	const bool bNeuralStep = !tMoveStorage.m_bLocal && (tMoveStorage.m_bOnGround ? tMoveStorage.m_bNeuralGround : tMoveStorage.m_bNeuralAir) && tMoveStorage.m_tNeural.m_bValid;
 	const NeuralKnot_t tNeuralKnot = bNeuralStep ? tMoveStorage.m_tNeural.SampleAtTick(tMoveStorage.m_iNeuralStep + 1) : NeuralKnot_t{};
+#endif
 
 	if (tMoveStorage.m_bOnGround && tMoveStorage.m_iWaterLevel <= 1 && !tMoveStorage.m_bDucked)
 	{
@@ -2105,10 +2119,12 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 			else
 				tMoveStorage.m_iGroundTicks++;
 		}
+#ifdef _DEBUG
 		else if (bNeuralStep && tNeuralKnot.m_flJumpProb >= 0.55f)
 		{
 			bDoJump = true;
 		}
+#endif
 		if (bDoJump)
 		{
 			vVelocity.z -= flHalfGravity;
@@ -2184,11 +2200,13 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 
 	if (!tMoveStorage.m_bLocal)
 	{
+#ifdef _DEBUG
 		if (bNeuralStep)
 		{
 			tMoveStorage.m_flViewYaw += tNeuralKnot.m_flTurnRateDeg;
 		}
 		else
+#endif
 		{
 			auto& tController = tMoveStorage.m_bOnGround ? tMoveStorage.m_tGround : tMoveStorage.m_tAir;
 			tMoveStorage.m_flViewYaw += tController.m_flTurn;
@@ -2211,7 +2229,9 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 		tMoveData.m_vecViewAngles.y = tMoveStorage.m_flViewYaw;
 	}
 	tMoveStorage.m_iSimTicks++;
+#ifdef _DEBUG
 	tMoveStorage.m_iNeuralStep++;
+#endif
 
 	if (pCallback)
 		(*pCallback)(tMoveData);
@@ -2253,8 +2273,10 @@ CMovementSimulation::MoveCacheStep_t CMovementSimulation::MakeCacheStep(const Mo
 		tMoveStorage.m_bCharging,
 		tMoveStorage.m_flSimTime,
 		tMoveStorage.m_flPredictedSimTime,
-		tMoveStorage.m_bPredictNetworked,
-		tMoveStorage.m_iNeuralStep
+					tMoveStorage.m_bPredictNetworked
+#ifdef _DEBUG
+					, tMoveStorage.m_iNeuralStep
+#endif
 	};
 }
 
@@ -2284,7 +2306,9 @@ void CMovementSimulation::ApplyCacheStep(MoveStorage& tMoveStorage, const MoveCa
 	tMoveStorage.m_flSimTime = tStep.m_flSimTime;
 	tMoveStorage.m_flPredictedSimTime = tStep.m_flPredictedSimTime;
 	tMoveStorage.m_bPredictNetworked = tStep.m_bPredictNetworked;
+#ifdef _DEBUG
 	tMoveStorage.m_iNeuralStep = tStep.m_iNeuralStep;
+#endif
 	if (bPath)
 		tMoveStorage.m_vPath.push_back(tStep.m_vAbsOrigin);
 }
@@ -2341,11 +2365,13 @@ float CMovementSimulation::GetPredictedDelta(CBaseEntity* pEntity)
 
 std::pair<float, float> CMovementSimulation::GetUncertaintyAtTick(const MoveStorage& tMoveStorage, int iTick) const
 {
+#ifdef _DEBUG
 	if ((tMoveStorage.m_bNeuralGround || tMoveStorage.m_bNeuralAir) && tMoveStorage.m_tNeural.m_bValid)
 	{
 		const auto tKnot = tMoveStorage.m_tNeural.SampleAtTick(std::max(iTick, 1));
 		return { tKnot.m_flSigmaXY, tKnot.m_flSigmaZ };
 	}
+#endif
 	const auto& tController = tMoveStorage.m_bOnGround ? tMoveStorage.m_tGround : tMoveStorage.m_tAir;
 	const float flConf = std::clamp(tController.m_flConfidence, 0.05f, 1.f);
 	const float flScale = (1.f - flConf) * 48.f + float(std::max(iTick, 1)) * 0.6f;

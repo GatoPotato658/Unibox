@@ -11,7 +11,9 @@
 #include "../Features/ImGui/Menu/Menu.h"
 #include "../Features/EnginePrediction/EnginePrediction.h"
 #include "../Features/World/World.h"
+#ifdef _DEBUG
 #include "../Features/Simulation/NeuralPrediction/NeuralPrediction.h"
+#endif
 #include "../Features/Visuals/Materials/Materials.h"
 #ifndef TEXTMODE
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
@@ -239,7 +241,9 @@ void CCore::Load()
 	F::Render.SetStartupStage(CRender::StartupStage::Features);
 #endif
 	F::TelemetryBlocker.Initialize();
+#ifdef _DEBUG
 	F::NeuralPred.Initialize();
+#endif
 	if (!F::Radio.Startup())
 		SDK::Output("Radio", "Failed to initialize audio output", WARNING_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG, ICON_MD_WARNING);
 	{
@@ -330,7 +334,9 @@ CCore::UnloadResult_t CCore::Unload()
 #endif
 	U::BytePatches.Unload();
 	F::NavEngine.Shutdown();
+#ifdef _DEBUG
 	F::NeuralPred.Shutdown();
+#endif
 	F::TelemetryBlocker.Unload();
 
 	if (F::Menu.m_bIsOpen)

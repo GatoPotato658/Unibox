@@ -310,6 +310,7 @@ static void AimbotWeapons()
 			{
 				FSlider(Vars::Aimbot::Projectile::GroundSamples);
 				FSlider(Vars::Aimbot::Projectile::AirSamples);
+#ifdef _DEBUG
 				FDropdown(Vars::Aimbot::Projectile::NeuralPrediction);
 				PushTransparent(Vars::Aimbot::Projectile::NeuralPrediction.Value == Vars::Aimbot::Projectile::NeuralPredictionEnum::Off);
 				{
@@ -320,6 +321,7 @@ static void AimbotWeapons()
 					FToggle(Vars::Aimbot::Projectile::NeuralSaveCheckpoints);
 				}
 				PopTransparent();
+#endif
 
 				EndPopup();
 			}
