@@ -37,6 +37,15 @@ inline constexpr bool IsSentryHazard(HazardKind eKind)
 	return eKind == HazardKind::Sentry || eKind == HazardKind::SentryMedium || eKind == HazardKind::SentryLow;
 }
 
+inline constexpr bool IsLethalHazard(HazardKind eKind)
+{
+	return eKind == HazardKind::Sentry
+		|| eKind == HazardKind::SentryMedium
+		|| eKind == HazardKind::Sticky
+		|| eKind == HazardKind::EnemyInvuln
+		|| eKind == HazardKind::Boss;
+}
+
 struct Hazard_t
 {
 	HazardKind m_eKind = HazardKind::None;
@@ -98,6 +107,7 @@ public:
 	float GetCost(CNavArea* pArea) const;
 	const Hazard_t* GetHazard(CNavArea* pArea) const;
 	bool HasHazard(CNavArea* pArea) const;
+	bool HasLethalHazard(CNavArea* pArea) const;
 	static float GetSentryRange(CBaseEntity* pBuilding);
 	static bool IsPipebombResting(CBaseEntity* pPipebomb);
 

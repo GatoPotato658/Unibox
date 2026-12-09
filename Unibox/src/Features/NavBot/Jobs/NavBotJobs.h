@@ -307,6 +307,17 @@ public:
 	EngineerTaskStageEnum::EngineerTaskStageEnum m_eTaskStage = EngineerTaskStageEnum::None;
 };
 
+struct DangerEval_t
+{
+	bool m_bShouldEscape = false;
+	bool m_bHighDanger = false;
+	bool m_bOutnumbered = false;
+	float m_flScore = 0.f;
+	float m_flRetreatHp = 0.45f;
+	Vector m_vThreatOrigin = {};
+	const Hazard_t* m_pHazard = nullptr;
+};
+
 class CNavBotDanger
 {
 private:
@@ -322,6 +333,7 @@ public:
 public:
 	static bool GetProjectileThreatRange(CBaseEntity* pEntity, int iLocalTeam, float& flOutRange);
 	static bool ThreatensPosition(CBaseEntity* pEntity, int iLocalTeam, const Vector& vPos, float& flOutDist);
+	bool EvaluateDanger(CTFPlayer* pLocal, DangerEval_t& tOut) const;
 	bool EscapeDanger(CTFPlayer* pLocal);
 	const Hazard_t* GetHazardAhead(CTFPlayer* pLocal) const;
 	bool EscapeProjectiles(CTFPlayer* pLocal);

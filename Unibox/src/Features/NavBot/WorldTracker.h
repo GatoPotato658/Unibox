@@ -207,7 +207,7 @@ public:
 	void OnGameEvent(IGameEvent* pEvent, uint32_t uHash);
 
 	const TrackedPlayer_t* GetPlayer(int iEntIndex) const;
-	bool GetPlayerOrigin(int iEntIndex, Vec3& vOut, float flMaxDormantAge = 8.f, TrackSourceEnum::TrackSourceEnum* pSourceOut = nullptr) const;
+	bool GetPlayerOrigin(int iEntIndex, Vec3& vOut, float flMaxDormantAge = 2.f, TrackSourceEnum::TrackSourceEnum* pSourceOut = nullptr, float flMaxSoundAge = 3.5f) const;
 	const std::array<TrackedPlayer_t, MAX_PLAYERS_ARRAY_SAFE>& GetPlayers() const { return m_aPlayers; }
 
 	const TrackedBuilding_t* GetBuilding(int iEntIndex) const;

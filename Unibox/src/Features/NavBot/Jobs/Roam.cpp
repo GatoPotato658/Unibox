@@ -14,7 +14,11 @@ static std::pair<CBaseEntity*, float> FindClosestThreatToArea(CTFPlayer* pLocal,
 		if (F::BotUtils.ShouldTarget(pLocal, pWeapon, pEntity->entindex()) != ShouldTargetEnum::Target)
 			continue;
 
-		const float flDist = pEntity->GetAbsOrigin().DistTo(pArea->m_vCenter);
+		Vector vEnemyOrigin = {};
+		if (!F::BotUtils.GetDormantOrigin(pEntity->entindex(), &vEnemyOrigin))
+			continue;
+
+		const float flDist = vEnemyOrigin.DistTo(pArea->m_vCenter);
 		if (flDist >= flBestDist)
 			continue;
 
@@ -135,13 +139,26 @@ bool CNavBotRoam::GetDefendTarget(CTFPlayer* pLocal, Vector& vOut)
 	switch (F::GameObjectiveController.m_eGameMode)
 	{
 	case TF_GAMETYPE_CP:
-		return F::NavBotCapture.GetControlPointGoal(vLocalOrigin, iEnemyTeam, vOut);
+	{
+		std::pair<int, Vector> tInfo;
+		if (!F::CPController.GetClosestControlPointInfo(vLocalOrigin, iEnemyTeam, tInfo, true))
+			return false;
+		vOut = tInfo.second;
+		return true;
+	}
 	case TF_GAMETYPE_ESCORT:
 		if (F::GameObjectiveController.m_bTugOfWar)
-			return F::NavBotCapture.GetTugOfWarGoal(pLocal, pLocal->m_iTeamNum(), vOut);
-		if (F::GameObjectiveController.m_bPayloadHybrid && F::NavBotCapture.GetControlPointGoal(vLocalOrigin, iEnemyTeam, vOut))
-			return true;
-		return F::NavBotCapture.GetPayloadGoal(pLocal->GetRefEHandle(), vLocalOrigin, iEnemyTeam, vOut);
+			return F::PLController.GetClosestPayloadPos(vLocalOrigin, pLocal->m_iTeamNum(), vOut);
+		if (F::GameObjectiveController.m_bPayloadHybrid)
+		{
+			std::pair<int, Vector> tInfo;
+			if (F::CPController.GetClosestControlPointInfo(vLocalOrigin, iEnemyTeam, tInfo, true))
+			{
+				vOut = tInfo.second;
+				return true;
+			}
+		}
+		return F::PLController.GetClosestPayloadPos(vLocalOrigin, iEnemyTeam, vOut);
 	case TF_GAMETYPE_CTF:
 		return F::GameObjectiveController.m_bHaarp && F::NavBotCapture.GetCtfGoal(pLocal, pLocal->m_iTeamNum(), iEnemyTeam, vOut);
 	default:
@@ -156,7 +173,9 @@ bool CNavBotRoam::RunDefend(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const Vec
 	if (!pClosestNav)
 		return false;
 
+	constexpr float kMaxDefendSpotOffset = 550.f;
 	if (m_pDefendSpotArea && F::NavEngine.IsPathingFor(PriorityListEnum::Patrol)
+		&& m_pDefendSpotArea->m_vCenter.DistToSqr(vTarget) <= kMaxDefendSpotOffset * kMaxDefendSpotOffset
 		&& F::NavEngine.m_vLastDestination.DistToSqr(m_pDefendSpotArea->m_vCenter) <= 128.f * 128.f
 		&& m_pDefendSpotArea->m_vCenter.DistTo(vLocalOrigin) > 250.f)
 	{
@@ -167,18 +186,27 @@ bool CNavBotRoam::RunDefend(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const Vec
 	const auto [pClosestEnemy, flBestDist] = FindClosestThreatToArea(pLocal, pWeapon, pClosestNav);
 
 	Vector vVischeckPoint = {};
-	const bool bVischeck = pClosestEnemy && flBestDist <= 1000.f;
+	const bool bVischeck = pClosestEnemy && flBestDist <= 900.f;
 	if (bVischeck)
 	{
-		vVischeckPoint = pClosestEnemy->GetAbsOrigin();
+		if (!F::BotUtils.GetDormantOrigin(pClosestEnemy->entindex(), &vVischeckPoint))
+			vVischeckPoint = pClosestEnemy->GetAbsOrigin();
 		vVischeckPoint.z += PLAYER_CROUCHED_JUMP_HEIGHT;
 	}
 
-	std::pair<CNavArea*, int> tHidingSpot;
-	if (!NavAreaUtils::FindClosestHidingSpot(pClosestNav, vVischeckPoint, 5, tHidingSpot, bVischeck) || !tHidingSpot.first)
-		return false;
+	CNavArea* pDefendArea = pClosestNav;
+	if (bVischeck)
+	{
+		std::pair<CNavArea*, int> tHidingSpot;
+		if (NavAreaUtils::FindClosestHidingSpot(pClosestNav, vVischeckPoint, 2, tHidingSpot, true)
+			&& tHidingSpot.first
+			&& tHidingSpot.first->m_vCenter.DistToSqr(vTarget) <= kMaxDefendSpotOffset * kMaxDefendSpotOffset)
+		{
+			pDefendArea = tHidingSpot.first;
+		}
+	}
 
-	if (tHidingSpot.first->m_vCenter.DistTo(vLocalOrigin) <= 250.f)
+	if (pDefendArea->m_vCenter.DistTo(vLocalOrigin) <= 250.f)
 	{
 		F::NavEngine.CancelPath();
 		m_pDefendSpotArea = nullptr;
@@ -186,10 +214,10 @@ bool CNavBotRoam::RunDefend(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, const Vec
 		return true;
 	}
 
-	if (!F::NavEngine.NavTo(tHidingSpot.first->m_vCenter, PriorityListEnum::Patrol))
+	if (!F::NavEngine.NavTo(pDefendArea->m_vCenter, PriorityListEnum::Patrol))
 		return false;
 
-	m_pDefendSpotArea = tHidingSpot.first;
+	m_pDefendSpotArea = pDefendArea;
 	m_bDefending = true;
 	return true;
 }
@@ -246,10 +274,17 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 	if (!bHasObjectiveAnchor)
 	{
-		const auto eMode = F::GameObjectiveController.m_eGameMode;
-		bHasObjectiveAnchor = ((eMode == TF_GAMETYPE_PD || eMode == TF_GAMETYPE_RD)
-			&& F::GameObjectiveController.GetBattleAnchor(pLocal->m_iTeamNum(), vObjectiveAnchor))
-			|| F::VSHController.GetPatrolAnchor(pLocal, vObjectiveAnchor);
+		const auto& tMission = F::MissionBoard.GetMission();
+		if (tMission.m_bValid && !tMission.m_vPos.IsZero())
+		{
+			vObjectiveAnchor = tMission.m_vPos;
+			bHasObjectiveAnchor = true;
+		}
+		else
+		{
+			bHasObjectiveAnchor = F::VSHController.GetPatrolAnchor(pLocal, vObjectiveAnchor)
+				|| F::GameObjectiveController.GetBattleAnchor(pLocal->m_iTeamNum(), vObjectiveAnchor);
+		}
 	}
 
 	m_bDefending = false;

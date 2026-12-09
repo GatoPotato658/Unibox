@@ -214,14 +214,15 @@ bool CBotUtils::GetDormantOrigin(int iIndex, Vector* pOut)
 	Vec3 vTracked = {};
 	if (iIndex <= MAX_PLAYERS)
 	{
-		if (F::WorldTracker.GetPlayerOrigin(iIndex, vTracked, 8.f))
+		if (F::WorldTracker.GetPlayerOrigin(iIndex, vTracked, 2.f, nullptr, 3.5f))
 		{
 			if (pOut)
 				*pOut = vTracked;
 			return true;
 		}
+		return false;
 	}
-	else if (F::WorldTracker.GetBuildingOrigin(iIndex, vTracked, 15.f))
+	if (F::WorldTracker.GetBuildingOrigin(iIndex, vTracked, 15.f))
 	{
 		if (pOut)
 			*pOut = vTracked;
@@ -262,7 +263,9 @@ ClosestEnemy_t CBotUtils::UpdateCloseEnemies(CTFPlayer* pLocal, CTFWeaponBase* p
 		if (ShouldTarget(pLocal, pWeapon, iEntIndex) != ShouldTargetEnum::Target)
 			continue;
 
-		Vector vOrigin = pPlayer->GetAbsOrigin();
+		Vector vOrigin = {};
+		if (!GetDormantOrigin(iEntIndex, &vOrigin))
+			continue;
 		const float flDistance = vLocalOrigin.DistTo(vOrigin);
 		const float flScore = bVSHBoss ? F::VSHController.GetHuntScore(pPlayer, flDistance) : flDistance;
 		if (flScore >= flBestScore)

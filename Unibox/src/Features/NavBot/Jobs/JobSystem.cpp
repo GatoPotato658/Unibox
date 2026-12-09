@@ -65,7 +65,7 @@ static auto GetActivePriorityScore(EPriority ePriority, float flScore) -> float
 
 static auto GetProjectileEscapeScore(CTFPlayer* pLocal) -> float
 {
-	if (!pLocal || F::VSHController.IsBossLocal() || !NavJobUtils::HasBlacklist(Vars::Misc::Movement::NavBot::BlacklistEnum::Stickies | Vars::Misc::Movement::NavBot::BlacklistEnum::Projectiles))
+	if (!pLocal || pLocal->IsInvulnerable() || F::VSHController.IsBossLocal() || !NavJobUtils::HasBlacklist(Vars::Misc::Movement::NavBot::BlacklistEnum::Stickies | Vars::Misc::Movement::NavBot::BlacklistEnum::Projectiles))
 		return GetActivePriorityScore(PriorityListEnum::EscapeDanger, 0.f);
 
 	if (F::NavEngine.m_eCurrentPriority > PriorityListEnum::EscapeDanger)
@@ -89,96 +89,22 @@ static auto GetProjectileEscapeScore(CTFPlayer* pLocal) -> float
 
 auto CNavBotJobSystem::GetEscapeDangerScore(CTFPlayer* pLocal) -> float
 {
-	const auto Decline = [this]() -> float
-		{
-			m_bDangerLatch = false;
-			return GetActivePriorityScore(PriorityListEnum::EscapeDanger, 0.f);
-		};
-
-	if (!pLocal || !NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::EscapeDanger))
-		return Decline();
-
-	if (NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::DontEscapeDangerIntel) &&
-		F::GameObjectiveController.m_eGameMode == TF_GAMETYPE_CTF)
-	{
-		const int iEnemyTeam = NavRuntime::GetEnemyTeam(pLocal);
-		if (F::FlagController.GetCarrier(iEnemyTeam) == pLocal->entindex())
-			return Decline();
-	}
-
-	if (F::NavEngine.m_eCurrentPriority == PriorityListEnum::MeleeAttack
-		|| F::NavEngine.m_eCurrentPriority == PriorityListEnum::RunSafeReload)
-		return Decline();
-
-	auto pLocalArea = F::NavEngine.GetLocalNavArea();
-	if (!pLocalArea || NavJobUtils::IsSpawnArea(pLocalArea))
-		return Decline();
-
-	const Hazard_t* pHazard = F::Hazards.GetHazard(pLocalArea);
-	bool bAheadLow = false;
-	if (!pHazard)
-	{
-		const bool bRespectAhead = F::NavEngine.m_eCurrentPriority != PriorityListEnum::Capture
-			|| NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::SafeCapping);
-		if (bRespectAhead)
-		{
-			if (const Hazard_t* pAhead = F::NavBotDanger.GetHazardAhead(pLocal))
-			{
-				if (pAhead->m_eKind != HazardKind::None && pAhead->m_eKind != HazardKind::EnemyDormant)
-				{
-					pHazard = pAhead;
-					bAheadLow = pAhead->m_eKind == HazardKind::SentryLow;
-				}
-			}
-		}
-	}
-	if (!pHazard)
-	{
-		if (!m_bDangerLatch || m_tDangerCommit.Check(1.f))
-			m_bDangerLatch = false;
-		return GetActivePriorityScore(PriorityListEnum::EscapeDanger, 0.f);
-	}
-
-	const float flHealth = NavJobUtils::GetHealthFraction(pLocal);
-	const int iPersonality = Vars::Misc::Movement::NavBot::Personality.Value;
-	const bool bVSHBoss = F::VSHController.IsBossLocal();
-	const float flMedHpThreshold = bVSHBoss ? 0.f : iPersonality == Vars::Misc::Movement::NavBot::PersonalityEnum::Yolo ? 0.25f
-		: iPersonality == Vars::Misc::Movement::NavBot::PersonalityEnum::Cautious ? 0.8f : 0.5f;
-	const float flHighHpThreshold = bVSHBoss ? 0.3f : iPersonality == Vars::Misc::Movement::NavBot::PersonalityEnum::Yolo ? 0.35f : 1.01f;
+	DangerEval_t tEval{};
 	float flScore = 0.f;
-	switch (pHazard->m_eKind)
+	if (F::NavBotDanger.EvaluateDanger(pLocal, tEval))
 	{
-	case HazardKind::Sentry:
-	case HazardKind::Sticky:
-	case HazardKind::EnemyInvuln:
-		flScore = flHealth < flHighHpThreshold ? 1700.f : 0.f;
-		break;
-	case HazardKind::SentryMedium:
-	case HazardKind::EnemyNormal:
-		flScore = flHealth < flMedHpThreshold ? 1425.f : 0.f;
-		break;
-	case HazardKind::SentryLow:
-		flScore = bAheadLow && flHealth < 0.5f ? 1425.f : 0.f;
-		break;
-	case HazardKind::Boss:
-		flScore = 1700.f;
-		break;
-	default:
-		break;
-	}
-
-	if (flScore > 0.f)
-	{
+		flScore = tEval.m_flScore;
 		m_bDangerLatch = true;
 		m_tDangerCommit.Update();
 	}
-	else if (m_bDangerLatch && F::NavEngine.m_eCurrentPriority == PriorityListEnum::EscapeDanger && !m_tDangerCommit.Check(1.f))
-		flScore = 950.f;
+	else if (m_bDangerLatch && F::NavEngine.m_eCurrentPriority == PriorityListEnum::EscapeDanger && !m_tDangerCommit.Check(0.45f))
+	{
+		flScore = 880.f;
+	}
 	else
+	{
 		m_bDangerLatch = false;
-
-	if (flScore <= 0.f && F::NavEngine.m_eCurrentPriority == PriorityListEnum::EscapeDanger)
-		flScore = 300.f;
+	}
 
 	return GetActivePriorityScore(PriorityListEnum::EscapeDanger, flScore);
 }
@@ -363,28 +289,36 @@ static auto GetStayNearScore(CTFPlayer* pLocal, CTFWeaponBase* pWeapon) -> float
 		return GetActivePriorityScore(PriorityListEnum::StayNear, 0.f);
 
 	const auto& tConfig = F::NavBotCore.m_tSelectedConfig;
+	const auto tPers = NavBotConfig::GetPersonality();
+	const int iClass = pLocal->m_iClass();
+
+	if (iClass == TF_CLASS_MEDIC)
+	{
+		auto pMedigun = pLocal->GetWeaponInSlot(SLOT_SECONDARY);
+		if (pMedigun && pMedigun->GetWeaponID() == TF_WEAPON_MEDIGUN
+			&& (pMedigun->As<CWeaponMedigun>()->m_hHealingTarget().Get() || F::BotUtils.HasMedigunTargets(pLocal, pMedigun)))
+			return GetActivePriorityScore(PriorityListEnum::StayNear, 0.f);
+	}
+
 	float flScore = 0.f;
 	if (F::NavBotStayNear.m_iStayNearTargetIdx > 0 &&
 		F::BotUtils.ShouldTarget(pLocal, pWeapon, F::NavBotStayNear.m_iStayNearTargetIdx) == ShouldTargetEnum::Target)
-		flScore = 380.f;
+		flScore = 410.f;
 	else if (F::BotUtils.m_tClosestEnemy.m_pPlayer)
 	{
-		flScore = 340.f;
+		flScore = 360.f;
 		const float flDist = F::BotUtils.m_tClosestEnemy.m_flDist;
 		if (flDist < tConfig.m_flMax)
 			flScore += (tConfig.m_flMax - flDist) * 0.08f;
-		if (tConfig.m_bPreferFar)
-			flScore += 40.f;
+		if (iClass == TF_CLASS_SPY || iClass == TF_CLASS_SCOUT || iClass == TF_CLASS_PYRO)
+			flScore += 45.f;
+		else if (iClass == TF_CLASS_MEDIC)
+			flScore -= 140.f;
 	}
 
 	if (flScore > 0.f)
 	{
-		const int iPersonality = Vars::Misc::Movement::NavBot::Personality.Value;
-		if (iPersonality == Vars::Misc::Movement::NavBot::PersonalityEnum::Yolo)
-			flScore += 120.f;
-		else if (iPersonality == Vars::Misc::Movement::NavBot::PersonalityEnum::Cautious)
-			flScore = std::max(flScore - 100.f, 0.f);
-		flScore += SDK::RandomFloat(-15.f, 15.f);
+		flScore = std::max(0.f, flScore + tPers.m_flStalkScoreBonus + SDK::RandomFloat(-12.f, 12.f));
 	}
 
 	return GetActivePriorityScore(PriorityListEnum::StayNear, flScore);

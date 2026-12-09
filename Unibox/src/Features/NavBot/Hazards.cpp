@@ -1,18 +1,15 @@
 #include "Hazards.h"
 #include "BotUtils.h"
+#include "NavBotCore.h"
 #include "NavEngine.h"
 #include "Objectives.h"
+#include "WorldTracker.h"
 
-static float GetPlayerDangerRadius(int iClass)
+static float GetPlayerDangerRadius(CTFPlayer* pLocal)
 {
-	switch (iClass)
-	{
-	case TF_CLASS_SCOUT:
-	case TF_CLASS_HEAVY:
-	case TF_CLASS_ENGINEER:  return 350.f;
-	case TF_CLASS_SNIPER:    return 600.f;
-	default:                 return 500.f;
-	}
+	if (!pLocal)
+		return 320.f;
+	return F::NavBotCore.m_tSelectedConfig.m_flEnemyHazardRadius;
 }
 
 float CHazards::CostForKind(HazardKind eKind)
@@ -119,6 +116,15 @@ bool CHazards::HasHazard(CNavArea* pArea) const
 	return m_mAreaHazards.contains(pArea);
 }
 
+bool CHazards::HasLethalHazard(CNavArea* pArea) const
+{
+	if (!pArea) return false;
+	const auto it = m_mAreaHazards.find(pArea);
+	if (it == m_mAreaHazards.end() || IsIgnored(it->second))
+		return false;
+	return it->second.m_ePolicy != HazardPolicy::SoftCost || IsLethalHazard(it->second.m_eKind);
+}
+
 void CHazards::UpdateBotStanding(CNavArea* pLocalArea)
 {
 	if (!pLocalArea) { m_pStandingHazardArea = nullptr; return; }
@@ -154,7 +160,7 @@ void CHazards::Update(CTFPlayer* pLocal)
 	m_iLastUpdateTick = I::GlobalVars->tickcount;
 	ExpireStale();
 
-	m_flPlayerScanRadius = GetPlayerDangerRadius(pLocal->m_iClass());
+	m_flPlayerScanRadius = GetPlayerDangerRadius(pLocal);
 
 	if (!F::ZIController.IsZombie())
 	{
@@ -174,45 +180,75 @@ void CHazards::UpdatePlayers(CTFPlayer* pLocal)
 	auto* pMap = F::NavEngine.GetNavMap();
 	if (!pMap || F::VSHController.IsBossLocal()) return;
 
-	const float flRadius = m_flPlayerScanRadius;
+	const bool bStealthedSpy = NavBotConfig::IsStealthedSpy(pLocal);
+	const bool bSquishyLocal = pLocal->GetMaxHealth() <= 150;
+	const int iLocalTeam = pLocal->m_iTeamNum();
+	const int iLocalIdx = pLocal->entindex();
+	const float flCurTime = I::GlobalVars ? I::GlobalVars->curtime : 0.f;
+
 	std::vector<CNavArea*> vAreas;
-	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerEnemy))
+	for (const auto& tTracked : F::WorldTracker.GetPlayers())
 	{
-		auto pPlayer = pEntity->As<CTFPlayer>();
-		if (!pPlayer || !pPlayer->IsAlive() || pPlayer == pLocal || F::VSHController.IsBoss(pPlayer->entindex())) continue;
+		if (!tTracked.IsValid() || tTracked.m_iEntIndex == iLocalIdx || tTracked.m_iTeam == iLocalTeam)
+			continue;
+		if (tTracked.m_iTeam != TF_TEAM_RED && tTracked.m_iTeam != TF_TEAM_BLUE)
+			continue;
+		if (F::VSHController.IsBoss(tTracked.m_iEntIndex))
+			continue;
 
-		const bool bDormant = pPlayer->IsDormant();
-		const bool bInvuln = pPlayer->IsInvulnerable();
+		const bool bDormant = tTracked.m_eSource != TrackSourceEnum::Live;
+		if (bDormant)
+		{
+			const float flMaxAge = tTracked.m_eSource == TrackSourceEnum::EventOrSound ? 3.f : 1.8f;
+			if (tTracked.GetAge(flCurTime) > flMaxAge)
+				continue;
+		}
 
-		HazardKind eKind = bInvuln ? HazardKind::EnemyInvuln
+		auto pClientEnt = I::ClientEntityList->GetClientEntity(tTracked.m_iEntIndex);
+		auto pPlayer = pClientEnt ? pClientEnt->As<CTFPlayer>() : nullptr;
+		const bool bInvulnOrCrit = pPlayer && !bDormant && (pPlayer->IsInvulnerable() || pPlayer->IsCritBoosted());
+
+		if (bStealthedSpy && !bInvulnOrCrit)
+			continue;
+
+		HazardKind eKind = bInvulnOrCrit ? HazardKind::EnemyInvuln
 			: bDormant ? HazardKind::EnemyDormant
 			: HazardKind::EnemyNormal;
 		float flBaseScore = CostForKind(eKind);
+		float flRadius = bInvulnOrCrit ? 550.f : m_flPlayerScanRadius;
 
-		if (pPlayer->m_iClass() == TF_CLASS_SNIPER && !bDormant)
-			flBaseScore *= 2.0f;
-
-		Vector vOrigin = {};
-		if (bDormant)
+		if (!bDormant && pPlayer)
 		{
-			if (!F::BotUtils.GetDormantOrigin(pPlayer->entindex(), &vOrigin))
-				continue;
+			const int iEnemyClass = tTracked.m_iClass;
+			if (iEnemyClass == TF_CLASS_SNIPER)
+				flBaseScore *= 1.6f;
+			else if (iEnemyClass == TF_CLASS_HEAVY && pPlayer->InCond(TF_COND_AIMING))
+			{
+				flBaseScore *= bSquishyLocal ? 1.8f : 1.35f;
+				flRadius = std::max(flRadius, bSquishyLocal ? 450.f : 320.f);
+			}
+			else if (iEnemyClass == TF_CLASS_PYRO && bSquishyLocal)
+			{
+				flBaseScore *= 1.5f;
+				flRadius = std::max(flRadius, 320.f);
+			}
+			else if (iEnemyClass == TF_CLASS_MEDIC)
+			{
+				flBaseScore *= 0.6f;
+				flRadius *= 0.75f;
+			}
 		}
-		else
-		{
-			vOrigin = pPlayer->GetAbsOrigin();
-		}
-		if (vOrigin.IsZero()) continue;
 
-		const Vector vEye = bDormant ? Vector() : pPlayer->GetEyePosition();
+		const Vector& vOrigin = tTracked.m_vOrigin;
+		const Vector vEye = (!bDormant && pPlayer) ? pPlayer->GetEyePosition() : Vector();
 		pMap->CollectAreasAround(vOrigin, flRadius, vAreas);
 		for (auto* pArea : vAreas)
 		{
-			if (!pArea || (!bDormant && !F::NavEngine.IsVectorVisibleNavigation(vEye, pArea->m_vCenter + Vector(0, 0, 40))))
+			if (!pArea || (!bDormant && pPlayer && !F::NavEngine.IsVectorVisibleNavigation(vEye, pArea->m_vCenter + Vector(0, 0, 40))))
 				continue;
 
 			const float flDistFactor = 1.0f - std::clamp(pArea->m_vCenter.DistTo(vOrigin) / flRadius, 0.f, 1.f);
-			RecordHazard(pArea, eKind, HazardPolicy::SoftCost, flBaseScore * (0.5f + 0.5f * flDistFactor), vOrigin, 0);
+			RecordHazard(pArea, eKind, HazardPolicy::SoftCost, flBaseScore * (0.45f + 0.55f * flDistFactor), vOrigin, 0);
 		}
 	}
 }
@@ -324,7 +360,8 @@ void CHazards::UpdateBuildings(CTFPlayer* pLocal)
 
 	const int iNow = I::GlobalVars->tickcount;
 	const int iLocalClass = pLocal->m_iClass();
-	const bool bStrongClass = iLocalClass == TF_CLASS_HEAVY || iLocalClass == TF_CLASS_SOLDIER;
+	const float flHealthFrac = pLocal->GetMaxHealth() > 0 ? static_cast<float>(pLocal->m_iHealth()) / static_cast<float>(pLocal->GetMaxHealth()) : 1.f;
+	const bool bStrongClass = F::NavBotCore.m_tSelectedConfig.m_bIgnoreLowSentries && flHealthFrac >= 0.65f;
 
 	for (auto pEntity : H::Entities.GetGroup(EntityEnum::BuildingEnemy))
 	{

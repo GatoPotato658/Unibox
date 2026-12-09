@@ -37,7 +37,6 @@ private:
 	Timer m_tRevTimer = {};
 	ClosestEnemy_t UpdateCloseEnemies(CTFPlayer* pLocal, CTFWeaponBase* pWeapon);
 
-	bool HasMedigunTargets(CTFPlayer* pLocal, CTFWeaponBase* pWeapon);
 	void UpdateBestSlot(CTFPlayer* pLocal);
 	void DoSlowAim(Vec3& vWishAngles, float flSpeed, Vec3 vPreviousAngles);
 	bool IsSurfaceWalkable(const Vector& vNormal);
@@ -132,6 +131,7 @@ public:
 	ClosestEnemy_t m_tClosestEnemy = {};
 	Vec3 m_vLastAngles = {};
 
+	bool HasMedigunTargets(CTFPlayer* pLocal, CTFWeaponBase* pWeapon);
 	bool ShouldAssist(CTFPlayer* pLocal, int iEntIdx);
 	ShouldTargetEnum::ShouldTargetEnum ShouldTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iEntIdx);
 	ShouldTargetEnum::ShouldTargetEnum ShouldTargetBuilding(CTFPlayer* pLocal, int iEntIdx);

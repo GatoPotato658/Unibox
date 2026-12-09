@@ -2,6 +2,7 @@
 #include "Hazards.h"
 #include "BotUtils.h"
 #include "Objectives.h"
+#include "NavBotConfig.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -294,18 +295,7 @@ SolveContext CMap::BuildSolveContext(bool bIgnoreTraces)
 		? std::clamp(Vars::Misc::Movement::NavBot::MovementVariation.Value / 100.f, 0.f, 1.f)
 		: 0.f;
 	tCtx.m_uRouteSeed = GetRouteSeed(pLocal);
-	switch (Vars::Misc::Movement::NavBot::Personality.Value)
-	{
-	case Vars::Misc::Movement::NavBot::PersonalityEnum::Yolo:
-		tCtx.m_flHazardScale = 0.35f;
-		break;
-	case Vars::Misc::Movement::NavBot::PersonalityEnum::Cautious:
-		tCtx.m_flHazardScale = 2.f;
-		break;
-	default:
-		tCtx.m_flHazardScale = 1.f;
-		break;
-	}
+	tCtx.m_flHazardScale = NavBotConfig::GetPersonality().m_flHazardScale;
 	if (pLocal)
 	{
 		auto pWeaponEntity = pLocal->m_hActiveWeapon().Get();

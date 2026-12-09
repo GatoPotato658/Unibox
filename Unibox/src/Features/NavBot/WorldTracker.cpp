@@ -404,7 +404,12 @@ void CWorldTracker::UpdateSupplies(float flCurTime)
 int CWorldTracker::MatchPayloadPath(int iTeam, const Vec3* pLiveOrigin, float flProgress) const
 {
 	int iBestIdx = -1;
-	float flBestDistSqr = FLT_MAX;
+	float flBestScore = FLT_MAX;
+
+	auto pObjRes = H::Entities.GetObjectiveResource();
+	const bool bMiniRounds = pObjRes && pObjRes->m_bPlayingMiniRounds();
+	const int iNumCP = pObjRes ? std::clamp(pObjRes->m_iNumControlPoints(), 0, MAX_CONTROL_POINTS) : 0;
+
 	for (size_t i = 0; i < G::PayloadPathStorage.size(); ++i)
 	{
 		const auto& tPath = G::PayloadPathStorage[i];
@@ -415,16 +420,35 @@ int CWorldTracker::MatchPayloadPath(int iTeam, const Vec3* pLiveOrigin, float fl
 		{
 			const Vec3 vEval = tPath.EvalProgress(flProgress);
 			const float flDistSqr = vEval.DistToSqr(*pLiveOrigin);
-			if (flDistSqr < flBestDistSqr)
+			if (flDistSqr < flBestScore)
 			{
-				flBestDistSqr = flDistSqr;
+				flBestScore = flDistSqr;
 				iBestIdx = static_cast<int>(i);
 			}
+			continue;
 		}
-		else if (iBestIdx == -1 || (!tPath.m_bStartDisabled && G::PayloadPathStorage[iBestIdx].m_bStartDisabled))
+
+		if (bMiniRounds && iNumCP > 0 && !tPath.m_vPoints.empty())
 		{
-			iBestIdx = static_cast<int>(i);
+			float flMinCpDistSqr = FLT_MAX;
+			for (int cp = 0; cp < iNumCP; ++cp)
+			{
+				if (!pObjRes->m_bInMiniRound(cp))
+					continue;
+				const Vec3 vCpPos = pObjRes->m_vCPPositions(cp);
+				for (const auto& vPt : tPath.m_vPoints)
+					flMinCpDistSqr = std::min(flMinCpDistSqr, vPt.DistToSqr(vCpPos));
+			}
+			if (flMinCpDistSqr < flBestScore)
+			{
+				flBestScore = flMinCpDistSqr;
+				iBestIdx = static_cast<int>(i);
+			}
+			continue;
 		}
+
+		if (iBestIdx == -1 || (!tPath.m_bStartDisabled && G::PayloadPathStorage[iBestIdx].m_bStartDisabled))
+			iBestIdx = static_cast<int>(i);
 	}
 	return iBestIdx;
 }
@@ -900,14 +924,18 @@ const TrackedPlayer_t* CWorldTracker::GetPlayer(int iEntIndex) const
 	return &m_aPlayers[iEntIndex];
 }
 
-bool CWorldTracker::GetPlayerOrigin(int iEntIndex, Vec3& vOut, float flMaxDormantAge, TrackSourceEnum::TrackSourceEnum* pSourceOut) const
+bool CWorldTracker::GetPlayerOrigin(int iEntIndex, Vec3& vOut, float flMaxDormantAge, TrackSourceEnum::TrackSourceEnum* pSourceOut, float flMaxSoundAge) const
 {
 	const auto* pRec = GetPlayer(iEntIndex);
 	if (!pRec || !pRec->IsValid())
 		return false;
 
-	if (pRec->m_eSource != TrackSourceEnum::Live && I::GlobalVars && pRec->GetAge(I::GlobalVars->curtime) > flMaxDormantAge)
-		return false;
+	if (pRec->m_eSource != TrackSourceEnum::Live && I::GlobalVars)
+	{
+		const float flLimit = pRec->m_eSource == TrackSourceEnum::EventOrSound ? flMaxSoundAge : flMaxDormantAge;
+		if (pRec->GetAge(I::GlobalVars->curtime) > flLimit)
+			return false;
+	}
 
 	vOut = pRec->m_vOrigin;
 	if (pSourceOut)

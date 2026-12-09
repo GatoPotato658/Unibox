@@ -1,6 +1,8 @@
 #include "NavBotJobs.h"
 #include "../NavBotCore.h"
+#include "../NavBotConfig.h"
 #include "../Hazards.h"
+#include "../WorldTracker.h"
 #include "../../World/World.h"
 #include "../../Players/PlayerUtils.h"
 
@@ -12,13 +14,15 @@ struct StalkProfile_t
 	float m_flLeadBase = 0.18f;
 	float m_flAheadDistance = 0.f;
 	float m_flSideDistance = 0.f;
-	float m_flRangeWeight = 1.4f;
-	float m_flAnchorWeight = 0.9f;
-	float m_flTravelWeight = 0.12f;
-	float m_flHazardWeight = 0.08f;
-	float m_flCoverWeight = 1.f;
+	float m_flRangeWeight = 1.5f;
+	float m_flAnchorWeight = 0.85f;
+	float m_flTravelWeight = 0.14f;
+	float m_flHazardWeight = 0.10f;
+	float m_flCoverWeight = 0.55f;
+	float m_flHighGroundWeight = 0.f;
+	float m_flRepathInterval = 0.45f;
 	bool m_bPreferAhead = true;
-	bool m_bPreferSightline = false;
+	bool m_bPreferSightline = true;
 	bool m_bPreferBackstab = false;
 };
 
@@ -30,98 +34,33 @@ struct StalkCandidate_t
 
 static StalkProfile_t GetStalkProfile(CTFPlayer* pLocal)
 {
-	StalkProfile_t tProfile{};
-	if (!pLocal)
-		return tProfile;
+	const auto& tCfg = F::NavBotCore.m_tSelectedConfig;
+	const auto tPers = NavBotConfig::GetPersonality();
 
-	const bool bHuntsman = G::SavedWepIds[SLOT_PRIMARY] == TF_WEAPON_COMPOUND_BOW;
-	switch (pLocal->m_iClass())
+	StalkProfile_t tProfile{};
+	tProfile.m_flMinRadius = std::max(30.f, tCfg.m_flMinFullDanger * (tPers.m_flRangeScale < 1.f ? 0.85f : tPers.m_flRangeScale));
+	tProfile.m_flPreferredRadius = std::clamp(tCfg.m_flPreferredRange * tPers.m_flRangeScale, tProfile.m_flMinRadius, tCfg.m_flMax);
+	tProfile.m_flMaxRadius = std::max(tProfile.m_flPreferredRadius + 180.f, tCfg.m_flMax);
+	tProfile.m_flLeadBase = tCfg.m_flLeadBase;
+	tProfile.m_flAheadDistance = tCfg.m_flAheadDistance;
+	tProfile.m_flSideDistance = tCfg.m_flSideDistance;
+	tProfile.m_flRangeWeight = tCfg.m_flRangeWeight;
+	tProfile.m_flAnchorWeight = tCfg.m_flAnchorWeight;
+	tProfile.m_flTravelWeight = tCfg.m_flTravelWeight;
+	tProfile.m_flHazardWeight = tCfg.m_flHazardWeight * tPers.m_flHazardScale;
+	tProfile.m_flCoverWeight = tCfg.m_flCoverWeight * tPers.m_flCoverScale;
+	tProfile.m_flHighGroundWeight = tCfg.m_flHighGroundWeight;
+	tProfile.m_flRepathInterval = tCfg.m_flRepathInterval;
+	tProfile.m_bPreferAhead = tCfg.m_bPreferAhead;
+	tProfile.m_bPreferSightline = tCfg.m_bPreferSightline;
+	tProfile.m_bPreferBackstab = tCfg.m_bPreferBackstab;
+
+	if (pLocal && NavJobUtils::GetHealthFraction(pLocal) < tCfg.m_flBaseRetreatHp + 0.15f)
 	{
-	case TF_CLASS_SCOUT:
-		tProfile.m_flPreferredRadius = 210.f;
-		tProfile.m_flMinRadius = 80.f;
-		tProfile.m_flMaxRadius = 520.f;
-		tProfile.m_flLeadBase = 0.13f;
-		tProfile.m_flAheadDistance = 70.f;
-		tProfile.m_flSideDistance = 90.f;
-		break;
-	case TF_CLASS_SOLDIER:
-		tProfile.m_flPreferredRadius = 430.f;
-		tProfile.m_flMinRadius = 220.f;
-		tProfile.m_flMaxRadius = 820.f;
-		tProfile.m_flLeadBase = 0.21f;
-		tProfile.m_flAheadDistance = 120.f;
-		tProfile.m_flSideDistance = 110.f;
-		break;
-	case TF_CLASS_PYRO:
-		tProfile.m_flPreferredRadius = 115.f;
-		tProfile.m_flMinRadius = 45.f;
-		tProfile.m_flMaxRadius = 330.f;
-		tProfile.m_flLeadBase = 0.12f;
-		tProfile.m_flAheadDistance = 45.f;
-		tProfile.m_flSideDistance = 55.f;
-		tProfile.m_flRangeWeight = 2.4f;
-		break;
-	case TF_CLASS_DEMOMAN:
-		tProfile.m_flPreferredRadius = 470.f;
-		tProfile.m_flMinRadius = 260.f;
-		tProfile.m_flMaxRadius = 900.f;
-		tProfile.m_flLeadBase = 0.22f;
-		tProfile.m_flAheadDistance = 130.f;
-		tProfile.m_flSideDistance = 130.f;
-		break;
-	case TF_CLASS_HEAVY:
-		tProfile.m_flPreferredRadius = 240.f;
-		tProfile.m_flMinRadius = 110.f;
-		tProfile.m_flMaxRadius = 620.f;
-		tProfile.m_flLeadBase = 0.17f;
-		tProfile.m_flAheadDistance = 85.f;
-		tProfile.m_flSideDistance = 90.f;
-		break;
-	case TF_CLASS_ENGINEER:
-		tProfile.m_flPreferredRadius = G::SavedDefIndexes[SLOT_MELEE] == Engi_t_TheGunslinger ? 150.f : 260.f;
-		tProfile.m_flMinRadius = 90.f;
-		tProfile.m_flMaxRadius = 650.f;
-		tProfile.m_flLeadBase = 0.16f;
-		tProfile.m_flAheadDistance = 60.f;
-		tProfile.m_flSideDistance = 100.f;
-		break;
-	case TF_CLASS_MEDIC:
-		tProfile.m_flPreferredRadius = 360.f;
-		tProfile.m_flMinRadius = 180.f;
-		tProfile.m_flMaxRadius = 760.f;
-		tProfile.m_flLeadBase = 0.18f;
-		tProfile.m_flAheadDistance = 70.f;
-		tProfile.m_flSideDistance = 120.f;
-		break;
-	case TF_CLASS_SNIPER:
-		tProfile.m_flPreferredRadius = bHuntsman ? 620.f : 920.f;
-		tProfile.m_flMinRadius = 420.f;
-		tProfile.m_flMaxRadius = 1600.f;
-		tProfile.m_flLeadBase = bHuntsman ? 0.28f : 0.38f;
-		tProfile.m_flAheadDistance = 220.f;
-		tProfile.m_flSideDistance = 180.f;
-		tProfile.m_flCoverWeight = 0.45f;
-		tProfile.m_bPreferSightline = true;
-		break;
-	case TF_CLASS_SPY:
-		tProfile.m_flPreferredRadius = 120.f;
-		tProfile.m_flMinRadius = 55.f;
-		tProfile.m_flMaxRadius = 420.f;
-		tProfile.m_flLeadBase = 0.14f;
-		tProfile.m_flAheadDistance = -80.f;
-		tProfile.m_flSideDistance = 65.f;
-		tProfile.m_flRangeWeight = 2.1f;
-		tProfile.m_bPreferAhead = false;
-		tProfile.m_bPreferBackstab = true;
-		break;
-	default:
-		break;
+		tProfile.m_flPreferredRadius = std::min(tProfile.m_flMaxRadius, tProfile.m_flPreferredRadius * 1.25f);
+		tProfile.m_flCoverWeight *= 1.4f;
 	}
 
-	tProfile.m_flPreferredRadius = std::clamp(tProfile.m_flPreferredRadius, F::NavBotCore.m_tSelectedConfig.m_flMinFullDanger, F::NavBotCore.m_tSelectedConfig.m_flMax);
-	tProfile.m_flMinRadius = std::clamp(tProfile.m_flMinRadius, F::NavBotCore.m_tSelectedConfig.m_flMinFullDanger, tProfile.m_flPreferredRadius);
-	tProfile.m_flMaxRadius = std::clamp(tProfile.m_flMaxRadius, tProfile.m_flPreferredRadius, F::NavBotCore.m_tSelectedConfig.m_flMax);
 	return tProfile;
 }
 
@@ -132,7 +71,7 @@ static float GetStalkLeadTime(const StalkProfile_t& tProfile, float flTargetDist
 	if (flTargetSpeed < 25.f)
 		flLeadTime *= 0.6f;
 
-	return std::clamp(flLeadTime, 0.08f, 0.55f);
+	return std::clamp(flLeadTime, 0.08f, 0.50f);
 }
 
 static bool TraceVisible(const Vector& vFrom, const Vector& vTo)
@@ -157,15 +96,15 @@ static float GetHidingSpotCoverScore(CNavArea* pArea, const Vector& vTargetOrigi
 			continue;
 
 		if (tHidingSpot.HasGoodCover())
-			flScore -= bPreferSightline ? 30.f : 120.f;
+			flScore -= bPreferSightline ? 25.f : 90.f;
 		if (tHidingSpot.IsGoodSniperSpot())
-			flScore += bPreferSightline ? -90.f : 20.f;
+			flScore += bPreferSightline ? -80.f : 20.f;
 		if (tHidingSpot.IsIdealSniperSpot())
-			flScore += bPreferSightline ? -140.f : 30.f;
+			flScore += bPreferSightline ? -130.f : 30.f;
 		if (tHidingSpot.IsExposed())
-			flScore += bPreferSightline ? -20.f : 100.f;
+			flScore += bPreferSightline ? 0.f : 80.f;
 		if (!TraceVisible(vTargetOrigin, tHidingSpot.m_vPos + Vector(0.f, 0.f, PLAYER_CROUCHED_JUMP_HEIGHT)))
-			flScore += bPreferSightline ? 140.f : -70.f;
+			flScore += bPreferSightline ? 95.f : -65.f;
 	}
 	return flScore;
 }
@@ -196,12 +135,12 @@ static float GetFaceCoverScore(std::unordered_map<uint64_t, CoverCache_t>& tCove
 
 		const float flFacing = vNormal.Dot(vToTarget);
 		if (flFacing > 0.25f)
-			flScore -= bPreferSightline ? 8.f : 28.f;
+			flScore -= bPreferSightline ? 6.f : 24.f;
 		else if (flFacing < -0.25f)
 			flScore += bPreferSightline ? 4.f : 12.f;
 	}
 
-	flScore = std::clamp(flScore, -180.f, 140.f);
+	flScore = std::clamp(flScore, -140.f, 120.f);
 	tCoverCache[uKey] = { iNow, flScore };
 	return flScore;
 }
@@ -213,11 +152,49 @@ static float GetBackstabScore(const Vector& vAreaOrigin, const Vector& vTargetOr
 
 	Vector vToArea = NavJobUtils::NormalizePlanar(vAreaOrigin - vTargetOrigin);
 	if (vToArea.IsZero())
-		return 240.f;
+		return 180.f;
 
 	const float flBehindDot = vToArea.Dot(vTargetForward * -1.f);
 	const float flSideDot = std::fabs(vToArea.Dot(Vector(-vTargetForward.y, vTargetForward.x, 0.f)));
-	return (1.f - std::clamp(flBehindDot, -1.f, 1.f)) * 280.f + flSideDot * 45.f;
+	float flPenalty = (1.f - std::clamp(flBehindDot, -1.f, 1.f)) * 340.f + flSideDot * 40.f;
+	if (flBehindDot < -0.35f)
+		flPenalty += 220.f;
+	return flPenalty;
+}
+
+static float GetTargetMatchupWeight(int iLocalClass, int iEnemyClass, float flDist)
+{
+	float flWeight = flDist;
+	switch (iLocalClass)
+	{
+	case TF_CLASS_SPY:
+		if (iEnemyClass == TF_CLASS_SNIPER || iEnemyClass == TF_CLASS_HEAVY || iEnemyClass == TF_CLASS_MEDIC)
+			flWeight -= 320.f;
+		else if (iEnemyClass == TF_CLASS_PYRO)
+			flWeight += 420.f;
+		break;
+	case TF_CLASS_SCOUT:
+		if (iEnemyClass == TF_CLASS_SNIPER || iEnemyClass == TF_CLASS_MEDIC || iEnemyClass == TF_CLASS_DEMOMAN)
+			flWeight -= 220.f;
+		else if (iEnemyClass == TF_CLASS_HEAVY)
+			flWeight += 260.f;
+		break;
+	case TF_CLASS_PYRO:
+		if (iEnemyClass == TF_CLASS_SPY || iEnemyClass == TF_CLASS_SOLDIER || iEnemyClass == TF_CLASS_DEMOMAN)
+			flWeight -= 180.f;
+		else if (iEnemyClass == TF_CLASS_HEAVY)
+			flWeight += 280.f;
+		break;
+	case TF_CLASS_SNIPER:
+		if (iEnemyClass == TF_CLASS_HEAVY || iEnemyClass == TF_CLASS_MEDIC || iEnemyClass == TF_CLASS_SNIPER)
+			flWeight -= 300.f;
+		break;
+	default:
+		if (iEnemyClass == TF_CLASS_MEDIC)
+			flWeight -= 180.f;
+		break;
+	}
+	return flWeight;
 }
 
 bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iEntIndex)
@@ -235,18 +212,19 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 	if (!pLocalArea)
 		return false;
 
+	const StalkProfile_t tProfile = GetStalkProfile(pLocal);
 	vOrigin.z += PLAYER_CROUCHED_JUMP_HEIGHT;
 	Vector vTargetOrigin = vOrigin;
 
 	Vector vTargetVelocity{};
-	if (pPlayer && !pPlayer->IsDormant())
+	if (const auto* pTracked = F::WorldTracker.GetPlayer(iEntIndex); pTracked && pTracked->IsValid())
+		vTargetVelocity = pTracked->m_vVelocity;
+	else if (pPlayer && !pPlayer->IsDormant())
 		vTargetVelocity = pPlayer->GetAbsVelocity();
 	vTargetVelocity.z = 0.f;
 
 	const float flTargetDistance = vTargetOrigin.DistTo(pLocal->GetAbsOrigin());
 	const float flTargetSpeed = vTargetVelocity.Length2D();
-
-	const StalkProfile_t tProfile = GetStalkProfile(pLocal);
 	const float flLeadTime = GetStalkLeadTime(tProfile, flTargetDistance, flTargetSpeed);
 	const Vector vPredictedOrigin = vTargetOrigin + vTargetVelocity * flLeadTime;
 
@@ -274,8 +252,9 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 	if (!pNavMap)
 		return false;
 
+	const float flSearchRadius = std::min(tProfile.m_flMaxRadius + 220.f, 2200.f);
 	std::vector<CNavArea*> vNearAreas;
-	pNavMap->CollectAreasAround(vPredictedOrigin, tProfile.m_flMaxRadius + 256.f, vNearAreas);
+	pNavMap->CollectAreasAround(vPredictedOrigin, flSearchRadius, vNearAreas);
 
 	std::vector<StalkCandidate_t> vCandidates{};
 	vCandidates.reserve(vNearAreas.size());
@@ -286,28 +265,39 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 			continue;
 
 		const Vector& vAreaOrigin = pArea->m_vCenter;
-
 		const float flDistToPredicted = vAreaOrigin.DistTo(vPredictedOrigin);
 		if (flDistToPredicted < tProfile.m_flMinRadius || flDistToPredicted > tProfile.m_flMaxRadius)
+			continue;
+
+		const float flHazardCost = F::Hazards.GetCost(pArea);
+		if (!std::isfinite(flHazardCost))
 			continue;
 
 		const float flRangePenalty = std::fabs(flDistToPredicted - tProfile.m_flPreferredRadius);
 		const float flAnchorPenalty = vAreaOrigin.DistTo(vAnchor) * tProfile.m_flAnchorWeight;
 		const float flTravelPenalty = pLocalArea->m_vCenter.DistTo(vAreaOrigin);
-		const float flHazardCost = F::Hazards.GetCost(pArea);
-		if (!std::isfinite(flHazardCost))
-			continue;
 
 		float flAheadPenalty = 0.f;
 		if (!vForward.IsZero())
 		{
 			Vector vToArea = NavJobUtils::NormalizePlanar(vAreaOrigin - vPredictedOrigin);
 			float flAheadDot = std::clamp(vToArea.Dot(vForward), -1.f, 1.f);
-			flAheadPenalty = tProfile.m_bPreferAhead ? (1.f - flAheadDot) * 120.f : (1.f + flAheadDot) * 120.f;
+			flAheadPenalty = tProfile.m_bPreferAhead ? (1.f - flAheadDot) * 90.f : (1.f + flAheadDot) * 90.f;
 		}
 
-		float flScore = flRangePenalty * tProfile.m_flRangeWeight + flAnchorPenalty + flTravelPenalty * tProfile.m_flTravelWeight + flAheadPenalty;
-		flScore += std::clamp(flHazardCost, 0.f, 8000.f) * tProfile.m_flHazardWeight;
+		float flHighGroundBonus = 0.f;
+		if (tProfile.m_flHighGroundWeight > 0.f)
+		{
+			const float flDeltaZ = std::clamp(vAreaOrigin.z - (vOrigin.z - PLAYER_CROUCHED_JUMP_HEIGHT), -160.f, 220.f);
+			flHighGroundBonus = -flDeltaZ * tProfile.m_flHighGroundWeight;
+		}
+
+		float flScore = flRangePenalty * tProfile.m_flRangeWeight
+			+ flAnchorPenalty
+			+ flTravelPenalty * tProfile.m_flTravelWeight
+			+ flAheadPenalty
+			+ flHighGroundBonus;
+		flScore += std::clamp(flHazardCost, 0.f, 6000.f) * tProfile.m_flHazardWeight;
 		if (tProfile.m_bPreferBackstab)
 			flScore += GetBackstabScore(vAreaOrigin, vPredictedOrigin, vForward);
 
@@ -317,7 +307,7 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 	if (vCandidates.empty())
 		return false;
 
-	const size_t nTraceCandidates = std::min<size_t>(vCandidates.size(), 28);
+	const size_t nTraceCandidates = std::min<size_t>(vCandidates.size(), 24);
 	std::partial_sort(vCandidates.begin(), vCandidates.begin() + nTraceCandidates, vCandidates.end(), [](const StalkCandidate_t& a, const StalkCandidate_t& b) -> bool
 		{
 			return a.m_flScore < b.m_flScore;
@@ -328,21 +318,28 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 	for (size_t i = 0; i < nTraceCandidates; i++)
 		vCostTargets.push_back(vCandidates[i].m_pArea);
 	std::vector<float> vPathCost;
-	F::NavEngine.GetPathCostField(pLocalArea, vPathCost, 8000.f, &vCostTargets);
+	F::NavEngine.GetPathCostField(pLocalArea, vPathCost, 6500.f, &vCostTargets);
 
 	for (size_t i = 0; i < nTraceCandidates; i++)
 	{
 		StalkCandidate_t& tCandidate = vCandidates[i];
 		Vector vAreaOrigin = tCandidate.m_pArea->m_vCenter + Vector(0.f, 0.f, PLAYER_CROUCHED_JUMP_HEIGHT);
 		const bool bVisible = TraceVisible(vTargetOrigin, vAreaOrigin);
-		tCandidate.m_flScore += bVisible == tProfile.m_bPreferSightline ? -160.f : 180.f;
-		tCandidate.m_flScore += GetHidingSpotCoverScore(tCandidate.m_pArea, vTargetOrigin, tProfile.m_bPreferSightline) * tProfile.m_flCoverWeight;
+		if (tProfile.m_bPreferSightline)
+			tCandidate.m_flScore += bVisible ? -240.f : 260.f;
+		else if (tProfile.m_bPreferBackstab)
+			tCandidate.m_flScore += bVisible ? -60.f : 40.f;
+		else
+			tCandidate.m_flScore += bVisible ? 80.f : -90.f;
+
+		if (tProfile.m_flCoverWeight > 0.f)
+			tCandidate.m_flScore += GetHidingSpotCoverScore(tCandidate.m_pArea, vTargetOrigin, tProfile.m_bPreferSightline) * tProfile.m_flCoverWeight;
 
 		const float flPathCost = F::NavEngine.GetFieldCost(vPathCost, tCandidate.m_pArea);
 		if (!std::isfinite(flPathCost) || flPathCost >= FLT_MAX)
 			tCandidate.m_flScore += 100000.f;
 		else
-			tCandidate.m_flScore += std::clamp(flPathCost, 0.f, 6000.f) * 0.05f;
+			tCandidate.m_flScore += std::clamp(flPathCost, 0.f, 5000.f) * 0.08f;
 	}
 
 	std::sort(vCandidates.begin(), vCandidates.begin() + nTraceCandidates, [](const StalkCandidate_t& a, const StalkCandidate_t& b) -> bool
@@ -361,9 +358,9 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 
 	if (NavJobUtils::TryNavToAreaScores(vGoodAreas, PriorityListEnum::StayNear))
 	{
-		m_iStayNearTargetIdx = pEntity->entindex();
+		m_iStayNearTargetIdx = iEntIndex;
 		if (auto pPlayerResource = H::Entities.GetResource())
-			m_sFollowTargetName = SDK::ConvertUtf8ToWide(pPlayerResource->GetName(pEntity->entindex()));
+			m_sFollowTargetName = SDK::ConvertUtf8ToWide(pPlayerResource->GetName(iEntIndex));
 		return true;
 	}
 
@@ -380,11 +377,12 @@ bool CNavBotStayNear::IsAreaValidForStayNear(Vector vEntOrigin, CNavArea* pArea,
 	auto vAreaOrigin = pArea->m_vCenter;
 	vAreaOrigin.z += PLAYER_CROUCHED_JUMP_HEIGHT;
 
+	const auto& tCfg = F::NavBotCore.m_tSelectedConfig;
 	const float flDist = vEntOrigin.DistTo(vAreaOrigin);
-	if (flDist < F::NavBotCore.m_tSelectedConfig.m_flMinFullDanger || flDist > F::NavBotCore.m_tSelectedConfig.m_flMax)
+	if (flDist < tCfg.m_flMinFullDanger * 0.8f || flDist > tCfg.m_flMax)
 		return false;
 
-	return !F::Hazards.HasHazard(pArea);
+	return !F::Hazards.HasLethalHazard(pArea);
 }
 
 bool CNavBotStayNear::IsStayNearTargetValid(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iEntIndex)
@@ -392,7 +390,17 @@ bool CNavBotStayNear::IsStayNearTargetValid(CTFPlayer* pLocal, CTFWeaponBase* pW
 	if (!pLocal || iEntIndex <= 0 || iEntIndex == pLocal->entindex())
 		return false;
 
-	return F::BotUtils.ShouldTarget(pLocal, pWeapon, iEntIndex) == ShouldTargetEnum::Target;
+	if (F::BotUtils.ShouldTarget(pLocal, pWeapon, iEntIndex) != ShouldTargetEnum::Target)
+		return false;
+
+	Vector vOrigin;
+	if (!F::BotUtils.GetDormantOrigin(iEntIndex, &vOrigin))
+		return false;
+
+	if (auto pArea = F::NavEngine.FindClosestNavArea(vOrigin, false); pArea && NavJobUtils::IsSpawnArea(pArea))
+		return false;
+
+	return true;
 }
 
 void CNavBotStayNear::Reset()
@@ -416,7 +424,8 @@ bool CNavBotStayNear::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 		return false;
 	}
 
-	if (!m_tCooldown.Run(F::NavBotCore.m_tSelectedConfig.m_bPreferFar ? 2.f : 0.5f))
+	const auto& tCfg = F::NavBotCore.m_tSelectedConfig;
+	if (!m_tCooldown.Run(tCfg.m_flRepathInterval))
 		return F::NavEngine.m_eCurrentPriority == PriorityListEnum::StayNear;
 
 	if (F::NavEngine.m_eCurrentPriority > PriorityListEnum::StayNear)
@@ -438,14 +447,19 @@ bool CNavBotStayNear::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 				if (vCrumbs.size() > 2 && IsAreaValidForStayNear(vOrigin, vCrumbs[vCrumbs.size() - 2].m_pNavArea))
 					return true;
 			}
-			else if (F::NavBotCore.m_tSelectedConfig.m_bPreferFar && IsAreaValidForStayNear(vOrigin, F::NavEngine.GetLocalNavArea()))
-				return true;
+			else if (tCfg.m_bPreferFar && IsAreaValidForStayNear(vOrigin, F::NavEngine.GetLocalNavArea()))
+			{
+				const Vector vEye = pLocal->GetEyePosition();
+				const Vector vTargetEye = vOrigin + Vector(0.f, 0.f, PLAYER_CROUCHED_JUMP_HEIGHT);
+				if (TraceVisible(vEye, vTargetEye))
+					return true;
+			}
 		}
 
 		if (StayNearTarget(pLocal, pWeapon, m_iStayNearTargetIdx))
 			return true;
 
-		if (!m_tInvalidTarget.Check(0.75f))
+		if (!m_tInvalidTarget.Check(0.6f))
 			return F::NavEngine.m_eCurrentPriority == PriorityListEnum::StayNear;
 	}
 
@@ -455,6 +469,11 @@ bool CNavBotStayNear::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 	F::NavEngine.CancelPathIf(PriorityListEnum::StayNear);
 
 	const int iDefaultPriority = F::PlayerUtils.m_vTags[F::PlayerUtils.TagToIndex(DEFAULT_TAG)].m_iPriority;
+	const int iLocalClass = pLocal->m_iClass();
+	const int iLocalTeam = pLocal->m_iTeamNum();
+	const int iLocalIdx = pLocal->entindex();
+	const Vector vLocalOrigin = pLocal->GetAbsOrigin();
+
 	std::vector<std::pair<int, float>> vPriorityPlayers{};
 	std::vector<std::pair<int, float>> vSortedPlayers{};
 	auto TryCandidates = [&](std::vector<std::pair<int, float>>& vCandidates) -> bool
@@ -467,7 +486,7 @@ bool CNavBotStayNear::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 					return a.second < b.second;
 				});
 
-			if (m_iStayNearTargetIdx != -1 && !m_tTargetSwitch.Check(1.0f) && vCandidates.front().first != m_iStayNearTargetIdx)
+			if (m_iStayNearTargetIdx != -1 && !m_tTargetSwitch.Check(0.8f) && vCandidates.front().first != m_iStayNearTargetIdx)
 				return F::NavEngine.m_eCurrentPriority == PriorityListEnum::StayNear;
 
 			for (auto iIdx : vCandidates | std::views::keys)
@@ -484,28 +503,31 @@ bool CNavBotStayNear::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 			return false;
 		};
 
-	for (const auto& pEntity : H::Entities.GetGroup(EntityEnum::PlayerEnemy))
+	for (const auto& tTracked : F::WorldTracker.GetPlayers())
 	{
-		auto iPlayerIdx = pEntity->entindex();
+		if (!tTracked.IsValid() || tTracked.m_iEntIndex == iLocalIdx || tTracked.m_iTeam == iLocalTeam)
+			continue;
+		if (tTracked.m_iTeam != TF_TEAM_RED && tTracked.m_iTeam != TF_TEAM_BLUE)
+			continue;
+
+		const int iPlayerIdx = tTracked.m_iEntIndex;
 		if (!IsStayNearTargetValid(pLocal, pWeapon, iPlayerIdx))
 			continue;
 
-		Vector vOrigin;
-		if (!F::BotUtils.GetDormantOrigin(iPlayerIdx, &vOrigin))
-			continue;
+		const float flDistance = tTracked.m_vOrigin.DistTo(vLocalOrigin);
+		float flScore = GetTargetMatchupWeight(iLocalClass, tTracked.m_iClass, flDistance);
+		if (tTracked.m_eSource != TrackSourceEnum::Live)
+			flScore += 550.f;
 
-		const float flDistance = vOrigin.DistTo(pLocal->GetAbsOrigin());
 		if (H::Entities.GetPriority(iPlayerIdx) > iDefaultPriority)
-		{
-			vPriorityPlayers.push_back({ iPlayerIdx, flDistance });
-			continue;
-		}
-		vSortedPlayers.push_back({ iPlayerIdx, flDistance });
+			vPriorityPlayers.push_back({ iPlayerIdx, flScore });
+		else
+			vSortedPlayers.push_back({ iPlayerIdx, flScore });
 	}
 
 	if (TryCandidates(vPriorityPlayers) || TryCandidates(vSortedPlayers))
 		return true;
 
-	m_tCooldown += 3.f;
+	m_tCooldown += 1.5f;
 	return false;
 }
