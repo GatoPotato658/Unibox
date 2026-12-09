@@ -693,7 +693,7 @@ DropdownHint_t CMap::HandleDropdown(CNavArea* pCurrentArea, CNavArea* pNextArea,
 	}
 	else
 	{
-		static constexpr std::array<Vector, 4> aDirNormals = { {
+		static const std::array<Vector, 4> aDirNormals = { {
 			{ 0.f, -1.f, 0.f },
 			{ 1.f, 0.f, 0.f },
 			{ 0.f, 1.f, 0.f },
