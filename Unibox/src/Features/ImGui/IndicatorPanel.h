@@ -247,7 +247,7 @@ static inline void DrawIndicatorPanel(
 		uBarBackground);
 
 	float flClampedProgress = std::clamp(flProgress, 0.f, 1.f);
-	int iBarWidth = static_cast<int>(std::ceil(flPanelWidth * flClampedProgress));
+	int iBarWidth = static_cast<int>(std::round(flPanelWidth * flClampedProgress));
 	if (iBarWidth > 0)
 	{
 		const ImU32 uBarBlack = IM_COL32(0, 0, 0, tBarColor.a);

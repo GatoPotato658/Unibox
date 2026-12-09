@@ -615,6 +615,10 @@ void CGroups::UpdateValues()
 {
 	std::scoped_lock tBindsLock(F::Binds.m_mMutex);
 	auto tGroupsLock = LockEditable();
+	if (m_vGroupNames.size() == m_vGroups.size()
+		&& std::equal(m_vGroups.begin(), m_vGroups.end(), m_vGroupNames.begin(),
+			[](const Group_t& tGroup, const std::string& sName) { return tGroup.m_sName == sName; }))
+		return;
 	auto& vValues = Vars::ESP::ActiveGroups.m_vValues;
 	vValues.clear();
 	m_vGroupNames.clear();

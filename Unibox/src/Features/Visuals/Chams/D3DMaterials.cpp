@@ -1062,8 +1062,11 @@ namespace
 
 void CD3DMaterials::Initialize(IDirect3DDevice9* pDevice)
 {
+	const auto generation = s_Generation.load(std::memory_order_acquire);
+	if (s_InitializationGeneration.load(std::memory_order_acquire) == generation)
+		return;
 	if (I::MaterialSystem && I::MaterialSystem->GetRenderBackend() == RENDER_BACKEND_D3D9)
-		InitializeResources(pDevice, s_Generation.load(std::memory_order_acquire));
+		InitializeResources(pDevice, generation);
 }
 
 bool CD3DMaterials::PrepareGeometry(const DrawModelState_t& state, const ModelRenderInfo_t& info, GeometryRef& outGeometry, bool& outNeedsFallback)

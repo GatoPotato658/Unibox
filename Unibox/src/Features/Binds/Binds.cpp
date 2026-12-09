@@ -16,7 +16,8 @@ static inline void SetMain(BaseVar*& pBase, int iBind)
 
 	if (const auto it = pVar->Map.find(iBind); it != pVar->Map.end())
 	{
-		pVar->Value = it->second;
+		if (pVar->Value != it->second)
+			pVar->Value = it->second;
 		if (iBind != DEFAULT_BIND)
 			s_mVars.emplace(pBase, iBind);
 	}
@@ -25,6 +26,13 @@ static inline void SetMain(BaseVar*& pBase, int iBind)
 
 static bool s_bUI = false, s_bMenu = false;
 static bool s_bActionInput = false, s_bMainMenu = false;
+
+struct SpectatorState_t
+{
+	bool m_bChecked = false;
+	bool m_bFirst = false;
+	bool m_bThird = false;
+};
 
 static inline void LoopVars(int iBind, std::vector<BaseVar*>& vVars = G::Vars())
 {
@@ -49,7 +57,7 @@ static inline void LoopVars(int iBind, std::vector<BaseVar*>& vVars = G::Vars())
 }
 
 static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeapon,
-	std::vector<Bind_t>& vBinds, bool bManage = true, bool bParentActive = true)
+	std::vector<Bind_t>& vBinds, SpectatorState_t& tSpectators, bool bManage = true, bool bParentActive = true)
 {
 	if (vBinds.empty())
 		return;
@@ -65,7 +73,7 @@ static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 			{
 				if (tBind.m_iType != BindEnum::Key)
 					tBind.m_bActive = false;
-				GetBinds(i, pLocal, pWeapon, vBinds, bManage, false);
+				GetBinds(i, pLocal, pWeapon, vBinds, tSpectators, bManage, false);
 			}
 			continue;
 		}
@@ -145,37 +153,39 @@ static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 				case BindEnum::MiscEnum::SpectatedFirst:
 				case BindEnum::MiscEnum::SpectatedThird:
 				{
-					bool bFirst = false, bThird = false;
-					if (auto pResource = H::Entities.GetResource())
+					if (!tSpectators.m_bChecked)
 					{
-						int iLocal = I::EngineClient->GetLocalPlayer();
-						for (int n = 1; n <= I::EngineClient->GetMaxClients(); n++)
+						tSpectators.m_bChecked = true;
+						if (auto pResource = H::Entities.GetResource())
 						{
-							auto pPlayer = I::ClientEntityList->GetClientEntity(n)->As<CTFPlayer>();
-
-							if (iLocal == n || pResource->IsFakePlayer(n)
-								|| !pPlayer || !pPlayer->IsPlayer() || pPlayer->IsAlive() || pPlayer->IsDormant()
-								|| pResource->m_iTeam(iLocal) != pResource->m_iTeam(n))
-								continue;
-
-							int iObserverTarget = pPlayer->m_hObserverTarget().GetEntryIndex();
-							int iObserverMode = pPlayer->m_iObserverMode();
-							if (iObserverTarget != iLocal)
-								continue;
-
-							switch (iObserverMode)
+							const int iLocal = I::EngineClient->GetLocalPlayer();
+							const int iMaxClients = I::EngineClient->GetMaxClients();
+							if (iLocal >= 1 && iLocal <= iMaxClients)
 							{
-							case OBS_MODE_FIRSTPERSON: bFirst = true; break;
-							case OBS_MODE_THIRDPERSON: bThird = true; break;
+								const int iTeam = pResource->m_iTeam(iLocal);
+								for (int n = 1; n <= iMaxClients; n++)
+								{
+									auto pEntity = I::ClientEntityList->GetClientEntity(n);
+									auto pPlayer = pEntity ? pEntity->As<CTFPlayer>() : nullptr;
+									if (iLocal == n || pResource->IsFakePlayer(n)
+										|| !pPlayer || !pPlayer->IsPlayer() || pPlayer->IsAlive() || pPlayer->IsDormant()
+										|| iTeam != pResource->m_iTeam(n) || pPlayer->m_hObserverTarget().GetEntryIndex() != iLocal)
+										continue;
+									switch (pPlayer->m_iObserverMode())
+									{
+									case OBS_MODE_FIRSTPERSON: tSpectators.m_bFirst = true; break;
+									case OBS_MODE_THIRDPERSON: tSpectators.m_bThird = true; break;
+									}
+								}
 							}
 						}
 					}
 
 					switch (tBind.m_iInfo)
 					{
-					case BindEnum::MiscEnum::Spectated: tBind.m_bActive = bFirst || bThird; break;
-					case BindEnum::MiscEnum::SpectatedFirst: tBind.m_bActive = bFirst; break;
-					case BindEnum::MiscEnum::SpectatedThird: tBind.m_bActive = bThird; break;
+					case BindEnum::MiscEnum::Spectated: tBind.m_bActive = tSpectators.m_bFirst || tSpectators.m_bThird; break;
+					case BindEnum::MiscEnum::SpectatedFirst: tBind.m_bActive = tSpectators.m_bFirst; break;
+					case BindEnum::MiscEnum::SpectatedThird: tBind.m_bActive = tSpectators.m_bThird; break;
 					}
 					break;
 				}
@@ -197,7 +207,7 @@ static inline void GetBinds(int iParent, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 
 		if (tBind.m_bActive)
 		{
-			GetBinds(i, pLocal, pWeapon, vBinds, bManage);
+			GetBinds(i, pLocal, pWeapon, vBinds, tSpectators, bManage);
 			LoopVars(i, tBind.m_vVars);
 		}
 	}
@@ -215,7 +225,8 @@ void CBinds::SetVars(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, bool bManage)
 #endif
 	s_bActionInput = (s_bMenu || !F::Menu.m_bIsOpen) && !I::EngineClient->Con_IsVisible() && SDK::IsGameWindowInFocus();
 	s_bMainMenu = !F::Menu.m_bIsOpen && !I::EngineClient->IsInGame();
-	GetBinds(DEFAULT_BIND, pLocal, pWeapon, m_vBinds, bManage);
+	SpectatorState_t tSpectators;
+	GetBinds(DEFAULT_BIND, pLocal, pWeapon, m_vBinds, tSpectators, bManage);
 	LoopVars(DEFAULT_BIND);
 
 	m_bDisplay = F::Menu.m_bIsOpen || Vars::Menu::BindWindow.Value && !s_bUI;

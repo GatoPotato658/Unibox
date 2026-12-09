@@ -310,14 +310,17 @@ void CChams::Store(CTFPlayer* pLocal)
 void CChams::RenderMain()
 {
 	PERF_SCOPE("Chams.RenderMain");
+	if (m_vEntities.empty())
+	{
+		m_mEntities.clear();
+		return;
+	}
 	auto pRenderContext = I::MaterialSystem->GetRenderContext();
 	if (!pRenderContext)
 		return;
 	const auto tContext = std::unique_ptr<IMatRenderContext, void(*)(IMatRenderContext*)>(pRenderContext, [](auto p) { p->Release(); });
 
 	m_mEntities.clear();
-	if (m_vEntities.empty())
-		return;
 
 	auto fCollectLayers = [&](const std::vector<std::pair<std::string, ChamsMaterial_t>>& vSource, std::vector<ActiveLayer_t>& vOut)
 		{
@@ -625,17 +628,14 @@ bool CChams::RenderViewmodelMaterial(IMatRenderContext* pRenderContext, const Gr
 
 bool CChams::RenderViewmodel(CBaseAnimating* rcx, int flags, int* iReturn)
 {
-	if (!F::Groups.GroupsActive())
+	auto pGroup = F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tChams(true))
 		return false;
 
 	auto pRenderContext = I::MaterialSystem->GetRenderContext();
 	if (!pRenderContext)
 		return false;
 	const auto tContext = std::unique_ptr<IMatRenderContext, void(*)(IMatRenderContext*)>(pRenderContext, [](auto p) { p->Release(); });
-
-	auto pGroup = F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, nullptr);
-	if (!pGroup || !pGroup->m_tChams(true))
-		return false;
 
 	static auto CBaseAnimating_InternalDrawModel = U::Hooks.Get("CBaseAnimating_InternalDrawModel");
 	return RenderViewmodelMaterial(pRenderContext, pGroup.get(), G::FlipViewmodels ? MATERIAL_CULLMODE_CW : MATERIAL_CULLMODE_CCW, [&]()
@@ -646,17 +646,14 @@ bool CChams::RenderViewmodel(CBaseAnimating* rcx, int flags, int* iReturn)
 
 bool CChams::RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld)
 {
-	if (!F::Groups.GroupsActive())
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tChams(true))
 		return false;
 
 	auto pRenderContext = I::MaterialSystem->GetRenderContext();
 	if (!pRenderContext)
 		return false;
 	const auto tContext = std::unique_ptr<IMatRenderContext, void(*)(IMatRenderContext*)>(pRenderContext, [](auto p) { p->Release(); });
-
-	auto pGroup = F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, nullptr);
-	if (!pGroup || !pGroup->m_tChams(true))
-		return false;
 
 	static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");
 	return RenderViewmodelMaterial(pRenderContext, pGroup.get(), MATERIAL_CULLMODE_CCW, [&]()

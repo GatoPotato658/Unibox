@@ -233,7 +233,8 @@ void CGlow::SecondBegin(const Glow_t& tGlow, IMatRenderContext* pRenderContext, 
 	{
 		auto pDevice = I::DirectXDevice;
 		generation = s_D3DGlow.GetGeneration();
-		QueueRenderCall(pRenderContext, [pDevice, generation] { s_D3DGlow.Initialize(pDevice, generation); });
+		if (!s_D3DGlow.IsReady(generation))
+			QueueRenderCall(pRenderContext, [pDevice, generation] { s_D3DGlow.Initialize(pDevice, generation); });
 		m_bD3DPass = s_D3DGlow.IsReady(generation);
 		if (m_bD3DPass)
 			m_bD3DPass = QueueRenderCall(pRenderContext, [w, h, generation] { s_D3DGlow.Begin(w, h, generation); });
@@ -651,16 +652,13 @@ void CGlow::RenderHandler(IVModelRender* pModelRender, const DrawModelState_t& p
 
 void CGlow::RenderViewmodel(CBaseAnimating* rcx, int flags)
 {
-	if (!F::Groups.GroupsActive())
+	auto pGroup = F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tGlow())
 		return;
 
 	const auto tContext = GetGlowContext();
 	auto pRenderContext = tContext.get();
 	if (!pRenderContext)
-		return;
-
-	auto pGroup = F::Groups.GetGroup(rcx->IsValid() ? TargetsEnum::ViewmodelHands : TargetsEnum::ViewmodelWeapon, nullptr);
-	if (!pGroup || !pGroup->m_tGlow())
 		return;
 
 	static auto CBaseAnimating_InternalDrawModel = U::Hooks.Get("CBaseAnimating_InternalDrawModel");
@@ -724,16 +722,13 @@ void CGlow::RenderViewmodel(CBaseAnimating* rcx, int flags)
 }
 void CGlow::RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld)
 {
-	if (!F::Groups.GroupsActive())
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, nullptr);
+	if (!pGroup || !pGroup->m_tGlow())
 		return;
 
 	const auto tContext = GetGlowContext();
 	auto pRenderContext = tContext.get();
 	if (!pRenderContext)
-		return;
-
-	auto pGroup = F::Groups.GetGroup(TargetsEnum::ViewmodelWeapon, nullptr);
-	if (!pGroup || !pGroup->m_tGlow())
 		return;
 
 	static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");

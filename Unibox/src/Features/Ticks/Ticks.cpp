@@ -768,7 +768,7 @@ int CTicks::GetTicks(CTFWeaponBase* pWeapon)
 		|| m_iWait || m_bWarp || m_bRecharge || F::AutoRocketJump.IsRunning())
 		return 0;
 
-	if (!CanShift(pWeapon))
+	if (!m_bFinalTick || !CanSendMove(true) || !CanShift(pWeapon))
 		return 0;
 
 	return std::max(std::min({ Vars::Doubletap::TickLimit.Value - 1, m_iShiftedTicks, m_iMaxShift, m_iMaxUsrCmdProcessTicks - I::ClientState->chokedcommands - 1, MAX_COMMANDS - I::ClientState->chokedcommands - 1 }), 0);
@@ -776,9 +776,7 @@ int CTicks::GetTicks(CTFWeaponBase* pWeapon)
 
 bool CTicks::CanShift(CTFWeaponBase* pWeapon)
 {
-	if (!m_bFinalTick || !CanSendMove(true))
-		return false;
-	const int iTicks = std::min(m_iShiftedTicks + 1, std::min(m_iMaxUsrCmdProcessTicks, MAX_COMMANDS) - I::ClientState->chokedcommands);
+	const int iTicks = std::min({ m_iShiftedTicks + 1, m_iMaxUsrCmdProcessTicks, MAX_COMMANDS });
 	return iTicks >= std::min(Vars::Doubletap::TickLimit.Value, MAX_COMMANDS) || pWeapon && iTicks > 0 && GetShotsWithinPacket(pWeapon, iTicks) > 1;
 }
 
@@ -871,6 +869,8 @@ void CTicks::Draw()
 	const auto& tDraw = pCache->m_bValid ? *pCache : *s_pLastValidCache;
 	const float flTargetProgress = tDraw.m_iMaxTicks > 0 ? static_cast<float>(tDraw.m_iTicks) / static_cast<float>(tDraw.m_iMaxTicks) : 0.f;
 	flCurrentProgress = std::lerp(flCurrentProgress, flTargetProgress, std::clamp(ImGui::GetIO().DeltaTime * 10.f, 0.f, 1.f));
+	if (std::abs(flCurrentProgress - flTargetProgress) < 0.001f)
+		flCurrentProgress = flTargetProgress;
 
 	const DragBox_t dtPos = Vars::Menu::TicksDisplay.Value;
 	const float flPanelWidth = H::Draw.IndicatorScale(180.f, Scale_Round);
