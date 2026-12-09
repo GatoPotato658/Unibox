@@ -83,9 +83,13 @@ namespace Profiler
 			std::string threadName;
 			bool isWorker = false;
 			std::uint64_t epoch = 0;
-			bool registered = false;
+			HANDLE threadHandle = nullptr;
 
-			~ThreadSlot();
+			~ThreadSlot()
+			{
+				if (threadHandle)
+					CloseHandle(threadHandle);
+			}
 		};
 
 		struct ActiveScope
@@ -99,7 +103,7 @@ namespace Profiler
 		struct State
 		{
 			std::mutex mutex;
-			std::vector<ThreadSlot*> slots;
+			std::vector<std::unique_ptr<ThreadSlot>> slots;
 			std::vector<std::unique_ptr<MergedNode>> roots;
 			std::array<std::shared_ptr<const Snapshot>, HistoryCapacity> history;
 			std::array<FrameSample, FrameGraphCapacity> frameGraph;
@@ -116,7 +120,7 @@ namespace Profiler
 		std::atomic<std::uint64_t> s_uResetEpoch = 1;
 		std::atomic<std::uint64_t> s_uDroppedScopes = 0;
 		std::atomic<std::uint64_t> s_uCollectorFailures = 0;
-		thread_local ThreadSlot s_tSlot = {};
+		thread_local ThreadSlot* s_pSlot = nullptr;
 		thread_local std::array<ActiveScope, MaxDepth> s_aScopes = {};
 		thread_local unsigned s_iDepth = 0;
 		thread_local std::uint64_t s_iToken = 0;
@@ -192,17 +196,22 @@ namespace Profiler
 			return 500;
 		}
 
-		void EnsureSlotRegistered(ThreadSlot& tSlot)
+		ThreadSlot* GetOrCreateSlot()
 		{
-			if (tSlot.registered || s_bShutdown.load(std::memory_order_acquire))
-				return;
+			if (s_pSlot)
+				return s_pSlot;
+			if (s_bShutdown.load(std::memory_order_acquire))
+				return nullptr;
 			auto& tState = GetState();
 			std::lock_guard tLock(tState.mutex);
-			if (!tSlot.registered && !s_bShutdown.load(std::memory_order_acquire))
-			{
-				tState.slots.push_back(&tSlot);
-				tSlot.registered = true;
-			}
+			if (s_bShutdown.load(std::memory_order_acquire))
+				return nullptr;
+			auto pSlot = std::make_unique<ThreadSlot>();
+			pSlot->threadHandle = OpenThread(SYNCHRONIZE, FALSE, GetCurrentThreadId());
+			ThreadSlot* pRaw = pSlot.get();
+			tState.slots.push_back(std::move(pSlot));
+			s_pSlot = pRaw;
+			return pRaw;
 		}
 
 		void EnsureSlotEpoch(ThreadSlot& tSlot)
@@ -224,7 +233,6 @@ namespace Profiler
 			if (pCached && pCached->parent == pParent && pCached->name == sName && pCached->isEngine == bEngine)
 				return pCached;
 
-			EnsureSlotRegistered(tSlot);
 			std::lock_guard tLock(tSlot.treeMutex);
 			auto& vNodes = pParent ? pParent->children : tSlot.roots;
 			for (const auto& pNode : vNodes)
@@ -533,44 +541,6 @@ namespace Profiler
 		}
 	}
 
-	ThreadSlot::~ThreadSlot()
-	{
-		if (s_bShutdown.load(std::memory_order_acquire))
-			return;
-		try
-		{
-			auto& tState = GetState();
-			std::lock_guard tStateLock(tState.mutex);
-			std::lock_guard tTreeLock(treeMutex);
-			std::erase(tState.slots, this);
-			registered = false;
-			if (s_bShutdown.load(std::memory_order_acquire) || epoch != s_uResetEpoch.load(std::memory_order_acquire))
-				return;
-			const bool bDiscard = !tState.lastFrame;
-			for (const auto& pNode : roots)
-			{
-				if (isWorker)
-				{
-					MergedNode* pWorkers = FindOrCreateMerged(tState.roots, "Workers", false, true);
-					if (!threadName.empty())
-					{
-						MergedNode* pThread = FindOrCreateMerged(pWorkers->children, threadName, false, true);
-						DrainThreadNode(*pNode, pThread->children, true, bDiscard);
-					}
-					else
-					{
-						DrainThreadNode(*pNode, pWorkers->children, true, bDiscard);
-					}
-				}
-				else
-				{
-					DrainThreadNode(*pNode, tState.roots, false, bDiscard);
-				}
-			}
-		}
-		catch (...) { s_uCollectorFailures.fetch_add(1, std::memory_order_relaxed); }
-	}
-
 	Scope::Scope(const char* name, bool isEngine) noexcept
 	{
 		if (!name || !*name || s_bShutdown.load(std::memory_order_acquire))
@@ -582,8 +552,11 @@ namespace Profiler
 		}
 		try
 		{
-			EnsureSlotEpoch(s_tSlot);
-			auto pNode = FindThreadNode(s_tSlot, s_iDepth ? s_aScopes[s_iDepth - 1].node : nullptr, name, isEngine);
+			ThreadSlot* pSlot = GetOrCreateSlot();
+			if (!pSlot)
+				return;
+			EnsureSlotEpoch(*pSlot);
+			auto pNode = FindThreadNode(*pSlot, s_iDepth ? s_aScopes[s_iDepth - 1].node : nullptr, name, isEngine);
 			if (!++s_iToken)
 				++s_iToken;
 			m_iToken = s_iToken;
@@ -627,12 +600,12 @@ namespace Profiler
 			return;
 		try
 		{
+			if (ThreadSlot* pSlot = GetOrCreateSlot())
 			{
-				std::lock_guard tLock(s_tSlot.treeMutex);
-				s_tSlot.threadName = name ? name : "";
-				s_tSlot.isWorker = isWorker;
+				std::lock_guard tLock(pSlot->treeMutex);
+				pSlot->threadName = name ? name : "";
+				pSlot->isWorker = isWorker;
 			}
-			EnsureSlotRegistered(s_tSlot);
 		}
 		catch (...) {}
 	}
@@ -656,7 +629,7 @@ namespace Profiler
 	void RestoreDepth(unsigned depth) noexcept
 	{
 		if (depth < s_iDepth && !s_bShutdown.load(std::memory_order_relaxed) &&
-			s_tSlot.epoch == s_uResetEpoch.load(std::memory_order_acquire))
+			s_pSlot && s_pSlot->epoch == s_uResetEpoch.load(std::memory_order_acquire))
 			s_uDroppedScopes.fetch_add(s_iDepth - depth, std::memory_order_relaxed);
 		s_iDepth = std::min(s_iDepth, depth);
 	}
@@ -675,33 +648,44 @@ namespace Profiler
 			const auto iCpuNow = ProcessCpu();
 			const bool bFirstFrame = !tState.lastFrame;
 
-			for (ThreadSlot* pSlot : tState.slots)
+			for (auto it = tState.slots.begin(); it != tState.slots.end(); )
 			{
+				ThreadSlot* pSlot = it->get();
 				if (!pSlot)
-					continue;
-				std::lock_guard tTreeLock(pSlot->treeMutex);
-				if (pSlot->epoch != s_uResetEpoch.load(std::memory_order_acquire))
-					continue;
-				for (const auto& pNode : pSlot->roots)
 				{
-					if (pSlot->isWorker)
+					it = tState.slots.erase(it);
+					continue;
+				}
+				{
+					std::lock_guard tTreeLock(pSlot->treeMutex);
+					if (pSlot->epoch == s_uResetEpoch.load(std::memory_order_acquire))
 					{
-						MergedNode* pWorkers = FindOrCreateMerged(tState.roots, "Workers", false, true);
-						if (!pSlot->threadName.empty())
+						for (const auto& pNode : pSlot->roots)
 						{
-							MergedNode* pThread = FindOrCreateMerged(pWorkers->children, pSlot->threadName, false, true);
-							DrainThreadNode(*pNode, pThread->children, true, bFirstFrame);
+							if (pSlot->isWorker)
+							{
+								MergedNode* pWorkers = FindOrCreateMerged(tState.roots, "Workers", false, true);
+								if (!pSlot->threadName.empty())
+								{
+									MergedNode* pThread = FindOrCreateMerged(pWorkers->children, pSlot->threadName, false, true);
+									DrainThreadNode(*pNode, pThread->children, true, bFirstFrame);
+								}
+								else
+								{
+									DrainThreadNode(*pNode, pWorkers->children, true, bFirstFrame);
+								}
+							}
+							else
+							{
+								DrainThreadNode(*pNode, tState.roots, false, bFirstFrame);
+							}
 						}
-						else
-						{
-							DrainThreadNode(*pNode, pWorkers->children, true, bFirstFrame);
-						}
-					}
-					else
-					{
-						DrainThreadNode(*pNode, tState.roots, false, bFirstFrame);
 					}
 				}
+				if (pSlot->threadHandle && WaitForSingleObject(pSlot->threadHandle, 0) == WAIT_OBJECT_0)
+					it = tState.slots.erase(it);
+				else
+					++it;
 			}
 
 			if (bFirstFrame)
@@ -948,6 +932,7 @@ namespace Profiler
 			std::vector<double>{}.swap(tState.frameTimes);
 			tState.frames = 0;
 			tState.frameGraphHead = tState.frameGraphCount = 0;
+			s_pSlot = nullptr;
 			s_iDepth = 0;
 			s_aCache.fill(nullptr);
 		}
