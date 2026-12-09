@@ -350,12 +350,15 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 				vOutPath.back().m_bRequiresJump |= tCrumb.m_bRequiresJump;
 				if (tCrumb.m_bRequiresJump)
 				{
+					vOutPath.back().m_pTargetArea = tCrumb.m_pTargetArea;
 					vOutPath.back().m_vLanding = tCrumb.m_vLanding;
 					vOutPath.back().m_flJumpHeight = tCrumb.m_flJumpHeight;
 				}
 				if (tCrumb.m_bRequiresDrop)
 				{
+					vOutPath.back().m_pTargetArea = tCrumb.m_pTargetArea;
 					vOutPath.back().m_bRequiresDrop = true;
+					vOutPath.back().m_bCompactDrop = tCrumb.m_bCompactDrop;
 					vOutPath.back().m_vLanding = tCrumb.m_vLanding;
 					vOutPath.back().m_flDropHeight = tCrumb.m_flDropHeight;
 					vOutPath.back().m_flApproachDistance = tCrumb.m_flApproachDistance;
@@ -365,10 +368,10 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 			}
 			vOutPath.push_back(std::move(tCrumb));
 		};
-	auto AppendAreaSegment = [&](const Vector& vFrom, const Vector& vTo, CNavArea* pArea, const DropdownHint_t* pDrop = nullptr)
+	auto AppendAreaSegment = [&](const Vector& vFrom, const Vector& vTo, CNavArea* pArea)
 		{
 			const Vector vSegmentStart = GetSafePointOnArea(pArea, vFrom);
-			const Vector vSegmentEnd = pDrop ? vTo : GetSafePointOnArea(pArea, vTo);
+			const Vector vSegmentEnd = GetSafePointOnArea(pArea, vTo);
 			const Vector vDelta = vSegmentEnd - vSegmentStart;
 			const float flSegmentLen = vDelta.Length();
 			const bool bAreaCrouch = (pArea->m_iAttributeFlags & NAV_MESH_CROUCH) != 0;
@@ -388,20 +391,9 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 				CachedPathCrumb_t tCrumb{};
 				tCrumb.m_pNavArea = pArea;
 				tCrumb.m_vPos = vSegmentStart + vDelta * (static_cast<float>(iStep) / iSteps);
+				tCrumb.m_vPos.z = pArea->GetZ(tCrumb.m_vPos.x, tCrumb.m_vPos.y);
 				tCrumb.m_vApproachDir = vApproachDir;
 				tCrumb.m_bRequiresCrouch = bAreaCrouch;
-				if (pDrop && iStep == iSteps)
-				{
-					tCrumb.m_vPos = vSegmentEnd;
-					tCrumb.m_bRequiresDrop = true;
-					tCrumb.m_flDropHeight = pDrop->m_flDropHeight;
-					tCrumb.m_flApproachDistance = pDrop->m_flApproachDistance;
-					tCrumb.m_vLanding = pDrop->m_vLanding;
-					if (!pDrop->m_vApproachDir.IsZero())
-						tCrumb.m_vApproachDir = pDrop->m_vApproachDir;
-				}
-				else
-					tCrumb.m_vPos.z = pArea->GetZ(tCrumb.m_vPos.x, tCrumb.m_vPos.y);
 				AppendCrumb(std::move(tCrumb));
 			}
 		};
@@ -419,38 +411,70 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 		const auto tKey = AreaPair_t(pFrom, pTo);
 		const auto it = m_mVischeckCache.find(tKey);
 		const bool bHasCachedPoints = it != m_mVischeckCache.end() && it->second.m_bHasPoints;
-		const NavPoints_t tPoints = bHasCachedPoints ? it->second.m_tPoints : DeterminePoints(pFrom, pTo);
-		const DropdownHint_t tDropdown = bHasCachedPoints ? it->second.m_tDropdown : HandleDropdown(tPoints);
+		NavPoints_t tPoints = bHasCachedPoints ? it->second.m_tPoints : DeterminePoints(pFrom, pTo);
+		const DropdownHint_t tDropdown = bHasCachedPoints ? it->second.m_tDropdown : HandleDropdown(pFrom, pTo, tPoints);
 
-		AppendAreaSegment(vAreaEntry, tDropdown.m_vAdjustedPos, pFrom, tDropdown.m_bRequiresDrop ? &tDropdown : nullptr);
-
-		if (!tDropdown.m_bRequiresDrop && !vOutPath.empty())
+		if (tDropdown.m_bRequiresDrop)
 		{
-			const float flRise = tPoints.m_vCenterNext.z - tPoints.m_vCenter.z;
-			const float flGap = (tPoints.m_vCenterNext - tPoints.m_vCenter).Length2D();
-			const bool bJumpArea = (pTo->m_iAttributeFlags & NAV_MESH_JUMP) != 0;
-			const bool bJumpUp = flRise > PLAYER_STEP_HEIGHT + 1.f && flRise <= PLAYER_JUMP_HEIGHT + 1.f;
-			const Vector vLanding = GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
-			const bool bGapJump = flGap > PLAYER_STEP_HEIGHT * 2.f && !m_setWalkableBridges.contains(tKey)
-				&& TFGame::CanJumpAcross(flGap, flRise, tCtx.m_flRunSpeed);
-			const Vector vTakeoff = bGapJump ? tPoints.m_vCenter : GetSafePointOnArea(pFrom, tPoints.m_vCenter);
-			if (tDropdown.m_bRequiresJump || bJumpArea || bJumpUp || bGapJump)
+			const Vector vApproach = GetSafePointOnArea(pFrom, tPoints.m_vCenter);
+			AppendAreaSegment(vAreaEntry, vApproach, pFrom);
+
+			CachedPathCrumb_t tDrop{};
+			tDrop.m_pNavArea = pFrom;
+			tDrop.m_pTargetArea = pTo;
+			tDrop.m_vPos = tDropdown.m_vAdjustedPos;
+			tDrop.m_vLanding = tDropdown.m_vLanding;
+			tDrop.m_vApproachDir = tDropdown.m_vApproachDir;
+			if (tDrop.m_vApproachDir.Length2DSqr() <= 0.01f)
 			{
-				CachedPathCrumb_t& tTakeoff = vOutPath.back();
-				tTakeoff.m_pNavArea = pFrom;
-				tTakeoff.m_vPos = vTakeoff;
-				tTakeoff.m_vLanding = vLanding;
-				tTakeoff.m_bRequiresJump = true;
-				tTakeoff.m_flJumpHeight = std::max({ flRise, tDropdown.m_flJumpHeight, 0.f });
-				tTakeoff.m_vApproachDir = tTakeoff.m_vLanding - tTakeoff.m_vPos;
-				tTakeoff.m_vApproachDir.z = 0.f;
-				tTakeoff.m_vApproachDir.Normalize();
+				tDrop.m_vApproachDir = tDrop.m_vPos - vApproach;
+				if (tDrop.m_vApproachDir.Normalize2D() <= 0.01f)
+					tDrop.m_vApproachDir = {};
+			}
+			tDrop.m_bRequiresDrop = true;
+			tDrop.m_bCompactDrop = tDropdown.m_bCompactDrop;
+			tDrop.m_bRequiresCrouch = (pFrom->m_iAttributeFlags & NAV_MESH_CROUCH) != 0
+				|| (pTo->m_iAttributeFlags & NAV_MESH_CROUCH) != 0;
+			tDrop.m_flDropHeight = tDropdown.m_flDropHeight;
+			tDrop.m_flApproachDistance = tDropdown.m_flApproachDistance;
+			AppendCrumb(std::move(tDrop));
+		}
+		else
+		{
+			AppendAreaSegment(vAreaEntry, tPoints.m_vCenter, pFrom);
+
+			if (!vOutPath.empty())
+			{
+				const float flRise = tPoints.m_vCenterNext.z - tPoints.m_vCenter.z;
+				const float flGap = (tPoints.m_vCenterNext - tPoints.m_vCenter).Length2D();
+				const bool bJumpArea = (pTo->m_iAttributeFlags & NAV_MESH_JUMP) != 0;
+				const bool bJumpUp = flRise > PLAYER_STEP_HEIGHT + 1.f && flRise <= PLAYER_JUMP_HEIGHT + 1.f;
+				const Vector vLanding = GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
+				const bool bGapJump = flGap > PLAYER_STEP_HEIGHT * 2.f && !m_setWalkableBridges.contains(tKey)
+					&& TFGame::CanJumpAcross(flGap, flRise, tCtx.m_flRunSpeed);
+				const Vector vTakeoff = bGapJump ? tPoints.m_vCenter : GetSafePointOnArea(pFrom, tPoints.m_vCenter);
+				if (tDropdown.m_bRequiresJump || bJumpArea || bJumpUp || bGapJump)
+				{
+					CachedPathCrumb_t& tTakeoff = vOutPath.back();
+					tTakeoff.m_pNavArea = pFrom;
+					tTakeoff.m_pTargetArea = pTo;
+					tTakeoff.m_vPos = vTakeoff;
+					tTakeoff.m_vLanding = vLanding;
+					tTakeoff.m_bRequiresJump = true;
+					tTakeoff.m_flJumpHeight = std::max({ flRise, tDropdown.m_flJumpHeight, 0.f });
+					tTakeoff.m_vApproachDir = tTakeoff.m_vLanding - tTakeoff.m_vPos;
+					tTakeoff.m_vApproachDir.z = 0.f;
+					tTakeoff.m_vApproachDir.Normalize();
+				}
 			}
 		}
 
 		CachedPathCrumb_t tAreaEntry{};
 		tAreaEntry.m_pNavArea = pTo;
-		tAreaEntry.m_vPos = GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
+		tAreaEntry.m_vPos = tDropdown.m_bRequiresDrop ? tDropdown.m_vLanding : GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
+		tAreaEntry.m_vApproachDir = tAreaEntry.m_vPos - tPoints.m_vCenter;
+		if (tAreaEntry.m_vApproachDir.Normalize2D() <= 0.01f)
+			tAreaEntry.m_vApproachDir = {};
 		tAreaEntry.m_bRequiresCrouch = (pTo->m_iAttributeFlags & NAV_MESH_CROUCH) != 0;
 		AppendCrumb(tAreaEntry);
 		vAreaEntry = tAreaEntry.m_vPos;
@@ -552,7 +576,7 @@ void CMap::GetAdjacent(CNavArea* pCurrentArea, const SolveContext& tCtx, bool bS
 		else
 		{
 			tPoints = DeterminePoints(pCurrentArea, pNextArea);
-			tDropdown = HandleDropdown(tPoints);
+			tDropdown = HandleDropdown(pCurrentArea, pNextArea, tPoints);
 			const float flRise = tPoints.m_vCenterNext.z - tPoints.m_vCenter.z;
 			const float flGap = (tPoints.m_vCenterNext - tPoints.m_vCenter).Length2D();
 			const bool bReachable = tDropdown.m_bRequiresDrop
@@ -574,7 +598,8 @@ void CMap::GetAdjacent(CNavArea* pCurrentArea, const SolveContext& tCtx, bool bS
 
 			const float flUpDelta = tPoints.m_vCenterNext.z - tPoints.m_vCenter.z;
 
-			if (flUpDelta > PLAYER_JUMP_HEIGHT || flUpDelta < -PLAYER_DEATH_DROP_HEIGHT)
+			if (flUpDelta > PLAYER_JUMP_HEIGHT || flUpDelta < -PLAYER_DEATH_DROP_HEIGHT
+				|| (-flUpDelta > PLAYER_JUMP_HEIGHT && !tDropdown.m_bRequiresDrop))
 			{
 				MarkUnreachable(tEntry, tPoints, tDropdown);
 				continue;
@@ -640,32 +665,105 @@ NavPoints_t CMap::DeterminePoints(CNavArea* pCurrentArea, CNavArea* pNextArea)
 	};
 }
 
-DropdownHint_t CMap::HandleDropdown(const NavPoints_t& tPoints)
+DropdownHint_t CMap::HandleDropdown(CNavArea* pCurrentArea, CNavArea* pNextArea, NavPoints_t& tPoints)
 {
 	DropdownHint_t tHint{};
 	tHint.m_vAdjustedPos = tPoints.m_vCenter;
-
-	Vector vToTarget = tPoints.m_vCenterNext - tPoints.m_vCenter;
-	if (-vToTarget.z <= PLAYER_JUMP_HEIGHT)
+	if (!pCurrentArea || !pNextArea)
 		return tHint;
 
+	if (tPoints.m_vCenter.z - tPoints.m_vCenterNext.z <= PLAYER_JUMP_HEIGHT)
+		return tHint;
+
+	Vector vToTarget = tPoints.m_vCenterNext - tPoints.m_vCenter;
 	vToTarget.z = 0.f;
 	if (vToTarget.LengthSqr() <= 1.f)
 	{
 		vToTarget = tPoints.m_vCenter - tPoints.m_vCurrent;
 		vToTarget.z = 0.f;
 	}
-	if (vToTarget.LengthSqr() <= 1.f)
+
+	Vector vDropDir{};
+	bool bHaveDrop = false;
+	const float flLen = vToTarget.Length();
+	if (flLen > 1.f)
+	{
+		vDropDir = vToTarget / flLen;
+		bHaveDrop = true;
+	}
+	else
+	{
+		static constexpr std::array<Vector, 4> aDirNormals = { {
+			{ 0.f, -1.f, 0.f },
+			{ 1.f, 0.f, 0.f },
+			{ 0.f, 1.f, 0.f },
+			{ -1.f, 0.f, 0.f }
+		} };
+		for (int iDir = 0; iDir < 4; ++iDir)
+		{
+			const auto& vDirConns = pCurrentArea->m_vConnectionsDir[iDir];
+			if (std::ranges::any_of(vDirConns, [&](const NavConnect_t& tConn) { return tConn.m_pArea == pNextArea; }))
+			{
+				Vector vEdgePt = tPoints.m_vCurrent;
+				if (iDir == 0)
+					vEdgePt.y = pCurrentArea->m_vNwCorner.y;
+				else if (iDir == 1)
+					vEdgePt.x = pCurrentArea->m_vSeCorner.x;
+				else if (iDir == 2)
+					vEdgePt.y = pCurrentArea->m_vSeCorner.y;
+				else
+					vEdgePt.x = pCurrentArea->m_vNwCorner.x;
+
+				tPoints.m_vCenter = pCurrentArea->GetNearestPoint(Vector2D(vEdgePt.x, vEdgePt.y));
+				const Vector vNextProbe = tPoints.m_vCenter + aDirNormals[iDir] * PLAYER_WIDTH;
+				tPoints.m_vCenterNext = pNextArea->GetNearestPoint(Vector2D(vNextProbe.x, vNextProbe.y));
+				vDropDir = aDirNormals[iDir];
+				bHaveDrop = true;
+				break;
+			}
+		}
+	}
+
+	if (!bHaveDrop)
 		return tHint;
 
-	vToTarget.Normalize();
+	const Vector vWideDeparture = tPoints.m_vCenter + vDropDir * PLAYER_WIDTH;
+	const float flNextDx = pNextArea->m_vSeCorner.x - pNextArea->m_vNwCorner.x;
+	const float flNextDy = pNextArea->m_vSeCorner.y - pNextArea->m_vNwCorner.y;
+	const bool bExitsNext = vWideDeparture.x < pNextArea->m_vNwCorner.x || vWideDeparture.x > pNextArea->m_vSeCorner.x
+		|| vWideDeparture.y < pNextArea->m_vNwCorner.y || vWideDeparture.y > pNextArea->m_vSeCorner.y;
+	const bool bCompactDrop = std::min(flNextDx, flNextDy) <= 160.f || bExitsNext;
+
+	Vector vDeparture{};
+	Vector vArrival{};
+	if (bCompactDrop)
+	{
+		const Vector vHoleTarget = GetSafePointOnArea(pNextArea, vWideDeparture);
+		if (!pCurrentArea->IsOverlapping(vHoleTarget, -1.f))
+		{
+			tPoints.m_vCenter = pCurrentArea->GetNearestPoint(Vector2D(vHoleTarget.x, vHoleTarget.y));
+			tPoints.m_vCenterNext = pNextArea->GetNearestPoint(Vector2D(tPoints.m_vCenter.x, tPoints.m_vCenter.y));
+		}
+		vDeparture = { vHoleTarget.x, vHoleTarget.y, tPoints.m_vCenter.z };
+		vArrival = vHoleTarget;
+		Vector vDir = vDeparture - tPoints.m_vCenter;
+		if (vDir.Normalize2D() > 0.001f)
+			vDropDir = vDir;
+	}
+	else
+	{
+		vDeparture = vWideDeparture;
+		vDeparture.z = tPoints.m_vCenter.z;
+		vArrival = GetSafePointOnArea(pNextArea, vDeparture);
+	}
+
 	tHint.m_bRequiresDrop = true;
+	tHint.m_bCompactDrop = bCompactDrop;
 	tHint.m_flDropHeight = tPoints.m_vCenter.z - tPoints.m_vCenterNext.z;
-	tHint.m_vLanding = tPoints.m_vCenterNext;
-	tHint.m_vApproachDir = vToTarget;
+	tHint.m_vLanding = vArrival;
+	tHint.m_vApproachDir = vDropDir;
 	tHint.m_flApproachDistance = PLAYER_WIDTH * 2.0f;
-	tHint.m_vAdjustedPos = tPoints.m_vCenter + vToTarget * tHint.m_flApproachDistance;
-	tHint.m_vAdjustedPos.z = tPoints.m_vCenter.z;
+	tHint.m_vAdjustedPos = vDeparture;
 	return tHint;
 }
 

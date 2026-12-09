@@ -6,7 +6,9 @@
 #include <ImageHlp.h>
 #include <Psapi.h>
 #include <minidumpapiset.h>
+#include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <deque>
 #include <sstream>
 #include <fstream>
@@ -119,6 +121,328 @@ static bool WriteTextFile(const std::string& sPath, const std::string& sText)
 	file << sText;
 	return file.good();
 }
+
+#ifndef TEXTMODE
+static constexpr int kCrashEditId = 101;
+static constexpr int kCrashCopyId = 102;
+static constexpr int kCrashCloseId = 103;
+static constexpr int kCrashStatusId = 104;
+
+struct CrashWindowState_t
+{
+	const std::string* m_pText = nullptr;
+	HWND m_hEdit = nullptr;
+	HWND m_hStatus = nullptr;
+	HWND m_hCopy = nullptr;
+	HWND m_hClose = nullptr;
+	HFONT m_hMonoFont = nullptr;
+	HFONT m_hUiFont = nullptr;
+};
+
+static std::string NormalizeLineEndings(const std::string& sInput)
+{
+	std::string sOut;
+	sOut.reserve(sInput.size() + sInput.size() / 16);
+	for (size_t i = 0; i < sInput.size(); ++i)
+	{
+		if (sInput[i] == '\n' && (i == 0 || sInput[i - 1] != '\r'))
+			sOut.push_back('\r');
+		sOut.push_back(sInput[i]);
+	}
+	return sOut;
+}
+
+static bool CopyTextToClipboard(HWND hWnd, const std::string& sText)
+{
+	if (!OpenClipboard(hWnd))
+		return false;
+
+	bool bCopied = false;
+	if (EmptyClipboard())
+	{
+		if (HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, sText.size() + 1))
+		{
+			if (void* pDst = GlobalLock(hMem))
+			{
+				std::memcpy(pDst, sText.c_str(), sText.size() + 1);
+				GlobalUnlock(hMem);
+				if (SetClipboardData(CF_TEXT, hMem))
+					bCopied = true;
+				else
+					GlobalFree(hMem);
+			}
+			else
+				GlobalFree(hMem);
+		}
+	}
+
+	CloseClipboard();
+	return bCopied;
+}
+
+static void LayoutCrashWindow(HWND hWnd, CrashWindowState_t* pState)
+{
+	if (!pState)
+		return;
+
+	RECT rc = {};
+	GetClientRect(hWnd, &rc);
+	const int iWidth = rc.right - rc.left;
+	const int iHeight = rc.bottom - rc.top;
+
+	constexpr int kPad = 12;
+	constexpr int kBarHeight = 34;
+	constexpr int kBtnHeight = 30;
+	constexpr int kCopyWidth = 155;
+	constexpr int kCloseWidth = 100;
+
+	const int iEditWidth = (std::max)(120, iWidth - kPad * 2);
+	const int iEditHeight = (std::max)(120, iHeight - kPad * 3 - kBarHeight);
+	const int iBarY = kPad * 2 + iEditHeight + (kBarHeight - kBtnHeight) / 2;
+	const int iCloseX = (std::max)(kPad, iWidth - kPad - kCloseWidth);
+	const int iCopyX = (std::max)(kPad, iCloseX - 8 - kCopyWidth);
+	const int iStatusWidth = (std::max)(0, iCopyX - kPad - 8);
+
+	if (pState->m_hEdit)
+		MoveWindow(pState->m_hEdit, kPad, kPad, iEditWidth, iEditHeight, TRUE);
+	if (pState->m_hStatus)
+		MoveWindow(pState->m_hStatus, kPad, iBarY + 6, iStatusWidth, 20, TRUE);
+	if (pState->m_hCopy)
+		MoveWindow(pState->m_hCopy, iCopyX, iBarY, kCopyWidth, kBtnHeight, TRUE);
+	if (pState->m_hClose)
+		MoveWindow(pState->m_hClose, iCloseX, iBarY, kCloseWidth, kBtnHeight, TRUE);
+}
+
+static LRESULT CALLBACK CrashWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+	auto* pState = reinterpret_cast<CrashWindowState_t*>(GetWindowLongPtrA(hWnd, GWLP_USERDATA));
+	switch (uMsg)
+	{
+	case WM_NCCREATE:
+	{
+		const auto* pCreate = reinterpret_cast<const CREATESTRUCTA*>(lParam);
+		SetWindowLongPtrA(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pCreate->lpCreateParams));
+		return TRUE;
+	}
+	case WM_CREATE:
+	{
+		if (!pState)
+			return -1;
+
+		const HINSTANCE hInstance = GetModuleHandleA(nullptr);
+		pState->m_hMonoFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+			FIXED_PITCH | FF_MODERN, "Consolas");
+		pState->m_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+			DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+
+		HFONT hMono = pState->m_hMonoFont ? pState->m_hMonoFont : static_cast<HFONT>(GetStockObject(ANSI_FIXED_FONT));
+		HFONT hUi = pState->m_hUiFont ? pState->m_hUiFont : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+
+		pState->m_hEdit = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "",
+			WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL,
+			0, 0, 0, 0, hWnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kCrashEditId)), hInstance, nullptr);
+		pState->m_hStatus = CreateWindowExA(0, "STATIC", "Press Ctrl+C to copy full crash log.",
+			WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+			0, 0, 0, 0, hWnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kCrashStatusId)), hInstance, nullptr);
+		pState->m_hCopy = CreateWindowExA(0, "BUTTON", "Copy Log (Ctrl+C)",
+			WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+			0, 0, 0, 0, hWnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kCrashCopyId)), hInstance, nullptr);
+		pState->m_hClose = CreateWindowExA(0, "BUTTON", "Close",
+			WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+			0, 0, 0, 0, hWnd, reinterpret_cast<HMENU>(static_cast<intptr_t>(kCrashCloseId)), hInstance, nullptr);
+
+		if (pState->m_hEdit)
+		{
+			SendMessageA(pState->m_hEdit, EM_SETLIMITTEXT, 0, 0);
+			SendMessageA(pState->m_hEdit, WM_SETFONT, reinterpret_cast<WPARAM>(hMono), FALSE);
+			if (pState->m_pText)
+				SetWindowTextA(pState->m_hEdit, pState->m_pText->c_str());
+		}
+		if (pState->m_hStatus)
+			SendMessageA(pState->m_hStatus, WM_SETFONT, reinterpret_cast<WPARAM>(hUi), FALSE);
+		if (pState->m_hCopy)
+			SendMessageA(pState->m_hCopy, WM_SETFONT, reinterpret_cast<WPARAM>(hUi), FALSE);
+		if (pState->m_hClose)
+			SendMessageA(pState->m_hClose, WM_SETFONT, reinterpret_cast<WPARAM>(hUi), FALSE);
+
+		LayoutCrashWindow(hWnd, pState);
+		return 0;
+	}
+	case WM_SIZE:
+		LayoutCrashWindow(hWnd, pState);
+		return 0;
+	case WM_GETMINMAXINFO:
+	{
+		auto* pMinMax = reinterpret_cast<MINMAXINFO*>(lParam);
+		pMinMax->ptMinTrackSize.x = 560;
+		pMinMax->ptMinTrackSize.y = 360;
+		return 0;
+	}
+	case WM_CTLCOLORSTATIC:
+	{
+		if (pState && reinterpret_cast<HWND>(lParam) == pState->m_hEdit)
+		{
+			auto hDc = reinterpret_cast<HDC>(wParam);
+			SetTextColor(hDc, GetSysColor(COLOR_WINDOWTEXT));
+			SetBkColor(hDc, GetSysColor(COLOR_WINDOW));
+			return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+		}
+		break;
+	}
+	case WM_COMMAND:
+		switch (LOWORD(wParam))
+		{
+		case kCrashCopyId:
+			if (pState && pState->m_pText)
+			{
+				const bool bCopied = CopyTextToClipboard(hWnd, *pState->m_pText);
+				if (pState->m_hStatus)
+					SetWindowTextA(pState->m_hStatus, bCopied ? "Copied full crash log to clipboard." : "Failed to copy crash log to clipboard.");
+			}
+			return 0;
+		case kCrashCloseId:
+			DestroyWindow(hWnd);
+			return 0;
+		}
+		break;
+	case WM_CLOSE:
+		DestroyWindow(hWnd);
+		return 0;
+	case WM_DESTROY:
+		if (pState)
+		{
+			if (pState->m_hMonoFont)
+			{
+				DeleteObject(pState->m_hMonoFont);
+				pState->m_hMonoFont = nullptr;
+			}
+			if (pState->m_hUiFont)
+			{
+				DeleteObject(pState->m_hUiFont);
+				pState->m_hUiFont = nullptr;
+			}
+		}
+		PostQuitMessage(0);
+		return 0;
+	}
+	return DefWindowProcA(hWnd, uMsg, wParam, lParam);
+}
+
+static void ShowCrashWindowImpl(const std::string& sLog)
+{
+	ClipCursor(nullptr);
+
+	const HINSTANCE hInstance = GetModuleHandleA(nullptr);
+	constexpr const char* sClassName = "UniboxCrashLogWindow";
+
+	WNDCLASSEXA tClass = {};
+	tClass.cbSize = sizeof(tClass);
+	tClass.style = CS_HREDRAW | CS_VREDRAW;
+	tClass.lpfnWndProc = CrashWindowProc;
+	tClass.hInstance = hInstance;
+	tClass.hIcon = LoadIconA(nullptr, IDI_ERROR);
+	tClass.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+	tClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+	tClass.lpszClassName = sClassName;
+
+	const bool bRegistered = RegisterClassExA(&tClass) != 0;
+
+	RECT rcWork = {};
+	if (!SystemParametersInfoA(SPI_GETWORKAREA, 0, &rcWork, 0))
+	{
+		rcWork.right = GetSystemMetrics(SM_CXSCREEN);
+		rcWork.bottom = GetSystemMetrics(SM_CYSCREEN);
+	}
+	const int iWorkW = (std::max)(640L, rcWork.right - rcWork.left);
+	const int iWorkH = (std::max)(480L, rcWork.bottom - rcWork.top);
+	const int iWinW = (std::min)(960, (iWorkW * 9) / 10);
+	const int iWinH = (std::min)(720, (iWorkH * 9) / 10);
+	const int iWinX = rcWork.left + (iWorkW - iWinW) / 2;
+	const int iWinY = rcWork.top + (iWorkH - iWinH) / 2;
+
+	CrashWindowState_t tState = {};
+	tState.m_pText = &sLog;
+
+	HWND hWnd = CreateWindowExA(WS_EX_TOPMOST | WS_EX_APPWINDOW, sClassName, "Unibox - Unhandled Exception",
+		WS_OVERLAPPEDWINDOW | WS_VISIBLE, iWinX, iWinY, iWinW, iWinH,
+		nullptr, nullptr, hInstance, &tState);
+	if (!hWnd)
+	{
+		if (bRegistered)
+			UnregisterClassA(sClassName, hInstance);
+		MessageBoxA(nullptr, sLog.c_str(), "Unhandled exception", MB_OK | MB_ICONERROR | MB_TOPMOST);
+		return;
+	}
+
+	ShowWindow(hWnd, SW_SHOWNORMAL);
+	UpdateWindow(hWnd);
+	SetForegroundWindow(hWnd);
+	BringWindowToTop(hWnd);
+	if (tState.m_hEdit)
+		SetFocus(tState.m_hEdit);
+
+	MSG tMsg = {};
+	while (GetMessageA(&tMsg, nullptr, 0, 0) > 0)
+	{
+		if (tMsg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000))
+		{
+			if (tMsg.wParam == 'C')
+			{
+				DWORD dwStart = 0;
+				DWORD dwEnd = 0;
+				if (tState.m_hEdit)
+					SendMessageA(tState.m_hEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&dwStart), reinterpret_cast<LPARAM>(&dwEnd));
+
+				if (dwStart != dwEnd && tState.m_hEdit)
+				{
+					SendMessageA(tState.m_hEdit, WM_COPY, 0, 0);
+					if (tState.m_hStatus)
+						SetWindowTextA(tState.m_hStatus, "Copied selection to clipboard.");
+				}
+				else
+				{
+					const bool bCopied = CopyTextToClipboard(hWnd, sLog);
+					if (tState.m_hStatus)
+						SetWindowTextA(tState.m_hStatus, bCopied ? "Copied full crash log to clipboard." : "Failed to copy crash log to clipboard.");
+				}
+				continue;
+			}
+			if (tMsg.wParam == 'A' && tState.m_hEdit)
+			{
+				SendMessageA(tState.m_hEdit, EM_SETSEL, 0, -1);
+				continue;
+			}
+		}
+
+		TranslateMessage(&tMsg);
+		DispatchMessageA(&tMsg);
+	}
+
+	if (bRegistered)
+		UnregisterClassA(sClassName, hInstance);
+}
+
+static DWORD WINAPI CrashWindowThreadProc(LPVOID lpParam)
+{
+	if (const auto* pLog = static_cast<const std::string*>(lpParam))
+		ShowCrashWindowImpl(*pLog);
+	return 0;
+}
+
+static void ShowCrashWindow(const std::string& sLog)
+{
+	const std::string sNormalized = NormalizeLineEndings(sLog);
+	if (HANDLE hThread = CreateThread(nullptr, 0, CrashWindowThreadProc, const_cast<std::string*>(&sNormalized), 0, nullptr))
+	{
+		WaitForSingleObject(hThread, INFINITE);
+		CloseHandle(hThread);
+		return;
+	}
+	ShowCrashWindowImpl(sNormalized);
+}
+#endif
 
 static inline std::deque<Frame_t> StackTrace(PCONTEXT pContext)
 {
@@ -362,7 +686,7 @@ static void WriteCrashLog(PEXCEPTION_POINTERS ExceptionInfo, const char* sError,
 	OutputDebugStringA(sOutput.c_str());
 
 #ifndef TEXTMODE
-	MessageBoxA(nullptr, sOutput.c_str(), "Unhandled exception", MB_OK | MB_ICONERROR | MB_TOPMOST);
+	ShowCrashWindow(sOutput);
 #endif
 }
 

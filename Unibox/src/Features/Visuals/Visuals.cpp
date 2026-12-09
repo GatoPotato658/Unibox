@@ -37,7 +37,7 @@ void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& p
 	float flOriginalBlend = I::RenderView->GetBlend();
 	auto fDrawModel = [&](Vec3& vOrigin, matrix3x4* pBoneToWorld, float flBlend)
 		{
-			if (!SDK::IsOnScreen(pEntity, vOrigin))
+			if (!pBoneToWorld || !SDK::IsOnScreen(pEntity, vOrigin))
 				return;
 
 			I::RenderView->SetBlend(flBlend * flOriginalBlend);
@@ -103,10 +103,11 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 	const Vector vEntityOrigin = pEntity->GetAbsOrigin();
 	auto fPushRecord = [&](TickRecord* pRecord)
 		{
+			matrix3x4* pBones = pRecord->GetRenderBones();
 			const float flBlend = Math::RemapVal(vEntityOrigin.DistToSqr(pRecord->m_vOrigin), 1.f, 576.f, 0.f, 1.f);
-			if (!flBlend || !SDK::IsOnScreen(pEntity, pRecord->m_vOrigin))
+			if (!pBones || !flBlend || !SDK::IsOnScreen(pEntity, pRecord->m_vOrigin))
 				return;
-			vEntries.push_back({ pRecord->GetRenderBones(), flBlend, {} });
+			vEntries.push_back({ pBones, flBlend, {} });
 		};
 
 	if (!(iFlags & (BacktrackEnum::Last | BacktrackEnum::First)))
@@ -126,10 +127,32 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		return;
 
 	const bool bTwoModel = iStencilRef != 0;
+	IMaterial* pInitialMaterial = nullptr;
+	OverrideType_t eInitialOverride = OVERRIDE_NORMAL;
+	I::ModelRender->GetMaterialOverride(&pInitialMaterial, &eInitialOverride);
+
+	bool bNeedD3D = I::MaterialSystem->GetRenderBackend() == RENDER_BACKEND_D3D9;
+	if (bNeedD3D)
+	{
+		bool bAnyD3D = iPhase == 1 && pPendingOccluded != nullptr;
+		if (!bAnyD3D)
+		{
+			const auto& vActive = iPhase == 1 ? vVisible : vOccluded;
+			for (const auto& tLayer : vActive)
+			{
+				if (tLayer.m_tMaterial.iEffect != 0)
+				{
+					bAnyD3D = true;
+					break;
+				}
+			}
+		}
+		bNeedD3D = bAnyD3D;
+	}
 
 	CD3DMaterials::GeometryRef pGeometry;
 	bool bNeedsFallback = false;
-	bool bGeomOk = F::D3DMaterials.PrepareGeometry(pState, pInfo, pGeometry, bNeedsFallback);
+	bool bGeomOk = bNeedD3D && F::D3DMaterials.PrepareGeometry(pState, pInfo, pGeometry, bNeedsFallback);
 	if (bGeomOk)
 	{
 		for (auto& tEntry : vEntries)
@@ -159,7 +182,9 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 				pRenderContext->DepthRange(0.f, 0.2f);
 			}
 			F::Materials.SetColor(tLayer.m_pMaterial, tLayer.m_tMaterial.tColor);
-			I::ModelRender->ForcedMaterialOverride(tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : nullptr);
+			I::ModelRender->ForcedMaterialOverride(
+				tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : pInitialMaterial,
+				tLayer.m_pMaterial ? OVERRIDE_NORMAL : eInitialOverride);
 			if (tLayer.m_bInvertCull)
 				pRenderContext->CullMode(MATERIAL_CULLMODE_CW);
 
@@ -238,7 +263,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 						F::D3DMaterials.FlushBatch(pRenderContext);
 						if (bTwoModel)
 							CChams::ConfigureSourceStencil(pRenderContext, false, iStencilRef, tLayer.m_bBlockOccluded);
-						I::ModelRender->ForcedMaterialOverride(nullptr);
+						I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 						fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 						if (bTwoModel)
 							pRenderContext->SetStencilEnable(false);
@@ -265,6 +290,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 			else if (pNeedsPhase2Fallback)
 				*pNeedsPhase2Fallback = true;
 		}
+		I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 		return;
 	}
 
@@ -285,7 +311,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 						CChams::ConfigureSourceStencil(pRenderContext, true, iStencilRef);
 					pRenderContext->OverrideDepthEnable(true, false);
 					pRenderContext->DepthRange(0.f, 0.2f);
-					I::ModelRender->ForcedMaterialOverride(nullptr);
+					I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 					fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 					pRenderContext->DepthRange(0.f, 1.f);
 					pRenderContext->OverrideDepthEnable(false, false);
@@ -298,6 +324,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		else
 			fDrawSourceRecordList(tLayer, true);
 	}
+	I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 }
 
 static std::vector<Vec3> SplashTrace(Vec3 vOrigin, float flRadius, Vec3 vNormal = { 0, 0, 1 }, bool bTrace = true, int iSegments = 100)

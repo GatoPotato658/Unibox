@@ -64,145 +64,11 @@ void CChams::End()
 	I::ModelRender->ForcedMaterialOverride(m_pOriginalMaterial, m_iOriginalOverride);
 }
 
-void CChams::DrawModel(CBaseEntity* pEntity, const std::vector<ActiveLayer_t>& vLayers, IMatRenderContext* pRenderContext, int iModel, int iStencilReference)
-{
-	if (!pEntity || !pEntity->GetModel())
-		return;
-
-	if (!m_iFlags && iModel == ModelEnum::Visible)
-		m_mEntities[pEntity->entindex()];
-
-	const bool bTwoModel = iStencilReference != 0;
-	if (iModel == ModelEnum::Occluded && vLayers.empty())
-		return;
-
-	Begin();
-	m_pActiveRenderContext = pRenderContext;
-	m_iActiveStencilRef = iStencilReference;
-
-	switch (iModel)
-	{
-	case ModelEnum::Visible:
-	{
-		if (bTwoModel)
-		{
-			ConfigureSourceStencil(pRenderContext, false, iStencilReference);
-			if (auto pMask = F::Materials.GetMaterial(FNV1A::Hash32Const("None")); pMask && pMask->m_pMaterial)
-			{
-				pRenderContext->OverrideColorWriteEnable(true, false);
-				pRenderContext->OverrideAlphaWriteEnable(true, false);
-				I::RenderView->SetBlend(1.f);
-				I::ModelRender->ForcedMaterialOverride(pMask->m_pMaterial);
-				m_tCurrentMaterial = {};
-				m_bOccludedMaterial = false;
-				m_bCurrentBlockOccluded = false;
-				m_iCurrentCullOverride = 0;
-				m_bRendering = true;
-				pEntity->DrawModel(STUDIO_RENDER);
-				m_bRendering = false;
-				pRenderContext->OverrideColorWriteEnable(false, false);
-				pRenderContext->OverrideAlphaWriteEnable(false, false);
-			}
-		}
-
-		for (const auto& tLayer : vLayers)
-		{
-			const auto& tMaterial = tLayer.m_tMaterial;
-			if (tMaterial.iEffect == 0)
-			{
-				F::D3DMaterials.FlushBatch(pRenderContext);
-				if (bTwoModel)
-					ConfigureSourceStencil(pRenderContext, false, iStencilReference, tLayer.m_bBlockOccluded);
-			}
-
-			m_tCurrentMaterial = tMaterial;
-			m_bOccludedMaterial = false;
-			m_bCurrentBlockOccluded = tLayer.m_bBlockOccluded;
-			m_iCurrentCullOverride = tLayer.m_bInvertCull ? 1 : 0;
-			F::Materials.SetColor(tLayer.m_pMaterial, tMaterial.tColor);
-			I::ModelRender->ForcedMaterialOverride(tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : nullptr);
-			if (tMaterial.iEffect == 0 && tLayer.m_bInvertCull)
-				pRenderContext->CullMode(MATERIAL_CULLMODE_CW);
-
-			m_bRendering = true;
-			pEntity->DrawModel(STUDIO_RENDER);
-			m_bRendering = false;
-
-			if (tMaterial.iEffect == 0 && tLayer.m_bInvertCull)
-				pRenderContext->CullMode(MATERIAL_CULLMODE_CCW);
-		}
-
-		if (bTwoModel)
-			pRenderContext->SetStencilEnable(false);
-		break;
-	}
-	case ModelEnum::Occluded:
-	{
-		bool bSourceDepthActive = false;
-		auto fBeginSourceState = [&]()
-			{
-				if (bSourceDepthActive)
-					return;
-				F::D3DMaterials.FlushBatch(pRenderContext);
-				if (bTwoModel)
-					ConfigureSourceStencil(pRenderContext, true, iStencilReference);
-				pRenderContext->OverrideDepthEnable(true, false);
-				pRenderContext->DepthRange(0.f, 0.2f);
-				bSourceDepthActive = true;
-			};
-		auto fEndSourceState = [&]()
-			{
-				if (!bSourceDepthActive)
-					return;
-				pRenderContext->DepthRange(0.f, 1.f);
-				pRenderContext->OverrideDepthEnable(false, false);
-				if (bTwoModel)
-					pRenderContext->SetStencilEnable(false);
-				bSourceDepthActive = false;
-			};
-
-		for (const auto& tLayer : vLayers)
-		{
-			const auto& tMaterial = tLayer.m_tMaterial;
-			if (tMaterial.iEffect == 0)
-				fBeginSourceState();
-			else
-				fEndSourceState();
-
-			m_tCurrentMaterial = tMaterial;
-			m_bOccludedMaterial = true;
-			m_bCurrentBlockOccluded = false;
-			m_iCurrentCullOverride = tLayer.m_bInvertCull ? 1 : 0;
-			F::Materials.SetColor(tLayer.m_pMaterial, tMaterial.tColor);
-			I::ModelRender->ForcedMaterialOverride(tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : nullptr);
-			if (tMaterial.iEffect == 0 && tLayer.m_bInvertCull)
-				pRenderContext->CullMode(MATERIAL_CULLMODE_CW);
-
-			m_bRendering = true;
-			pEntity->DrawModel(STUDIO_RENDER);
-			m_bRendering = false;
-
-			if (tMaterial.iEffect == 0 && tLayer.m_bInvertCull)
-				pRenderContext->CullMode(MATERIAL_CULLMODE_CCW);
-		}
-
-		fEndSourceState();
-		break;
-	}
-	}
-
-	m_pActiveRenderContext = nullptr;
-	m_iActiveStencilRef = 0;
-	m_bCurrentBlockOccluded = false;
-	m_iCurrentCullOverride = 0;
-	End();
-}
-
-void CChams::DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld, const ActiveLayer_t& tLayer, bool bOccluded, bool bTwoModel, int iStencilRef)
+void CChams::DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld, const ActiveLayer_t& tLayer, bool bOccluded, bool bTwoModel, int iStencilRef, IMaterial* pFallbackMaterial, OverrideType_t eFallbackOverride)
 {
 	static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");
 	auto fOriginalDME = IVModelRender_DrawModelExecute ? IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>() : nullptr;
-	if (!fOriginalDME)
+	if (!fOriginalDME || !pBoneToWorld)
 		return;
 
 	F::D3DMaterials.FlushBatch(m_pActiveRenderContext);
@@ -215,7 +81,9 @@ void CChams::DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t
 	}
 
 	F::Materials.SetColor(tLayer.m_pMaterial, tLayer.m_tMaterial.tColor);
-	I::ModelRender->ForcedMaterialOverride(tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : nullptr);
+	I::ModelRender->ForcedMaterialOverride(
+		tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : pFallbackMaterial,
+		tLayer.m_pMaterial ? OVERRIDE_NORMAL : eFallbackOverride);
 	if (tLayer.m_bInvertCull)
 		m_pActiveRenderContext->CullMode(MATERIAL_CULLMODE_CW);
 
@@ -241,12 +109,38 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 	}
 
 	matrix3x4* pDrawBones = m_iFlags ? F::FakeAngle.aBones : pBoneToWorld;
+	if (!pDrawBones)
+		return;
+
 	const bool bTwoModel = m_iActiveStencilRef != 0;
+	IMaterial* pInitialMaterial = nullptr;
+	OverrideType_t eInitialOverride = OVERRIDE_NORMAL;
+	I::ModelRender->GetMaterialOverride(&pInitialMaterial, &eInitialOverride);
+
+	bool bNeedD3D = I::MaterialSystem->GetRenderBackend() == RENDER_BACKEND_D3D9;
+	if (bNeedD3D)
+	{
+		bool bAnyD3D = m_iActivePhase == 1 && m_pPendingD3DOccluded != nullptr;
+		if (!bAnyD3D)
+		{
+			const auto& vActive = m_iActivePhase == 1 ? m_vActiveVisible : m_vActiveOccluded;
+			for (const auto& tLayer : vActive)
+			{
+				if (tLayer.m_tMaterial.iEffect != 0)
+				{
+					bAnyD3D = true;
+					break;
+				}
+			}
+		}
+		bNeedD3D = bAnyD3D;
+	}
 
 	CD3DMaterials::GeometryRef pGeometry;
 	CD3DMaterials::PoseRef pPoses;
 	bool bNeedsFallback = false;
-	const bool bGeomOk = F::D3DMaterials.PrepareGeometry(pState, pInfo, pGeometry, bNeedsFallback)
+	const bool bGeomOk = bNeedD3D
+		&& F::D3DMaterials.PrepareGeometry(pState, pInfo, pGeometry, bNeedsFallback)
 		&& F::D3DMaterials.PreparePoses(pGeometry, pDrawBones, pPoses);
 	const bool bCanUseD3D = bGeomOk && !bNeedsFallback;
 
@@ -301,7 +195,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 					F::D3DMaterials.FlushBatch(m_pActiveRenderContext);
 					if (bTwoModel)
 						ConfigureSourceStencil(m_pActiveRenderContext, false, m_iActiveStencilRef, tLayer.m_bBlockOccluded);
-					I::ModelRender->ForcedMaterialOverride(nullptr);
+					I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 					fOriginalDME(pModelRender, pState, pInfo, pDrawBones);
 					if (bTwoModel)
 						m_pActiveRenderContext->SetStencilEnable(false);
@@ -310,7 +204,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 				F::D3DMaterials.DrawPrepared(m_pActiveRenderContext, pGeometry, pPoses, tLayer.m_tMaterial, false, tLayer.m_bInvertCull ? 1 : 0, bTwoModel ? &stVisible : nullptr, false);
 			}
 			else
-				DrawSourceLayer(pModelRender, pState, pInfo, pDrawBones, tLayer, false, bTwoModel, m_iActiveStencilRef);
+				DrawSourceLayer(pModelRender, pState, pInfo, pDrawBones, tLayer, false, bTwoModel, m_iActiveStencilRef, pInitialMaterial, eInitialOverride);
 		}
 
 		if (!m_vActiveOccluded.empty())
@@ -320,6 +214,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 			else if (m_pNeedsPhase2Fallback)
 				*m_pNeedsPhase2Fallback = true;
 		}
+		I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 		return;
 	}
 
@@ -334,7 +229,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 					ConfigureSourceStencil(m_pActiveRenderContext, true, m_iActiveStencilRef);
 				m_pActiveRenderContext->OverrideDepthEnable(true, false);
 				m_pActiveRenderContext->DepthRange(0.f, 0.2f);
-				I::ModelRender->ForcedMaterialOverride(nullptr);
+				I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 				fOriginalDME(pModelRender, pState, pInfo, pDrawBones);
 				m_pActiveRenderContext->DepthRange(0.f, 1.f);
 				m_pActiveRenderContext->OverrideDepthEnable(false, false);
@@ -345,8 +240,9 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 			F::D3DMaterials.DrawPrepared(m_pActiveRenderContext, pGeometry, pPoses, tLayer.m_tMaterial, true, tLayer.m_bInvertCull ? 1 : 0, bTwoModel ? &stOccluded : nullptr, false);
 		}
 		else
-			DrawSourceLayer(pModelRender, pState, pInfo, pDrawBones, tLayer, true, bTwoModel, m_iActiveStencilRef);
+			DrawSourceLayer(pModelRender, pState, pInfo, pDrawBones, tLayer, true, bTwoModel, m_iActiveStencilRef, pInitialMaterial, eInitialOverride);
 	}
+	I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
 }
 
 void CChams::Store(CTFPlayer* pLocal)
@@ -471,40 +367,29 @@ void CChams::RenderMain()
 		if (tPrepared.m_vVisible.empty() && tPrepared.m_vOccluded.empty())
 			continue;
 
-		bool bPureD3D = bD3DBackend;
-		if (bPureD3D)
+		bool bOccludedPureD3D = bD3DBackend && !tPrepared.m_vOccluded.empty();
+		if (bOccludedPureD3D)
 		{
-			for (const auto& tLayer : tPrepared.m_vVisible)
+			for (const auto& tLayer : tPrepared.m_vOccluded)
 			{
 				if (tLayer.m_tMaterial.iEffect == 0)
 				{
-					bPureD3D = false;
+					bOccludedPureD3D = false;
 					break;
-				}
-			}
-			if (bPureD3D)
-			{
-				for (const auto& tLayer : tPrepared.m_vOccluded)
-				{
-					if (tLayer.m_tMaterial.iEffect == 0)
-					{
-						bPureD3D = false;
-						break;
-					}
 				}
 			}
 		}
 
-		tPrepared.m_bPureD3D = bPureD3D;
+		tPrepared.m_bOccludedPureD3D = bOccludedPureD3D;
 		bUseStencil |= !tPrepared.m_vOccluded.empty();
-			vPrepared.push_back(std::move(tPrepared));
+		vPrepared.push_back(std::move(tPrepared));
 	}
 
-		if (vPrepared.empty())
+	if (vPrepared.empty())
 		return;
 	PERF_WORK(vPrepared.size(), 0, 0, 0);
 
-		std::ranges::stable_partition(vPrepared, [](const PreparedEntity_t& tEntry) { return !tEntry.m_tInfo.m_iFlags; });
+	std::ranges::stable_partition(vPrepared, [](const PreparedEntity_t& tEntry) { return !tEntry.m_tInfo.m_iFlags; });
 
 	if (bUseStencil)
 		pRenderContext->ClearBuffers(false, false, true);
@@ -528,27 +413,8 @@ void CChams::RenderMain()
 
 	for (auto& tPrepared : vPrepared)
 	{
-		if (!tPrepared.m_bPureD3D)
-		{
-			if (tPrepared.m_vVisible.empty() && !bUseStencil)
-				continue;
-
-			F::D3DMaterials.FlushBatch(pRenderContext);
-			m_flCurrentDistance = tPrepared.m_tInfo.m_flDistance;
-			m_iFlags = tPrepared.m_tInfo.m_iFlags;
-			if (!m_iFlags)
-				DrawModel(tPrepared.m_tInfo.m_pEntity, tPrepared.m_vVisible, pRenderContext, ModelEnum::Visible, iStencilRef);
-			else
-			{
-				auto pPlayer = tPrepared.m_tInfo.m_pEntity->As<CTFPlayer>();
-				const float flOldInvisibility = pPlayer->m_flInvisibility();
-				pPlayer->m_flInvisibility() = 0.f;
-				DrawModel(tPrepared.m_tInfo.m_pEntity, tPrepared.m_vVisible, pRenderContext, ModelEnum::Visible, iStencilRef);
-				pPlayer->m_flInvisibility() = flOldInvisibility;
-			}
-			m_iFlags = 0;
+		if (tPrepared.m_vVisible.empty() && !bUseStencil)
 			continue;
-		}
 
 		Begin();
 		m_flCurrentDistance = tPrepared.m_tInfo.m_flDistance;
@@ -559,8 +425,8 @@ void CChams::RenderMain()
 		m_bActiveSingleDraw = true;
 		m_vActiveVisible = tPrepared.m_vVisible;
 		m_vActiveOccluded = tPrepared.m_vOccluded;
-		m_pPendingD3DOccluded = &tPrepared.m_vPendingD3D;
-		m_pNeedsPhase2Fallback = &tPrepared.m_bNeedsPhase2Fallback;
+		m_pPendingD3DOccluded = tPrepared.m_bOccludedPureD3D ? &tPrepared.m_vPendingD3D : nullptr;
+		m_pNeedsPhase2Fallback = tPrepared.m_bOccludedPureD3D ? &tPrepared.m_bNeedsPhase2Fallback : nullptr;
 		m_bRendering = true;
 
 		fInvokeDrawModel(tPrepared.m_tInfo);
@@ -582,31 +448,12 @@ void CChams::RenderMain()
 	{
 		F::D3DMaterials.FlushBatch(pRenderContext);
 
-			for (auto& tPrepared : vPrepared)
+		for (auto& tPrepared : vPrepared)
 		{
 			if (tPrepared.m_vOccluded.empty())
 				continue;
 
-			if (!tPrepared.m_bPureD3D)
-			{
-				F::D3DMaterials.FlushBatch(pRenderContext);
-				m_flCurrentDistance = tPrepared.m_tInfo.m_flDistance;
-				m_iFlags = tPrepared.m_tInfo.m_iFlags;
-				if (!m_iFlags)
-					DrawModel(tPrepared.m_tInfo.m_pEntity, tPrepared.m_vOccluded, pRenderContext, ModelEnum::Occluded, iStencilRef);
-				else
-				{
-					auto pPlayer = tPrepared.m_tInfo.m_pEntity->As<CTFPlayer>();
-					const float flOldInvisibility = pPlayer->m_flInvisibility();
-					pPlayer->m_flInvisibility() = 0.f;
-					DrawModel(tPrepared.m_tInfo.m_pEntity, tPrepared.m_vOccluded, pRenderContext, ModelEnum::Occluded, iStencilRef);
-					pPlayer->m_flInvisibility() = flOldInvisibility;
-				}
-				m_iFlags = 0;
-				continue;
-			}
-
-			if (!tPrepared.m_bNeedsPhase2Fallback && !tPrepared.m_vPendingD3D.empty())
+			if (tPrepared.m_bOccludedPureD3D && !tPrepared.m_bNeedsPhase2Fallback && !tPrepared.m_vPendingD3D.empty())
 			{
 				const D3DStencilState_t stOccluded = MakeD3DStencil(true, true, iStencilRef);
 				for (const auto& tPending : tPrepared.m_vPendingD3D)
@@ -676,6 +523,8 @@ void CChams::RenderHandler(IVModelRender* pModelRender, const DrawModelState_t& 
 
 	if (!m_iFlags)
 	{
+		if (!pBoneToWorld)
+			return;
 		if (RenderMaterial(pState, pInfo, pBoneToWorld))
 			return;
 

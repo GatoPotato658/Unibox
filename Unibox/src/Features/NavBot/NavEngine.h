@@ -31,12 +31,14 @@ Enum(PriorityList, None,
 struct Crumb_t
 {
 	CNavArea* m_pNavArea = nullptr;
+	CNavArea* m_pTargetArea = nullptr;
 	Vector m_vPos = {};
 	Vector m_vApproachDir = {};
 	Vector m_vLanding = {};
 	bool m_bRequiresDrop = false;
 	bool m_bRequiresJump = false;
 	bool m_bRequiresCrouch = false;
+	bool m_bCompactDrop = false;
 	bool m_bWallChecked = false;
 	float m_flDropHeight = 0.f;
 	float m_flJumpHeight = 0.f;
@@ -238,6 +240,7 @@ private:
 	void UpdateLandingCrouch(CTFPlayer* pLocal, CUserCmd* pCmd);
 	void FollowWithoutCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd);
 	void DoLookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, const Vector& vMoveTarget, bool bHaveTarget);
+	bool IsCompactDropCrumb(const Crumb_t& tCrumb) const;
 	bool IsPayloadEscortPaceState(CTFPlayer* pLocal, const Vector& vLocalOrigin);
 
 public:

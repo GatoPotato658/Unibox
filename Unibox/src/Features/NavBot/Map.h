@@ -98,6 +98,7 @@ struct DropdownHint_t
 	Vector m_vAdjustedPos = {};
 	bool m_bRequiresDrop = false;
 	bool m_bRequiresJump = false;
+	bool m_bCompactDrop = false;
 	float m_flDropHeight = 0.f;
 	float m_flJumpHeight = 0.f;
 	float m_flApproachDistance = 0.f;
@@ -108,12 +109,14 @@ struct DropdownHint_t
 struct CachedPathCrumb_t
 {
 	CNavArea* m_pNavArea = nullptr;
+	CNavArea* m_pTargetArea = nullptr;
 	Vector m_vPos = {};
 	Vector m_vApproachDir = {};
 	Vector m_vLanding = {};
 	bool m_bRequiresDrop = false;
 	bool m_bRequiresJump = false;
 	bool m_bRequiresCrouch = false;
+	bool m_bCompactDrop = false;
 	float m_flDropHeight = 0.f;
 	float m_flJumpHeight = 0.f;
 	float m_flApproachDistance = 0.f;
@@ -197,7 +200,7 @@ public:
 		const SolveContext& tCtx, std::vector<CachedPathCrumb_t>& vOutPath, float* pflCost);
 
 	NavPoints_t DeterminePoints(CNavArea* pCurrentArea, CNavArea* pNextArea);
-	DropdownHint_t HandleDropdown(const NavPoints_t& tPoints);
+	DropdownHint_t HandleDropdown(CNavArea* pCurrentArea, CNavArea* pNextArea, NavPoints_t& tPoints);
 
 	bool HasDirectConnection(CNavArea* pFrom, CNavArea* pTo) const;
 

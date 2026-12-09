@@ -108,7 +108,10 @@ MAKE_HOOK(IVModelRender_DrawModelSetup, U::Memory.GetVirtual(I::ModelRender, 18)
 	}
 
 	PERF_ENGINE_SCOPE("Engine.DrawModelSetup");
-	return CALL_ORIGINAL(rcx, tInfo, pState, pCustomBones, ppBonesOut);
+	const bool bResult = CALL_ORIGINAL(rcx, tInfo, pState, pCustomBones, ppBonesOut);
+	if (bResult && (tInfo.flags & STUDIO_RENDER) && ppBonesOut && !*ppBonesOut)
+		return false;
+	return bResult;
 }
 
 static bool IsCosmeticWearable(CEconWearable* pWearable)

@@ -58,9 +58,8 @@ private:
 	template <typename FDraw>
 	bool RenderViewmodelMaterial(IMatRenderContext* pRenderContext, const Group_t* pGroup, MaterialCullMode_t restore, FDraw fDraw);
 
-	void DrawModel(CBaseEntity* pEntity, const std::vector<ActiveLayer_t>& vLayers, IMatRenderContext* pRenderContext, int iModel, int iStencilReference);
 	void RenderActiveModel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld);
-	void DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld, const ActiveLayer_t& tLayer, bool bOccluded, bool bTwoModel, int iStencilRef);
+	void DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld, const ActiveLayer_t& tLayer, bool bOccluded, bool bTwoModel, int iStencilRef, IMaterial* pFallbackMaterial, OverrideType_t eFallbackOverride);
 
 	void RenderFakeAngle(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo);
 
@@ -77,7 +76,7 @@ private:
 		std::vector<ActiveLayer_t> m_vVisible = {};
 		std::vector<ActiveLayer_t> m_vOccluded = {};
 		std::vector<PendingD3DOccluded_t> m_vPendingD3D = {};
-		bool m_bPureD3D = false;
+		bool m_bOccludedPureD3D = false;
 		bool m_bNeedsPhase2Fallback = false;
 	};
 	std::vector<ChamsInfo_t> m_vEntities = {};

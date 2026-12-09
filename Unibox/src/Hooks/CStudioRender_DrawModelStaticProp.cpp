@@ -28,6 +28,21 @@ MAKE_HOOK(CStudioRender_DrawModel, U::Memory.GetVirtual(I::StudioRender, 29), vo
 {
 	DEBUG_RETURN(CStudioRender_DrawModel, rcx, pResults, info, pBoneToWorld, pFlexWeights, pFlexDelayedWeights, modelOrigin, flags);
 
+	if (!pBoneToWorld)
+	{
+		if (pResults)
+		{
+			pResults->m_ActualTriCount = 0;
+			pResults->m_TextureMemoryBytes = 0;
+			pResults->m_NumHardwareBones = 0;
+			pResults->m_NumBatches = 0;
+			pResults->m_NumMaterials = 0;
+			pResults->m_nLODUsed = info.m_Lod;
+			pResults->m_flLODMetric = 0;
+		}
+		return;
+	}
+
 	if (Vars::Visuals::UltraToaster::ModelFlexes.Value && !(flags & STUDIORENDER_DRAW_NO_FLEXES)
 		&& info.m_pStudioHdr && info.m_pStudioHdr->numflexdesc > 0 && UltraToaster::IsActive())
 		flags |= STUDIORENDER_DRAW_NO_FLEXES;

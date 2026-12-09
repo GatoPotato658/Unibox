@@ -80,16 +80,34 @@ static Crumb_t ToCrumb(const CachedPathCrumb_t& tCached)
 {
 	Crumb_t tCrumb{};
 	tCrumb.m_pNavArea = tCached.m_pNavArea;
+	tCrumb.m_pTargetArea = tCached.m_pTargetArea;
 	tCrumb.m_vPos = tCached.m_vPos;
 	tCrumb.m_vApproachDir = tCached.m_vApproachDir;
 	tCrumb.m_vLanding = tCached.m_vLanding;
 	tCrumb.m_bRequiresDrop = tCached.m_bRequiresDrop;
 	tCrumb.m_bRequiresJump = tCached.m_bRequiresJump;
 	tCrumb.m_bRequiresCrouch = tCached.m_bRequiresCrouch;
+	tCrumb.m_bCompactDrop = tCached.m_bCompactDrop;
 	tCrumb.m_flDropHeight = tCached.m_flDropHeight;
 	tCrumb.m_flJumpHeight = tCached.m_flJumpHeight;
 	tCrumb.m_flApproachDistance = tCached.m_flApproachDistance;
 	return tCrumb;
+}
+
+bool CNavEngine::IsCompactDropCrumb(const Crumb_t& tCrumb) const
+{
+	if (!tCrumb.m_bRequiresDrop)
+		return false;
+	if (tCrumb.m_bCompactDrop)
+		return true;
+	if (m_pMap && m_pMap->IsAreaValid(tCrumb.m_pTargetArea))
+	{
+		const CNavArea* pTargetArea = tCrumb.m_pTargetArea;
+		if (std::min(pTargetArea->m_vSeCorner.x - pTargetArea->m_vNwCorner.x,
+			pTargetArea->m_vSeCorner.y - pTargetArea->m_vNwCorner.y) <= 160.f)
+			return true;
+	}
+	return false;
 }
 
 bool CNavEngine::IsPayloadEscortPaceState(CTFPlayer* pLocal, const Vector& vLocalOrigin)
@@ -353,7 +371,8 @@ bool CNavEngine::StoreValidatedCrumbs(const std::vector<CachedPathCrumb_t>& vCru
 	std::deque<Crumb_t> vValidated;
 	for (const auto& tCached : vCrumbs)
 	{
-		if (!tCached.m_pNavArea || !m_pMap->IsAreaValid(tCached.m_pNavArea))
+		if (!tCached.m_pNavArea || !m_pMap->IsAreaValid(tCached.m_pNavArea)
+			|| (tCached.m_pTargetArea && !m_pMap->IsAreaValid(tCached.m_pTargetArea)))
 		{
 			m_sLastFailureReason = "Crumb graph contains an invalid area";
 			return false;
@@ -2542,8 +2561,21 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 	{
 		for (size_t i = std::min(m_vCrumbs.size(), kSkipAheadScan); i-- > 1;)
 		{
-			if (m_vCrumbs[i].m_pNavArea == m_pLocalArea && m_vCrumbs[i - 1].m_pNavArea != m_pLocalArea)
+			if (m_vCrumbs[i].m_pNavArea == m_pLocalArea && m_vCrumbs[i - 1].m_pNavArea != m_pLocalArea
+				&& std::fabs(vLocalOrigin.z - m_vCrumbs[i].m_vPos.z) <= PLAYER_STEP_HEIGHT * 2.5f)
 			{
+				bool bSafeSkip = true;
+				for (size_t k = 0; k < i; ++k)
+				{
+					if (m_vCrumbs[k].IsTransition()
+						&& std::fabs(vLocalOrigin.z - m_vCrumbs[k].m_vPos.z) <= PLAYER_STEP_HEIGHT)
+					{
+						bSafeSkip = false;
+						break;
+					}
+				}
+				if (!bSafeSkip)
+					continue;
 				m_tLastCrumb = m_vCrumbs[i - 1];
 				nConsumed = i;
 				break;
@@ -2642,25 +2674,30 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 
 		if (bDropCrumb)
 		{
-			const bool bFallen = vLocalOrigin.z <= tActive.m_vPos.z - 18.f;
-			const bool bLandedBelow = !tActive.m_vLanding.IsZero() && m_pLocalArea && tActive.m_pNavArea
-				&& m_pLocalArea != tActive.m_pNavArea
-				&& vLocalOrigin.z <= tActive.m_vLanding.z + 24.f
-				&& (pLocal->OnSolid() || vLocalOrigin.z < tActive.m_pNavArea->m_flMinZ - 8.f);
-			if (bFallen || bLandedBelow)
+			bool bReachedDrop = false;
+			if (IsCompactDropCrumb(tActive) && !tActive.m_vLanding.IsZero())
+			{
+				const bool bInTarget = m_pMap && m_pMap->IsAreaValid(tActive.m_pTargetArea)
+					&& (m_pLocalArea == tActive.m_pTargetArea || tActive.m_pTargetArea->IsOverlapping(vLocalOrigin, HALF_PLAYER_WIDTH));
+				const bool bNearLanding = vLocalOrigin.DistTo2D(tActive.m_vLanding) <= kReachRadius || bInTarget;
+				bReachedDrop = (vLocalOrigin.z <= tActive.m_vLanding.z + PLAYER_STEP_HEIGHT * 2.f && bNearLanding)
+					|| (pLocal->OnSolid() && vLocalOrigin.z < tActive.m_vPos.z - PLAYER_JUMP_HEIGHT);
+			}
+			else
+			{
+				const bool bFallen = vLocalOrigin.z <= tActive.m_vPos.z - PLAYER_STEP_HEIGHT;
+				const bool bLandedBelow = !tActive.m_vLanding.IsZero() && m_pLocalArea && tActive.m_pNavArea
+					&& m_pLocalArea != tActive.m_pNavArea
+					&& vLocalOrigin.z <= tActive.m_vLanding.z + 24.f
+					&& (pLocal->OnSolid() || vLocalOrigin.z < tActive.m_pNavArea->m_flMinZ - 8.f);
+				bReachedDrop = bFallen || bLandedBelow;
+			}
+			if (bReachedDrop)
 			{
 				m_tLastCrumb = tActive;
 				nConsumed++;
 				continue;
 			}
-			float flPush = 64.f;
-			if (!tActive.m_vLanding.IsZero())
-			{
-				const float flLandingDist = (tActive.m_vLanding - vLocalOrigin).Length2D();
-				flPush = std::clamp(flLandingDist + 16.f, 32.f, 64.f);
-			}
-			vMoveTarget = vLocalOrigin + vMoveDir * flPush;
-			vMoveTarget.z = vLocalOrigin.z;
 		}
 
 		if (bJumpCrumb && vLocalOrigin.DistTo2D(tActive.m_vPos) <= kJumpReachRadius
@@ -2704,8 +2741,10 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 	}
 	m_bUnstucking = ePhase != StuckPhase::Idle;
 
+	const Crumb_t* pNextCrumb = m_vCrumbs.size() > 1 ? &m_vCrumbs[1] : nullptr;
+	const bool bNextIsDrop = pNextCrumb && pNextCrumb->m_bRequiresDrop;
 	bool bJumpIssued = false;
-	if (ePhase == StuckPhase::Jump && NavRuntime::CanIssueNavJump(pWeapon, pCmd))
+	if (ePhase == StuckPhase::Jump && !bDropCrumb && !bNextIsDrop && NavRuntime::CanIssueNavJump(pWeapon, pCmd))
 	{
 		m_iStuckJumps++;
 		m_tLastProgressTimer.Update();
@@ -2784,15 +2823,93 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 			pCmd->buttons &= ~IN_DUCK;
 	}
 
-	const bool bNextSpecial = m_vCrumbs.size() > 1
-		&& (m_vCrumbs[1].IsTransition() || m_vCrumbs[1].m_bRequiresCrouch);
-	const bool bSpecialFollow = bDropCrumb || bJumpCrumb || bCrouchArea || bNextSpecial;
-	if (!bSpecialFollow && !m_bUnstucking && !bPayloadEscortPace && !bResetHeight)
+	bool bCustomMove = false;
+	Vector vCustomMoveDir{};
+	float flCustomMoveSpeed = 450.f;
+	float flMoveSpeedCap = 450.f;
+	if (bDropCrumb)
 	{
-		const Crumb_t* pNext = m_vCrumbs.size() > 1 ? &m_vCrumbs[1] : nullptr;
-		ApplyFollowVariation(pLocal, m_tCurrentCrumb, pNext, vLocalOrigin, vMoveTarget);
+		if (IsCompactDropCrumb(m_tCurrentCrumb))
+		{
+			const Vector vHole = !m_tCurrentCrumb.m_vLanding.IsZero() ? m_tCurrentCrumb.m_vLanding : m_tCurrentCrumb.m_vPos;
+			const float flDistHole = vLocalOrigin.DistTo2D(vHole);
+			const Vector vNetVel = pLocal->m_vecVelocity();
+			const Vector vVel2D = std::isfinite(vNetVel.x) && std::isfinite(vNetVel.y)
+				? Vector(vNetVel.x, vNetVel.y, 0.f) : Vector{};
+			const float flSpeed2D = vVel2D.Length2D();
+			vMoveTarget = { vHole.x, vHole.y, vLocalOrigin.z };
+			vLookTarget = vHole;
+			if (pLocal->OnSolid() && vLocalOrigin.z > vHole.z + PLAYER_STEP_HEIGHT)
+			{
+				Vector vToHole = vMoveDir;
+				if (flDistHole > 4.f)
+				{
+					vToHole = vHole - vLocalOrigin;
+					if (vToHole.Normalize2D() <= 0.001f)
+						vToHole = vMoveDir;
+				}
+				if (flDistHole < 80.f)
+				{
+					const float flDesiredSpeed = std::clamp(flDistHole * 3.f, 80.f, 240.f);
+					if (flSpeed2D > flDesiredSpeed + 40.f)
+					{
+						const Vector vSteer = vToHole * flDesiredSpeed - vVel2D;
+						const float flSteerLen = vSteer.Length2D();
+						if (flSteerLen > 1.f)
+						{
+							bCustomMove = true;
+							vCustomMoveDir = vSteer / flSteerLen;
+							flCustomMoveSpeed = std::clamp(flSteerLen * 2.f, 120.f, 450.f);
+						}
+					}
+					else
+					{
+						bCustomMove = true;
+						vCustomMoveDir = vToHole;
+						flCustomMoveSpeed = std::clamp(flDistHole * 4.5f, 110.f, 360.f);
+					}
+				}
+			}
+			else if (!pLocal->OnSolid())
+			{
+				if (flDistHole <= 12.f && flSpeed2D > 20.f)
+				{
+					bCustomMove = true;
+					vCustomMoveDir = vVel2D * (-1.f / flSpeed2D);
+					flCustomMoveSpeed = std::clamp(flSpeed2D * 2.f, 80.f, 300.f);
+				}
+				else
+					flMoveSpeedCap = std::clamp(flDistHole * 5.f, 60.f, 260.f);
+			}
+		}
+		else
+		{
+			float flPush = 64.f;
+			if (!m_tCurrentCrumb.m_vLanding.IsZero())
+			{
+				const float flLandingDist = (m_tCurrentCrumb.m_vLanding - vLocalOrigin).Length2D();
+				flPush = std::clamp(flLandingDist + 16.f, 32.f, 64.f);
+			}
+			vMoveTarget = vLocalOrigin + vMoveDir * flPush;
+			vMoveTarget.z = vLocalOrigin.z;
+		}
+	}
+	else if (!bJumpCrumb && pLocal->OnSolid() && pNextCrumb && IsCompactDropCrumb(*pNextCrumb))
+	{
+		const float flDistApproach = vLocalOrigin.DistTo2D(m_tCurrentCrumb.m_vPos);
+		if (flDistApproach < 80.f)
+			flMoveSpeedCap = std::clamp(180.f + flDistApproach * 2.f, 180.f, 340.f);
 	}
 
+	const bool bNextSpecial = pNextCrumb
+		&& (pNextCrumb->IsTransition() || pNextCrumb->m_bRequiresCrouch);
+	const bool bSpecialFollow = bDropCrumb || bJumpCrumb || bCrouchArea || bNextSpecial;
+	if (!bSpecialFollow && !m_bUnstucking && !bPayloadEscortPace && !bResetHeight)
+		ApplyFollowVariation(pLocal, m_tCurrentCrumb, pNextCrumb, vLocalOrigin, vMoveTarget);
+
 	DoLookAtPath(pLocal, pCmd, vLookTarget, true);
-	SDK::WalkTo(pCmd, pLocal, vMoveTarget);
+	if (bCustomMove)
+		SDK::WalkTo(pCmd, pLocal, vLocalOrigin, vLocalOrigin + vCustomMoveDir * 100.f, std::clamp(flCustomMoveSpeed, 0.f, 450.f) / 450.f);
+	else
+		SDK::WalkTo(pCmd, pLocal, vLocalOrigin, vMoveTarget, std::clamp(flMoveSpeedCap, 0.f, 450.f) / 450.f);
 }
