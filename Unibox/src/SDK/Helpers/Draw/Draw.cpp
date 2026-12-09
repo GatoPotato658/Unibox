@@ -197,7 +197,11 @@ void CDraw::FillPolygon(std::span<Vertex_t> vVertices, Color_t tColor)
 {
 	static int iId = 0;
 	if (!I::MatSystemSurface->IsTextureIDValid(iId))
-		iId = I::MatSystemSurface->CreateNewTextureID();
+	{
+		static constexpr unsigned char aWhite[4] = { 255, 255, 255, 255 };
+		iId = I::MatSystemSurface->CreateNewTextureID(true);
+		I::MatSystemSurface->DrawSetTextureRGBAEx(iId, aWhite, 1, 1, IMAGE_FORMAT_RGBA8888);
+	}
 
 	I::MatSystemSurface->DrawSetColor(tColor);
 	I::MatSystemSurface->DrawSetTexture(iId);

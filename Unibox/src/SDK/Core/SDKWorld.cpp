@@ -12,7 +12,8 @@ bool SDK::W2S(const Vec3& vOrigin, Vec3& vScreen, bool bAlways)
 	bool bOnScreen = flW > 0.001f;
 	if (bAlways || bOnScreen)
 	{
-		const float fl1DBw = 1 / fabs(flW);
+		const float flAbsW = fabsf(flW);
+		const float fl1DBw = 1.f / (flAbsW > 0.001f ? flAbsW : 0.001f);
 		vScreen.x = (H::Draw.m_nScreenW / 2.f) + ((worldToScreen[0][0] * vOrigin.x + worldToScreen[0][1] * vOrigin.y + worldToScreen[0][2] * vOrigin.z + worldToScreen[0][3]) * fl1DBw) * H::Draw.m_nScreenW / 2 + 0.5f;
 		vScreen.y = (H::Draw.m_nScreenH / 2.f) - ((worldToScreen[1][0] * vOrigin.x + worldToScreen[1][1] * vOrigin.y + worldToScreen[1][2] * vOrigin.z + worldToScreen[1][3]) * fl1DBw) * H::Draw.m_nScreenH / 2 + 0.5f;
 	}

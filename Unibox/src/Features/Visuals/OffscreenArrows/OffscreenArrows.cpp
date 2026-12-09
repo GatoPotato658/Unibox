@@ -11,11 +11,10 @@ void COffscreenArrows::DrawArrowTo(const Vec3& vFromPos, const Vec3& vToPos, Col
 
 	Vec2 vCenter = { H::Draw.m_nScreenW / 2.f, H::Draw.m_nScreenH / 2.f };
 	Vec3 vScreen;
-	if (SDK::W2S(vToPos, vScreen, true))
+	if (SDK::W2S(vToPos, vScreen, true) && vCenter.x > 0.f && vCenter.y > 0.f)
 	{
-		float flMin = std::min(vCenter.x, vCenter.y), flMax = std::max(vCenter.x, vCenter.y);
-		float flDist = sqrt(powf(vScreen.x - vCenter.x, 2) + powf(vScreen.y - vCenter.y, 2));
-		tColor.a *= std::clamp((flDist - flMin) / (flMin != flMax ? flMax - flMin : 1), 0.f, 1.f);
+		float flNormDist = hypotf((vScreen.x - vCenter.x) / vCenter.x, (vScreen.y - vCenter.y) / vCenter.y);
+		tColor.a *= std::clamp((flNormDist - 0.8f) / 0.2f, 0.f, 1.f);
 		if (!tColor.a)
 			return;
 	}

@@ -679,8 +679,9 @@ bool CEntities::IsHealth(uint32_t uHash)
 	case FNV1A::Hash32Const("models/items/plate_sandwich_xmas.mdl"):
 	case FNV1A::Hash32Const("models/items/plate_robo_sandwich.mdl"):
 	case FNV1A::Hash32Const("models/props_medieval/medieval_meat.mdl"):
-	case FNV1A::Hash32Const("models/workshopweapons/c_models/c_chocolate/plate_chocolate.mdl"):
-	case FNV1A::Hash32Const("models/workshopweapons/c_models/c_fishcake/plate_fishcake.mdl"):
+	case FNV1A::Hash32Const("models/workshop/weapons/c_models/c_chocolate/plate_chocolate.mdl"):
+	case FNV1A::Hash32Const("models/workshop/weapons/c_models/c_fishcake/plate_fishcake.mdl"):
+	case FNV1A::Hash32Const("models/workshop/weapons/c_models/c_buffalo_steak/plate_buffalo_steak.mdl"):
 	case FNV1A::Hash32Const("models/props_halloween/halloween_medkit_small.mdl"):
 	case FNV1A::Hash32Const("models/props_halloween/halloween_medkit_medium.mdl"):
 	case FNV1A::Hash32Const("models/props_halloween/halloween_medkit_large.mdl"):

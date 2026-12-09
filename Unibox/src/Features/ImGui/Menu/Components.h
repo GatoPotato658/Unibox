@@ -313,8 +313,8 @@ namespace ImGui
 			return a.m_sName < b.m_sName;
 		});
 
-		std::vector<std::string> vEntries = { "Original" };
-		std::vector<int> vEffects = { 0 };
+		std::vector<std::string> vEntries = {};
+		std::vector<int> vEffects = {};
 		for (auto& pair : vMaterials)
 		{
 			vEntries.push_back(pair.m_sName.c_str());
@@ -332,7 +332,8 @@ namespace ImGui
 
 		std::vector<std::string> vSelected = {};
 		for (auto& pair : *pVar)
-			vSelected.push_back(MaterialLabel(pair.first));
+			if (pair.first != "Original")
+				vSelected.push_back(MaterialLabel(pair.first));
 
 		auto tRow = BeginFieldRow(sLabel, iFlags, iSizeOffset);
 		if (pHovered)
@@ -346,7 +347,7 @@ namespace ImGui
 			{
 				auto& sEntry = vEntries[i];
 				const std::string sLabelText = MaterialLabel(sEntry);
-				if (vEffects[i] && !vEffects[i - 1])
+				if (vEffects[i] && (!i || !vEffects[i - 1]))
 				{
 					DebugDummy({ 0, H::Draw.Scale(4) });
 					SetCursorPosX(GetCursorPosX() + H::Draw.Scale(12));
@@ -394,13 +395,15 @@ namespace ImGui
 					pVar->erase(it->second);
 				else
 				{
+					std::erase_if(*pVar, [](const auto& pair) { return pair.first == "Original"; });
 					auto pMaterial = F::Materials.GetMaterial(FNV1A::Hash32(sModified.c_str()));
 					pVar->emplace_back(sModified, pMaterial && pMaterial->m_iEffect ? ShaderLayer(pMaterial->m_iEffect) : ChamsMaterial_t());
 				}
 				bReturn = true;
 				vSelected.clear();
 				for (const auto& tMaterial : *pVar)
-					vSelected.push_back(MaterialLabel(tMaterial.first));
+					if (tMaterial.first != "Original")
+						vSelected.push_back(MaterialLabel(tMaterial.first));
 			}
 			DebugDummy({ 0, H::Draw.Scale(2) });
 			EndFieldPopup();

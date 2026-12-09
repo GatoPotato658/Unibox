@@ -104,12 +104,11 @@ void CCameraWindow::RenderCustomView(void* rcx, const CViewSetup& pViewSetup, IT
 {
 	auto pRenderContext = I::MaterialSystem->GetRenderContext();
 
-	pRenderContext->PushRenderTargetAndViewport();
-	pRenderContext->SetRenderTarget(pTexture);
+	pRenderContext->PushRenderTargetAndViewport(pTexture, 0, 0, pViewSetup.width, pViewSetup.height);
 
 	static auto CViewRender_RenderView = U::Hooks.Get("CViewRender_RenderView");
 	CViewRender_RenderView->As<CViewRenderRenderViewFn>()(
-		rcx, pViewSetup, static_cast<ClearFlags_t>(VIEW_CLEAR_COLOR | VIEW_CLEAR_DEPTH), RENDERVIEW_UNSPECIFIED);
+		rcx, pViewSetup, static_cast<ClearFlags_t>(VIEW_CLEAR_COLOR | VIEW_CLEAR_DEPTH), RENDERVIEW_SUPPRESSMONITORRENDERING);
 
 	pRenderContext->PopRenderTargetAndViewport();
 	pRenderContext->Release();
@@ -125,6 +124,8 @@ void CCameraWindow::Initialize()
 			"\"UnlitGeneric\""
 			"\n{"
 			"\n\t$basetexture \"m_pCameraTexture\""
+			"\n\t$ignorez \"1\""
+			"\n\t$nofog \"1\""
 			"\n}");
 	}
 
@@ -134,6 +135,8 @@ void CCameraWindow::Initialize()
 			"\"UnlitGeneric\""
 			"\n{"
 			"\n\t$basetexture \"m_pSpyTexture\""
+			"\n\t$ignorez \"1\""
+			"\n\t$nofog \"1\""
 			"\n}");
 	}
 

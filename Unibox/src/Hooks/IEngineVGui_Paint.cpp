@@ -62,11 +62,14 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 		if (!SDK::CleanScreenshot())
 		{
 			PERF_SCOPE("VGui.Overlay");
+			if (pLocal)
+			{
+				PERF_SCOPE("CameraWindow.Draw");
+				F::CameraWindow.Draw();
+			}
 			H::Draw.Start(true);
 			if (pLocal)
 			{
-				{ PERF_SCOPE("CameraWindow.Draw"); F::CameraWindow.Draw(); }
-
 				{ PERF_SCOPE("AntiAim.Draw"); F::AntiAim.Draw(pLocal); }
 				{ PERF_SCOPE("Visuals.DrawPickupTimers"); F::Visuals.DrawPickupTimers(); }
 				{ PERF_SCOPE("OffscreenArrows.Draw"); F::OffscreenArrows.Draw(pLocal); }

@@ -3903,6 +3903,8 @@ void CMenu::DrawBinds()
 
 	static IndicatorAnim_t tAnim;
 	static std::vector<BindInfo_t> s_vLastValidBinds;
+	static std::string s_sLastConfig;
+	static std::string s_sLastVisuals;
 	const bool bEnabled = F::Binds.m_bDisplay;
 	if (!bEnabled && !tAnim.ShouldDraw(false))
 		return;
@@ -3997,11 +3999,21 @@ void CMenu::DrawBinds()
 	};
 	fGetBinds(DEFAULT_BIND);
 
+	const bool bConfigChanged = s_sLastConfig != F::Configs.m_sCurrentConfig || s_sLastVisuals != F::Configs.m_sCurrentVisuals;
+	if (bConfigChanged)
+	{
+		s_sLastConfig = F::Configs.m_sCurrentConfig;
+		s_sLastVisuals = F::Configs.m_sCurrentVisuals;
+		s_vLastValidBinds.clear();
+	}
+
 	const bool bHasInfo = !vInfo.empty();
 	if (bHasInfo)
 		s_vLastValidBinds = std::move(vInfo);
 
 	const bool bVisible = bEnabled && (bHasInfo || m_bIsOpen);
+	if (bVisible && !bHasInfo || F::Binds.m_vBinds.empty())
+		s_vLastValidBinds.clear();
 
 	bool bOpening = true;
 	const float flAnim = tAnim.Update(bVisible, bOpening);
