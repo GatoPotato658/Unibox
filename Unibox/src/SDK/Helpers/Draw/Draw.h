@@ -42,7 +42,7 @@ private:
 public:
 	bool HasRenderBudget();
 
-	inline float Scale(float flN = 1.f, int iFlags = Scale_None, float flScale = Vars::Menu::Scale.Value)
+	inline float Scale(float flN = 1.f, int iFlags = Scale_Round, float flScale = Vars::Menu::Scale.Value)
 	{
 		flN *= flScale;
 		switch (iFlags)

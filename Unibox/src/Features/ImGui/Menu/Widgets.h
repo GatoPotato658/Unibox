@@ -256,6 +256,14 @@ namespace ImGui
 	{
 		return FadeColor(MixColor(F::Render.Inactive, F::Render.Active, 0.84f + 0.16f * flEmphasis));
 	}
+	inline ImU32 CaptionColor(float flEmphasis)
+	{
+		return FadeColor(MixColor(F::Render.Inactive, F::Render.Active, 0.3f + 0.7f * flEmphasis));
+	}
+	inline ImVec4 FieldBorder(float flHover)
+	{
+		return MixColor(F::Render.Background2, F::Render.Inactive, 0.3f * flHover);
+	}
 
 	inline bool IsDividerEntry(const char* sEntry)
 	{
@@ -268,12 +276,6 @@ namespace ImGui
 		ImVec2 vDrawPos = GetDrawPos();
 		GetWindowDrawList()->AddRectFilled(vDrawPos, vDrawPos + vSize, uBackground, flRounding);
 	}
-	inline void RenderOutline(ImU32 uOutline = F::Render.Outline, float flRounding = H::Draw.Scale(4))
-	{
-		ImVec2 vSize = GetWindowSize();
-		ImVec2 vDrawPos = GetDrawPos();
-		GetWindowDrawList()->AddRect(vDrawPos, vDrawPos + vSize, uOutline, flRounding, ImDrawFlags_None, H::Draw.Scale());
-	}
 	inline void RenderTitledBackground(float flTitleHeight, const char* sTitle = nullptr, bool bSolid = false)
 	{
 		const ImVec2 vSize = GetWindowSize();
@@ -283,53 +285,65 @@ namespace ImGui
 
 		if (bSolid)
 			pDrawList->AddRectFilled(vDrawPos, vDrawPos + vSize, F::Render.Background1, flRounding);
-		pDrawList->AddRectFilled(vDrawPos, vDrawPos + vSize, F::Render.Background0p5, flRounding);
+		pDrawList->AddRectFilled(vDrawPos, vDrawPos + vSize, F::Render.Card, flRounding);
 		if (sTitle)
 		{
 			ImFont* pFont = F::Render.FontBold;
 			const float flPad = H::Draw.Scale(14);
 			const float flTextY = floorf((flTitleHeight - pFont->LegacySize) / 2);
+			pDrawList->AddRectFilled(vDrawPos, vDrawPos + ImVec2(vSize.x, flTitleHeight), F::Render.Card, flRounding, ImDrawFlags_RoundCornersTop);
+			pDrawList->AddRectFilled(vDrawPos + ImVec2(0, flTitleHeight - H::Draw.Scale(1)), vDrawPos + ImVec2(vSize.x, flTitleHeight), FadeColor(F::Render.Background2));
 			pDrawList->AddText(pFont, pFont->LegacySize, vDrawPos + ImVec2(flPad, flTextY), FadeColor(F::Render.Active), sTitle);
-			pDrawList->AddRectFilled(vDrawPos + ImVec2(flPad, flTitleHeight - H::Draw.Scale(1)), vDrawPos + ImVec2(vSize.x - flPad, flTitleHeight), FadeColor(F::Render.Background2));
 		}
+	}
+	inline float OverlayScale(float flN = 1.f)
+	{
+		return H::Draw.IndicatorScale(flN, Scale_Round);
+	}
+	inline float OverlayFontSize(const ImFont* pFont)
+	{
+		return pFont->LegacySize / H::Draw.Scale(1.f, Scale_None) * H::Draw.IndicatorScale();
 	}
 	inline void RenderOverlayWindow(float flHeaderHeight, const char* sIcon, const char* sTitle, const char* sSide = nullptr)
 	{
 		const ImVec2 vSize = GetWindowSize();
 		const ImVec2 vDrawPos = GetDrawPos();
 		ImDrawList* pDrawList = GetWindowDrawList();
-		const float flRounding = H::Draw.Scale(4);
+		const float flRounding = OverlayScale(4);
 
 		pDrawList->AddRectFilled(vDrawPos, vDrawPos + vSize, F::Render.Background1, flRounding);
 		if (flHeaderHeight <= 0.f)
 			return;
 
 		pDrawList->AddRectFilled(vDrawPos, vDrawPos + ImVec2(vSize.x, flHeaderHeight), F::Render.Background0, flRounding, ImDrawFlags_RoundCornersTop);
-		const float flIcon = H::Draw.Scale(15);
-		pDrawList->AddText(F::Render.IconFont, flIcon, vDrawPos + ImVec2(H::Draw.Scale(10), floorf((flHeaderHeight - flIcon) / 2)), FadeColor(F::Render.Accent), sIcon);
+		const float flIcon = OverlayScale(15);
+		pDrawList->AddText(F::Render.IconFont, flIcon, vDrawPos + ImVec2(OverlayScale(10), floorf((flHeaderHeight - flIcon) / 2)), FadeColor(F::Render.Accent), sIcon);
 		ImFont* pBold = F::Render.FontBold;
-		pDrawList->AddText(pBold, pBold->LegacySize, vDrawPos + ImVec2(H::Draw.Scale(31), floorf((flHeaderHeight - pBold->LegacySize) / 2)), FadeColor(F::Render.Active), sTitle);
+		const float flBold = OverlayFontSize(pBold);
+		pDrawList->AddText(pBold, flBold, vDrawPos + ImVec2(OverlayScale(31), floorf((flHeaderHeight - flBold) / 2)), FadeColor(F::Render.Active), sTitle);
 		if (sSide)
 		{
 			ImFont* pSmall = F::Render.FontSmall;
-			const float flWidth = pSmall->CalcTextSizeA(pSmall->LegacySize, FLT_MAX, 0.f, sSide).x;
-			pDrawList->AddText(pSmall, pSmall->LegacySize, vDrawPos + ImVec2(vSize.x - H::Draw.Scale(10) - flWidth, floorf((flHeaderHeight - pSmall->LegacySize) / 2)), FadeColor(F::Render.Inactive), sSide);
+			const float flSmall = OverlayFontSize(pSmall);
+			const float flWidth = pSmall->CalcTextSizeA(flSmall, FLT_MAX, 0.f, sSide).x;
+			pDrawList->AddText(pSmall, flSmall, vDrawPos + ImVec2(floorf(vSize.x - OverlayScale(10) - flWidth), floorf((flHeaderHeight - flSmall) / 2)), FadeColor(F::Render.Inactive), sSide);
 		}
 	}
 	inline float OverlayChipWidth(const char* sText)
 	{
 		ImFont* pSmall = F::Render.FontSmall;
-		return pSmall->CalcTextSizeA(pSmall->LegacySize, FLT_MAX, 0.f, sText).x + H::Draw.Scale(16);
+		return ceilf(pSmall->CalcTextSizeA(OverlayFontSize(pSmall), FLT_MAX, 0.f, sText).x) + OverlayScale(16);
 	}
 	inline float DrawOverlayChip(ImDrawList* pDrawList, float flRight, float flCenterY, const char* sText, bool bOn, const ImVec4& tOn, float flAlpha = 1.f, float flWidth = 0.f)
 	{
 		ImFont* pSmall = F::Render.FontSmall;
-		const float flHeight = H::Draw.Scale(18);
+		const float flSmall = OverlayFontSize(pSmall);
+		const float flHeight = OverlayScale(18);
 		if (!flWidth)
 			flWidth = OverlayChipWidth(sText);
 		const ImVec2 vMin = { floorf(flRight - flWidth), floorf(flCenterY - flHeight / 2) }, vMax = vMin + ImVec2(flWidth, flHeight);
-		pDrawList->AddRectFilled(vMin, vMax, bOn ? FadeColor(tOn, 0.2f * flAlpha) : FadeColor(F::Render.Background1p5, flAlpha), H::Draw.Scale(4));
-		pDrawList->AddText(pSmall, pSmall->LegacySize, { vMin.x + H::Draw.Scale(8), floorf(flCenterY - pSmall->LegacySize / 2) }, FadeColor(bOn ? ImLerp(tOn, F::Render.Active.Value, 0.3f) : F::Render.Inactive.Value, flAlpha), sText);
+		pDrawList->AddRectFilled(vMin, vMax, bOn ? FadeColor(tOn, 0.2f * flAlpha) : FadeColor(F::Render.Background1p5, flAlpha), OverlayScale(4));
+		pDrawList->AddText(pSmall, flSmall, { vMin.x + OverlayScale(8), floorf(flCenterY - flSmall / 2) }, FadeColor(bOn ? ImLerp(tOn, F::Render.Active.Value, 0.3f) : F::Render.Inactive.Value, flAlpha), sText);
 		return vMin.x;
 	}
 
@@ -565,7 +579,6 @@ namespace ImGui
 		vPos = { floorf(vPos.x), floorf(vPos.y) };
 
 		pDrawList->AddRectFilled(vPos, vPos + vBox, F::Render.Popup, H::Draw.Scale(4));
-		pDrawList->AddRect(vPos, vPos + vBox, F::Render.Outline, H::Draw.Scale(4), ImDrawFlags_None, H::Draw.Scale());
 		for (size_t i = 0; i < vWraps.size(); i++)
 			pDrawList->AddText(vPos + ImVec2(flPadX, flPadY + flLine * i), F::Render.Active, vWraps[i].c_str());
 
@@ -593,7 +606,7 @@ namespace ImGui
 			else if (iFlags & FTextEnum::Right)
 				SetCursorPosX(flWindowWidth - flTextWidth - GetStyle().WindowPadding.x);
 		}
-		SetCursorPos(GetCursorPos() + vOffset * H::Draw.Scale());
+		SetCursorPos(GetCursorPos() + ImVec2(H::Draw.Scale(vOffset.x), H::Draw.Scale(vOffset.y)));
 		TextUnformatted(sDisplay);
 
 		if (pFont)
@@ -609,9 +622,11 @@ namespace ImGui
 		const float flHeight = H::Draw.Scale(26);
 		PushStyleVar(ImGuiStyleVar_FramePadding, { H::Draw.Scale(10), floorf((flHeight - GetFontSize()) / 2) });
 		PushStyleVar(ImGuiStyleVar_FrameRounding, H::Draw.Scale(4));
-		PushStyleColor(ImGuiCol_FrameBg, F::Render.Field.Value);
-		PushStyleColor(ImGuiCol_FrameBgHovered, F::Render.FieldHover.Value);
-		PushStyleColor(ImGuiCol_FrameBgActive, F::Render.FieldHover.Value);
+		PushStyleVar(ImGuiStyleVar_FrameBorderSize, H::Draw.Scale());
+		PushStyleColor(ImGuiCol_FrameBg, F::Render.Background0p5.Value);
+		PushStyleColor(ImGuiCol_FrameBgHovered, F::Render.Background0p5.Value);
+		PushStyleColor(ImGuiCol_FrameBgActive, F::Render.Background0p5.Value);
+		PushStyleColor(ImGuiCol_Border, F::Render.Background2.Value);
 		PushStyleColor(ImGuiCol_Text, F::Render.FieldText.Value);
 		PushItemWidth(flWidth);
 
@@ -623,8 +638,8 @@ namespace ImGui
 			SetMouseCursor(ImGuiMouseCursor_TextInput);
 
 		PopItemWidth();
-		PopStyleColor(4);
-		PopStyleVar(2);
+		PopStyleColor(5);
+		PopStyleVar(3);
 
 		return bReturn;
 	}
@@ -663,7 +678,7 @@ namespace ImGui
 			GetWindowDrawList()->AddRectFilled(vDrawPos, vDrawPos + ImVec2(flSize, flSize), FadeColor(F::Render.Active, (IsMouseDown(ImGuiMouseButton_Left) && bWithin ? 0.12f : 0.06f) * flHover), H::Draw.Scale(4));
 
 		PushStyleColor(ImGuiCol_Text, tColor.w >= 0.f ? tColor : MixColor(F::Render.Inactive, F::Render.Active, flHover));
-		PushFont(F::Render.IconFont);
+		PushFont(F::Render.IconFont, std::min(F::Render.IconFont->LegacySize, floorf(flSize * 0.8f)));
 
 		bool bReturn = Button(sLabel.c_str(), { flSize, flSize });
 
@@ -761,7 +776,6 @@ namespace ImGui
 		if (bReturn)
 		{
 			RenderBackground(F::Render.Popup);
-			RenderOutline();
 
 			if (flOffset)
 				SetCursorPosY(GetCursorPosY() + H::Draw.Scale(flOffset));
@@ -779,7 +793,6 @@ namespace ImGui
 		if (bReturn)
 		{
 			RenderBackground(F::Render.Popup, H::Draw.Scale(6));
-			RenderOutline(F::Render.Outline, H::Draw.Scale(6));
 
 			if (flOffset)
 				SetCursorPosY(GetCursorPosY() + H::Draw.Scale(flOffset));
@@ -818,12 +831,12 @@ namespace ImGui
 		ImVec2 vIdealPosition, vIdealSize;
 		if (iFlags & FButtonEnum::SameLine)
 		{
-			SetCursorScreenPos(TakeAccessory(flSize, flSize) + vOffset * H::Draw.Scale());
+			SetCursorScreenPos(TakeAccessory(flSize, flSize) + ImVec2(H::Draw.Scale(vOffset.x), H::Draw.Scale(vOffset.y)));
 			vIdealPosition = { GetDrawPos().x, LastRow.m_vMax.y + H::Draw.Scale(4) };
 		}
 		else
 		{
-			SetCursorPos(vOriginalPos + vOffset * H::Draw.Scale());
+			SetCursorPos(vOriginalPos + ImVec2(H::Draw.Scale(vOffset.x), H::Draw.Scale(vOffset.y)));
 			vIdealPosition = GetDrawPos() + ImVec2(0, GetCursorPosY() + flSize + H::Draw.Scale(4));
 		}
 		vIdealSize = { GetWindowWidth(), 0 };
@@ -958,21 +971,22 @@ namespace ImGui
 
 	inline void DrawCheckbox(ImDrawList* pDrawList, ImVec2 vMin, float flOn, float flHover, bool bPlain = false)
 	{
-		const float flSize = H::Draw.Scale(13), flRounding = H::Draw.Scale(3.5f);
+		const float flSize = H::Draw.Scale(13), flRounding = H::Draw.Scale(3.5f, Scale_None);
 		const ImVec2 vMax = vMin + ImVec2(flSize, flSize);
 		const ImVec4 tOn = bPlain ? F::Render.Active.Value : F::Render.Accent.Value;
 
-		if (flOn < 1.f)
-			pDrawList->AddRectFilled(vMin, vMax, FadeColor(MixColor(F::Render.Track, F::Render.Background1p5L, flHover), 1.f - flOn), flRounding);
+		pDrawList->AddRectFilled(vMin, vMax, F::Render.Background0p5, flRounding);
 		if (flOn > 0.f)
 			pDrawList->AddRectFilled(vMin, vMax, FadeColor(tOn, flOn), flRounding);
+		pDrawList->AddRect(vMin, vMax, FadeColor(ImLerp(FieldBorder(flHover), tOn, flOn)), flRounding, ImDrawFlags_None, H::Draw.Scale());
 		if (flOn > 0.01f)
 		{
 			pDrawList->PathClear();
-			pDrawList->PathLineTo(vMin + ImVec2(H::Draw.Scale(3.f), H::Draw.Scale(6.8f)));
-			pDrawList->PathLineTo(vMin + ImVec2(H::Draw.Scale(5.5f), H::Draw.Scale(9.3f)));
-			pDrawList->PathLineTo(vMin + ImVec2(H::Draw.Scale(10.2f), H::Draw.Scale(3.9f)));
-			pDrawList->PathStroke(FadeColor(bPlain ? ImVec4(0.04f, 0.05f, 0.06f, 1.f) : F::Render.OnAccent.Value, flOn), ImDrawFlags_None, H::Draw.Scale(1.7f));
+			const float flMark = flSize / 13.f;
+			pDrawList->PathLineTo(vMin + ImVec2(3.f, 6.8f) * flMark);
+			pDrawList->PathLineTo(vMin + ImVec2(5.5f, 9.3f) * flMark);
+			pDrawList->PathLineTo(vMin + ImVec2(10.2f, 3.9f) * flMark);
+			pDrawList->PathStroke(FadeColor(bPlain ? ImVec4(0.04f, 0.05f, 0.06f, 1.f) : F::Render.OnAccent.Value, flOn), ImDrawFlags_None, H::Draw.Scale(1.7f, Scale_None));
 		}
 	}
 
@@ -996,22 +1010,25 @@ namespace ImGui
 
 		if (!bForceHeight && !bAutoHeight && mLastHeights.contains(uHash) && mLastHeights[uHash] > flMinHeight)
 			flMinHeight = mLastHeights[uHash];
+		if (ImGuiTable* pTable = GetCurrentTable(); pTable && pTable->CurrentRow > 0 && GetCursorScreenPos().y <= pTable->RowPosY1 + pTable->RowCellPaddingY)
+			SetCursorPosY(GetCursorPosY() + GetStyle().ItemSpacing.y);
 		PushStyleVar(ImGuiStyleVar_CellPadding, { 0, 0 });
 		PushStyleVar(ImGuiStyleVar_WindowPadding, { H::Draw.Scale(14), H::Draw.Scale(10) });
 
 		const ImGuiChildFlags iChildFlags = bAutoHeight ? ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize : ImGuiChildFlags_AlwaysUseWindowPadding;
 		bool bReturn = BeginChild(sLabel, { GetColumnWidth(), bAutoHeight ? 0.f : flMinHeight }, iChildFlags, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		const float flTitleHeight = H::Draw.Scale(34);
 		if (bReturn)
 		{
 			if (bTitled)
-				RenderTitledBackground(H::Draw.Scale(34), StripDoubleHash(sLabel).c_str());
+				RenderTitledBackground(flTitleHeight, StripDoubleHash(sLabel).c_str());
 			else
-				RenderBackground(F::Render.Background0p5);
+				RenderBackground(F::Render.Card);
 		}
 
 		PushStyleVar(ImGuiStyleVar_ItemSpacing, { H::Draw.Scale(8), 0 });
 		if (bTitled)
-			DebugDummy({ 0, H::Draw.Scale(26) });
+			DebugDummy({ 0, flTitleHeight });
 		if (flPaddingMod)
 			SetCursorPosY(GetCursorPosY() + H::Draw.Scale(flPaddingMod));
 
@@ -1437,7 +1454,7 @@ namespace ImGui
 		PopDisabled();
 		SameLine(0, flGap);
 		*pFolder = FIconButton(ICON_MD_FOLDER_OPEN, "Open folder", flButton);
-		DebugDummy({ 0, H::Draw.Scale(8) });
+		DebugDummy({ 0, H::Draw.Scale(2) });
 		return !sName.empty() && (bCreate || bEnter);
 	}
 
@@ -1510,11 +1527,15 @@ namespace ImGui
 		if (flFillMax - flFillMin > 0.5f)
 			pDrawList->AddRectFilled(vDrawPos + ImVec2(flFillMin, vMins.y), vDrawPos + ImVec2(flFillMax, vMaxs.y), FadeColor(tFillColor), flRounding);
 
-		const ImU32 uKnob = FadeColor(F::Render.Active);
-		const float flRadius = H::Draw.Scale(4.5f + 1.f * std::max(flHover, bDragging ? 1.f : 0.f));
-		pDrawList->AddCircleFilled(vDrawPos + ImVec2(flPos1, flCenterY), flRadius, uKnob, 20);
-		if (bRange)
-			pDrawList->AddCircleFilled(vDrawPos + ImVec2(flPos2, flCenterY), flRadius, uKnob, 20);
+		const ImU32 uKnob = FadeColor(F::Render.Active), uRing = FadeColor(F::Render.Outline);
+		const float flRadius = H::Draw.Scale(4.5f + 1.f * std::max(flHover, bDragging ? 1.f : 0.f), Scale_None);
+		for (float flPos : { flPos1, flPos2 })
+		{
+			pDrawList->AddCircleFilled(vDrawPos + ImVec2(flPos, flCenterY), flRadius + H::Draw.Scale(), uRing, 20);
+			pDrawList->AddCircleFilled(vDrawPos + ImVec2(flPos, flCenterY), flRadius, uKnob, 20);
+			if (!bRange)
+				break;
+		}
 	}
 
 	inline float StepValue(float flValue, int iDir, float flStep, float flMin, float flMax)
@@ -1640,7 +1661,7 @@ namespace ImGui
 		if (bSliderOff)
 			PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
 
-		DrawRowLabel(pDrawList, vRowMin + ImVec2(flLead, 0.f), flLabelHeight, vLines, LabelColor(pToggle ? std::max(flOn, flHover) : flHover));
+		DrawRowLabel(pDrawList, vRowMin + ImVec2(flLead, 0.f), flLabelHeight, vLines, pToggle ? LabelColor(std::max(flOn, flHover)) : CaptionColor(flHover));
 
 		{
 			const uint32_t uHash2 = FNV1A::Hash32Const(std::format("{}## Text", sLabel).c_str());
@@ -1714,8 +1735,8 @@ namespace ImGui
 
 			if (flSteps > 0.01f)
 			{
-				const float flCenterY = floorf(flTextY + GetFontSize() / 2) + H::Draw.Scale(0.5f);
-				const float flHalf = H::Draw.Scale(3.5f), flThick = H::Draw.Scale(0.6f), flHit = H::Draw.Scale(6);
+				const float flCenterY = floorf(flTextY + GetFontSize() / 2) + H::Draw.Scale(0.5f, Scale_None);
+				const float flHalf = H::Draw.Scale(3.5f, Scale_None), flThick = H::Draw.Scale(0.6f, Scale_None), flHit = H::Draw.Scale(6);
 				for (int iDir : { -1, 1 })
 				{
 					const float flX = iDir < 0 ? flTextX - H::Draw.Scale(10) : vRowMin.x + flValueRight - H::Draw.Scale(4);
@@ -1923,13 +1944,21 @@ namespace ImGui
 
 		const std::string sText = StripDoubleHash(sLabel);
 		const float flY = floorf(vRowMin.y + (tLayout.m_flLineHeight - GetFontSize()) / 2);
-		GetWindowDrawList()->AddText({ vRowMin.x, flY }, LabelColor(flHover), tLayout.m_bStacked ? TruncateText(sText, int(tLayout.m_vRowSize.x)).c_str() : sText.c_str());
+		GetWindowDrawList()->AddText({ vRowMin.x, flY }, CaptionColor(flHover), tLayout.m_bStacked ? TruncateText(sText, int(tLayout.m_vRowSize.x)).c_str() : sText.c_str());
 	}
 	inline void DrawField(ImVec2 vMin, ImVec2 vMax, const std::string& sValue, float flHover, float flOpen, bool bChevron, bool bTyping = false)
 	{
 		ImDrawList* pDrawList = GetWindowDrawList();
 		const float flPad = H::Draw.Scale(10);
-		pDrawList->AddRectFilled(vMin, vMax, FadeColor(MixColor(F::Render.Field, F::Render.FieldHover, std::max(flHover, flOpen))), H::Draw.Scale(4));
+		if (bChevron)
+			pDrawList->AddRectFilled(vMin, vMax, FadeColor(MixColor(F::Render.Field, F::Render.FieldHover, std::max(flHover, flOpen))), H::Draw.Scale(4));
+		else
+		{
+			pDrawList->AddRectFilled(vMin, vMax, F::Render.Background0p5, H::Draw.Scale(4));
+			pDrawList->AddRect(vMin, vMax, FadeColor(FieldBorder(flHover)), H::Draw.Scale(4), ImDrawFlags_None, H::Draw.Scale());
+		}
+		if (flOpen > 0.01f)
+			pDrawList->AddRect(vMin, vMax, FadeColor(F::Render.AccentSoft, flOpen), H::Draw.Scale(4), ImDrawFlags_None, H::Draw.Scale());
 
 		const float flTextWidth = vMax.x - vMin.x - flPad * 2 - (bChevron ? H::Draw.Scale(14) : 0.f);
 		ImFont* pFont = GetFont();
@@ -1952,10 +1981,10 @@ namespace ImGui
 		if (bChevron)
 		{
 			const ImU32 uChevron = FadeColor(F::Render.FieldText, 0.6f + 0.4f * std::max(flHover, flOpen));
-			const float flChevronX = vMax.x - flPad - H::Draw.Scale(4), flChevronY = floorf((vMin.y + vMax.y) / 2) + H::Draw.Scale(0.5f);
-			const float flHalf = H::Draw.Scale(3.5f), flRise = H::Draw.Scale(2.f) * (1.f - 2.f * flOpen);
-			pDrawList->AddLine({ flChevronX - flHalf, flChevronY - flRise }, { flChevronX, flChevronY + flRise }, uChevron, H::Draw.Scale(1.4f));
-			pDrawList->AddLine({ flChevronX, flChevronY + flRise }, { flChevronX + flHalf, flChevronY - flRise }, uChevron, H::Draw.Scale(1.4f));
+			const float flChevronX = vMax.x - flPad - H::Draw.Scale(4), flChevronY = floorf((vMin.y + vMax.y) / 2) + H::Draw.Scale(0.5f, Scale_None);
+			const float flHalf = H::Draw.Scale(3.5f, Scale_None), flRise = H::Draw.Scale(2.f, Scale_None) * (1.f - 2.f * flOpen);
+			pDrawList->AddLine({ flChevronX - flHalf, flChevronY - flRise }, { flChevronX, flChevronY + flRise }, uChevron, H::Draw.Scale(1.4f, Scale_None));
+			pDrawList->AddLine({ flChevronX, flChevronY + flRise }, { flChevronX + flHalf, flChevronY - flRise }, uChevron, H::Draw.Scale(1.4f, Scale_None));
 		}
 	}
 
@@ -2356,6 +2385,7 @@ namespace ImGui
 			RenderColorRectWithAlphaCheckerboard(pDrawList, vMin, vMax, GetColorU32(tColor), floorf(vSize.y / 2), {}, flRounding);
 		else
 			pDrawList->AddRectFilled(vMin, vMax, GetColorU32(tColor), flRounding);
+		pDrawList->AddRect(vMin, vMax, FadeColor(FieldBorder(0.f)), flRounding, ImDrawFlags_None, H::Draw.Scale());
 		const float flHover = Anim(GetItemID(), 0, bHovered || IsPopupOpen("##Picker") ? 1.f : 0.f);
 		if (flHover > 0.01f)
 			pDrawList->AddRect(vMin - ImVec2(H::Draw.Scale(2), H::Draw.Scale(2)), vMax + ImVec2(H::Draw.Scale(2), H::Draw.Scale(2)), FadeColor(F::Render.Active, 0.35f * flHover), flRounding + H::Draw.Scale(2), ImDrawFlags_None, H::Draw.Scale());
@@ -2552,9 +2582,8 @@ namespace ImGui
 		DrawFieldLabel(sLabel, tLayout, vRowMin, std::max(flHover, flListen));
 
 		ImDrawList* pDrawList = GetWindowDrawList();
-		pDrawList->AddRectFilled(vFieldMin, vFieldMax, FadeColor(MixColor(F::Render.Field, F::Render.FieldHover, flHover)), H::Draw.Scale(4));
-		if (flListen > 0.01f)
-			pDrawList->AddRect(vFieldMin, vFieldMax, FadeColor(F::Render.Accent, flListen), H::Draw.Scale(4), ImDrawFlags_None, H::Draw.Scale(1.5f));
+		pDrawList->AddRectFilled(vFieldMin, vFieldMax, F::Render.Background0p5, H::Draw.Scale(4));
+		pDrawList->AddRect(vFieldMin, vFieldMax, FadeColor(ImLerp(FieldBorder(flHover), F::Render.Accent.Value, flListen)), H::Draw.Scale(4), ImDrawFlags_None, H::Draw.Scale());
 		const ImVec2 vText = CalcTextSize(sKey.c_str());
 		const float flTextX = vSize.x ? floorf((vFieldMin.x + vFieldMax.x - vText.x) / 2) : vFieldMin.x + H::Draw.Scale(10);
 		pDrawList->AddText({ flTextX, floorf((vFieldMin.y + vFieldMax.y - vText.y) / 2) }, FadeColor(ImLerp(F::Render.FieldText.Value, F::Render.Accent.Value, flListen)), sKey.c_str());

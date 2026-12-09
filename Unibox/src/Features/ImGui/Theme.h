@@ -23,7 +23,7 @@ public:
 	ImColor AccentSoft = {};
 	ImColor OnAccent = {};
 	ImColor Background0 = {};
-	ImColor Sidebar = {};
+	ImColor Card = {};
 	ImColor Background0p5 = {};
 	ImColor Background1 = {};
 	ImColor Background1p5 = {};

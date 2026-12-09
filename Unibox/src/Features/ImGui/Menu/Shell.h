@@ -62,59 +62,34 @@ namespace Shell
 	inline std::vector<int> Subs = {};
 	inline std::string SearchText = "";
 
-	enum ETabStyle { TabStyleFull, TabStyleLabel, TabStyleIcon };
-	inline float TopTabWidth(const NavPage_t& tPage, int iStyle)
-	{
-		const float flPad = H::Draw.Scale(12), flIcon = F::Render.IconFont->LegacySize;
-		ImFont* pBold = F::Render.FontBold;
-		const float flLabel = pBold->CalcTextSizeA(pBold->LegacySize, FLT_MAX, 0.f, tPage.m_sLabel).x;
-		switch (iStyle)
-		{
-		case TabStyleFull: return flIcon + H::Draw.Scale(8) + flLabel + flPad * 2;
-		case TabStyleLabel: return flLabel + flPad * 2;
-		default: return flIcon + flPad * 2;
-		}
-	}
-	inline bool TopTab(const NavPage_t& tPage, bool bActive, int iStyle, float flHeight)
+	inline bool NavRow(const NavPage_t& tPage, bool bActive, float flOpen, float flWidth, float flHeight)
 	{
 		ImDrawList* pDrawList = GetWindowDrawList();
-		const float flWidth = TopTabWidth(tPage, iStyle), flPad = H::Draw.Scale(12);
-		const ImVec2 vMin = GetCursorScreenPos(), vMax = vMin + ImVec2(flWidth, flHeight);
+		const ImVec2 vMin = GetCursorScreenPos();
 
 		PushID(tPage.m_sLabel);
-		const bool bClicked = InvisibleButton("##Tab", { flWidth, flHeight });
+		const bool bClicked = InvisibleButton("##Page", { flWidth, flHeight });
 		PopID();
 		const bool bHovered = IsItemHovered();
 		const ImGuiID uID = GetItemID();
 		const float flHover = Anim(uID, 0, bHovered ? 1.f : 0.f), flActive = Anim(uID, 1, bActive ? 1.f : 0.f, 18.f);
 		if (bHovered)
 			SetMouseCursor(ImGuiMouseCursor_Hand);
-		if (iStyle == TabStyleIcon)
-			FTooltip(tPage.m_sLabel, bHovered);
 
-		if (flHover > 0.01f && flActive < 1.f)
-			pDrawList->AddRectFilled(vMin, vMax, FadeColor(F::Render.Active, 0.05f * flHover * (1.f - flActive)));
-		if (flActive > 0.01f)
-			pDrawList->AddRectFilled(vMin, vMax, FadeColor(F::Render.Accent, flActive));
-
-		const float flIcon = F::Render.IconFont->LegacySize;
-		const ImU32 uContent = FadeColor(ImLerp(MixColor(F::Render.Inactive, F::Render.Active, 0.35f + 0.65f * flHover), F::Render.OnAccent.Value, flActive));
-		if (iStyle != TabStyleLabel)
-			pDrawList->AddText(F::Render.IconFont, flIcon, { vMin.x + flPad, floorf(vMin.y + (flHeight - flIcon) / 2) }, uContent, tPage.m_sIcon);
-		if (iStyle != TabStyleIcon)
-		{
-			ImFont* pBold = F::Render.FontBold;
-			pDrawList->AddText(pBold, pBold->LegacySize, { vMin.x + flPad + (iStyle == TabStyleFull ? flIcon + H::Draw.Scale(8) : 0.f), floorf(vMin.y + (flHeight - pBold->LegacySize) / 2) }, uContent, tPage.m_sLabel);
-		}
+		const float flPad = H::Draw.Scale(14), flIcon = F::Render.IconFont->LegacySize;
+		const ImU32 uContent = FadeColor(ImLerp(MixColor(F::Render.Inactive, F::Render.Active, 0.5f * flHover), F::Render.Active.Value, flActive));
+		pDrawList->AddText(F::Render.IconFont, flIcon, { vMin.x + flPad, floorf(vMin.y + (flHeight - flIcon) / 2) }, uContent, tPage.m_sIcon);
+		const float flLabelX = vMin.x + flPad + flIcon + H::Draw.Scale(10), flChevronX = vMin.x + flWidth - flPad - flIcon;
+		pDrawList->AddText({ flLabelX, floorf(vMin.y + (flHeight - GetFontSize()) / 2) }, uContent, TruncateText(tPage.m_sLabel, int(flChevronX - flLabelX - H::Draw.Scale(4))).c_str());
+		pDrawList->AddText(F::Render.IconFont, flIcon, { flChevronX, floorf(vMin.y + (flHeight - flIcon) / 2) }, FadeColor(F::Render.Inactive, 0.6f + 0.4f * std::max(flHover, flActive)), flOpen > 0.5f ? ICON_MD_EXPAND_LESS : ICON_MD_EXPAND_MORE);
 
 		return bClicked;
 	}
 
-	inline bool SideTab(const char* sLabel, bool bActive, float flWidth)
+	inline bool NavSub(const char* sLabel, bool bActive, float flIndent, float flWidth, float flHeight)
 	{
 		ImDrawList* pDrawList = GetWindowDrawList();
-		const float flHeight = H::Draw.Scale(36);
-		const ImVec2 vMin = GetCursorScreenPos(), vMax = vMin + ImVec2(flWidth, flHeight);
+		const ImVec2 vMin = GetCursorScreenPos();
 
 		PushID(sLabel);
 		const bool bClicked = InvisibleButton("##Sub", { flWidth, flHeight });
@@ -125,13 +100,9 @@ namespace Shell
 		if (bHovered)
 			SetMouseCursor(ImGuiMouseCursor_Hand);
 
-		if (flHover > 0.01f && flActive < 1.f)
-			pDrawList->AddRectFilled(vMin, vMax, FadeColor(F::Render.Active, 0.04f * flHover * (1.f - flActive)));
-		if (flActive > 0.01f)
-			pDrawList->AddRectFilled(vMin, vMax, FadeColor(F::Render.Background1p5, flActive));
-
-		const ImVec4 tText = ImLerp(MixColor(F::Render.Inactive, F::Render.Active, 0.35f + flHover * 0.65f), F::Render.Active.Value, flActive);
-		pDrawList->AddText({ vMin.x + H::Draw.Scale(16), floorf(vMin.y + (flHeight - GetFontSize()) / 2) }, FadeColor(tText), TruncateText(sLabel, int(flWidth - H::Draw.Scale(24))).c_str());
+		ImFont* pFont = F::Render.FontSmall;
+		const ImVec4 tText = ImLerp(MixColor(F::Render.Inactive, F::Render.Active, 0.6f * flHover), F::Render.Accent.Value, flActive);
+		pDrawList->AddText(pFont, pFont->LegacySize, { vMin.x + flIndent, floorf(vMin.y + (flHeight - pFont->LegacySize) / 2) }, FadeColor(tText), TruncateText(sLabel, int(flWidth - flIndent - H::Draw.Scale(12)), pFont).c_str());
 
 		return bClicked;
 	}
@@ -146,7 +117,8 @@ namespace Shell
 		const ImGuiID uID = GetID("##Search");
 		const bool bHovered = IsWindowHovered() && IsMouseWithin(vMin.x, vMin.y, flWidth, flHeight);
 		const float flHover = Anim(uID, 0, bHovered || GetActiveID() == uID ? 1.f : 0.f);
-		pDrawList->AddRectFilled(vMin, vMax, FadeColor(MixColor(F::Render.Field, F::Render.FieldHover, flHover)), H::Draw.Scale(4));
+		pDrawList->AddRectFilled(vMin, vMax, F::Render.Background0p5, H::Draw.Scale(4));
+		pDrawList->AddRect(vMin, vMax, FadeColor(FieldBorder(flHover)), H::Draw.Scale(4), ImDrawFlags_None, H::Draw.Scale());
 		const float flIcon = F::Render.IconFont->LegacySize;
 		pDrawList->AddText(F::Render.IconFont, flIcon, { vMin.x + H::Draw.Scale(8), floorf(vMin.y + (flHeight - flIcon) / 2) }, FadeColor(F::Render.FieldText, 0.6f), ICON_MD_SEARCH);
 
@@ -226,6 +198,17 @@ namespace Shell
 		}
 		SetNextWindowSize(vDefaultMenuSize, ImGuiCond_FirstUseEver);
 		SetNextWindowSizeConstraints(vMinMenuSize, { std::max(vMinMenuSize.x, vDisplay.x), std::max(vMinMenuSize.y, vDisplay.y) });
+		static float flLastScale = H::Draw.Scale(1.f, Scale_None);
+		if (const float flScale = H::Draw.Scale(1.f, Scale_None); flScale != flLastScale)
+		{
+			const ImVec2 vCenter = vMenuTargetPos + vMenuSize / 2;
+			vMenuSize = ImFloor(ImClamp(vMenuSize * (flScale / flLastScale), vMinMenuSize, ImMax(vMinMenuSize, vDisplay)));
+			vMenuTargetPos = ClampMenuPosition(ImFloor(vCenter - vMenuSize / 2), vMenuSize, vDisplay);
+			SetNextWindowSize(vMenuSize, ImGuiCond_Always);
+			SetNextWindowPos(vMenuTargetPos, ImGuiCond_Always);
+			mLastHeights.clear();
+			flLastScale = flScale;
+		}
 
 		ImGuiWindowFlags iWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove;
 		if (tShell.m_flAnim < 1.0f)
@@ -257,12 +240,13 @@ namespace Shell
 		const bool bSearch = !sSearch.empty();
 
 		const float flRounding = H::Draw.Scale(5);
-		const float flTopHeight = H::Draw.Scale(42);
-		const float flFooterHeight = H::Draw.Scale(24);
-		const float flSideWidth = std::clamp(floorf(vWindowSize.x * 0.16f), H::Draw.Scale(140), H::Draw.Scale(170));
-		const float flSidePad = H::Draw.Scale(10);
-		const float flContentX = flSideWidth + H::Draw.Scale(10);
-		const float flBodyBottom = vWindowSize.y - flFooterHeight;
+		const float flGap = H::Draw.Scale(8);
+		const float flHeaderHeight = H::Draw.Scale(44);
+		const float flFooterHeight = H::Draw.Scale(tShell.m_sEditingBind ? 60 : 36);
+		const float flSideWidth = std::clamp(floorf(vWindowSize.x * 0.18f), H::Draw.Scale(160), H::Draw.Scale(196));
+		const float flPanelX = flSideWidth + flGap, flPanelWidth = vWindowSize.x - flPanelX;
+		const ImVec2 vSideMax = vDrawPos + ImVec2(flSideWidth, vWindowSize.y);
+		const ImVec2 vPanelMin = vDrawPos + ImVec2(flPanelX, 0.f), vPanelMax = vDrawPos + vWindowSize;
 
 		auto fSelect = [&](int iNewPage, int iNewSub)
 		{
@@ -273,92 +257,113 @@ namespace Shell
 			sSearch.clear();
 		};
 
-		pDrawList->AddRectFilled(vDrawPos, vDrawPos + vWindowSize, F::Render.Background1, flRounding);
-		pDrawList->AddRectFilled(vDrawPos, vDrawPos + ImVec2(vWindowSize.x, flTopHeight), F::Render.Background0, flRounding, ImDrawFlags_RoundCornersTop);
-		pDrawList->AddRectFilled(vDrawPos + ImVec2(0, flTopHeight), vDrawPos + ImVec2(flSideWidth, flBodyBottom), F::Render.Sidebar);
-		pDrawList->AddRectFilled(vDrawPos + ImVec2(0, flBodyBottom), vDrawPos + vWindowSize, F::Render.Background0, flRounding, ImDrawFlags_RoundCornersBottom);
+		pDrawList->AddRectFilled(vDrawPos, vSideMax, F::Render.Background1, flRounding);
+		pDrawList->AddRectFilled(vPanelMin, vPanelMax, F::Render.Background1, flRounding);
+		pDrawList->AddRectFilled(vDrawPos + ImVec2(0.f, flHeaderHeight), vSideMax, F::Render.Background0p5, flRounding, ImDrawFlags_RoundCornersBottom);
+		pDrawList->AddRectFilled(vPanelMin + ImVec2(0.f, flHeaderHeight), vPanelMax, F::Render.Background0p5, flRounding, ImDrawFlags_RoundCornersBottom);
 
 		{
 			ImFont* pFont = F::Render.FontLarge;
-			const float flTitleX = H::Draw.Scale(16);
-			const std::string sTitle = TruncateText(tShell.m_sTitle, int(flSideWidth - flTitleX - H::Draw.Scale(8)), pFont);
-			pDrawList->AddText(pFont, pFont->LegacySize, vDrawPos + ImVec2(flTitleX, floorf((flTopHeight - pFont->LegacySize) / 2)), FadeColor(F::Render.Active), sTitle.c_str());
+			const std::string sTitle = TruncateText(tShell.m_sTitle, int(flSideWidth - H::Draw.Scale(24)), pFont);
+			const float flTitleWidth = pFont->CalcTextSizeA(pFont->LegacySize, FLT_MAX, 0.f, sTitle.c_str()).x;
+			pDrawList->AddText(pFont, pFont->LegacySize, vDrawPos + ImVec2(floorf((flSideWidth - flTitleWidth) / 2), floorf((flHeaderHeight - pFont->LegacySize) / 2)), FadeColor(F::Render.Active), sTitle.c_str());
+		}
 
-			const float flSearchWidth = std::clamp(floorf(vWindowSize.x * 0.2f), H::Draw.Scale(150), H::Draw.Scale(220)), flSearchHeight = H::Draw.Scale(24);
-			const float flTabsX = flSideWidth, flTabsRight = vWindowSize.x - flSearchWidth - H::Draw.Scale(24);
-			int iStyle = TabStyleFull;
-			for (; iStyle < TabStyleIcon; iStyle++)
-			{
-				float flTotal = 0.f;
-				for (auto& tNavPage : vPages)
-					flTotal += TopTabWidth(tNavPage, iStyle);
-				if (flTabsX + flTotal <= flTabsRight)
-					break;
-			}
+		{
+			const float flNavTop = flHeaderHeight + H::Draw.Scale(6), flNavBottom = vWindowSize.y - flFooterHeight - H::Draw.Scale(6);
+			const float flSubHeight = H::Draw.Scale(26), flSubPad = H::Draw.Scale(6);
+			const float flIndent = H::Draw.Scale(24) + F::Render.IconFont->LegacySize;
+			const float flOpenFull = bSearch ? 0.f : tPage.m_vSubs.size() * flSubHeight + flSubPad;
+			const float flRow = std::clamp(floorf((flNavBottom - flNavTop - flOpenFull) / vPages.size()), H::Draw.Scale(28), H::Draw.Scale(38));
 
-			float flX = flTabsX;
+			PushClipRect(vDrawPos + ImVec2(0.f, flNavTop), vDrawPos + ImVec2(flSideWidth, flNavBottom), true);
+			float flY = flNavTop;
 			for (int i = 0; i < vPages.size(); i++)
 			{
-				SetCursorPos({ flX, 0.f });
-				if (TopTab(vPages[i], i == iPage && !bSearch, iStyle, flTopHeight))
-					fSelect(i, vSubs[i]);
-				flX += GetItemRectSize().x;
-			}
+				auto& tNavPage = vPages[i];
+				const bool bOpen = i == iPage && !bSearch;
+				const float flOpen = Anim(GetID(tNavPage.m_sLabel), 0, bOpen ? 1.f : 0.f, 16.f);
+				if (i)
+					pDrawList->AddRectFilled(vDrawPos + ImVec2(H::Draw.Scale(12), flY), vDrawPos + ImVec2(flSideWidth - H::Draw.Scale(12), flY + H::Draw.Scale()), FadeColor(F::Render.Background2, 0.5f));
 
-			SetCursorPos({ vWindowSize.x - flSearchWidth - H::Draw.Scale(12), floorf((flTopHeight - flSearchHeight) / 2) });
-			const bool bFocusSearch = U::KeyHandler.Down(VK_CONTROL) && U::KeyHandler.Pressed('F');
-			if (SearchField(sSearch, flSearchWidth, flSearchHeight, bFocusSearch))
-				mLastHeights.clear();
+				SetCursorPos({ 0.f, flY });
+				if (NavRow(tNavPage, bOpen, flOpen, flSideWidth, flRow))
+					fSelect(i, vSubs[i]);
+				flY += flRow;
+
+				if (flOpen > 0.001f)
+				{
+					const float flShown = floorf((tNavPage.m_vSubs.size() * flSubHeight + flSubPad) * flOpen);
+					PushClipRect(vDrawPos + ImVec2(0.f, flY), vDrawPos + ImVec2(flSideWidth, flY + flShown), true);
+					PushID(i);
+					for (int j = 0; j < tNavPage.m_vSubs.size(); j++)
+					{
+						SetCursorPos({ 0.f, flY - H::Draw.Scale(4) + j * flSubHeight });
+						if (NavSub(tNavPage.m_vSubs[j], bOpen && j == iSub, flIndent, flSideWidth, flSubHeight))
+							fSelect(i, j);
+					}
+					PopID();
+					PopClipRect();
+					flY += flShown;
+				}
+			}
+			PopClipRect();
 		}
 
 		{
 			ImFont* pSmall = F::Render.FontSmall;
-			float flY = flTopHeight;
-
-			if (!bSearch)
+			const float flPad = H::Draw.Scale(12);
+			if (tShell.m_sEditingBind)
 			{
-				for (int i = 0; i < tPage.m_vSubs.size(); i++)
-				{
-					SetCursorPos({ 0.f, flY });
-					if (SideTab(tPage.m_vSubs[i], i == iSub, flSideWidth))
-						fSelect(iPage, i);
-					flY += H::Draw.Scale(36);
-				}
+				const float flMargin = H::Draw.Scale(8), flClose = H::Draw.Scale(24);
+				const ImVec2 vCardMin = { vDrawPos.x + flMargin, vSideMax.y - flFooterHeight + flMargin }, vCardMax = vSideMax - ImVec2(flMargin, flMargin);
+				const float flTextX = vCardMin.x + H::Draw.Scale(10), flTextTop = floorf(vCardMin.y + (vCardMax.y - vCardMin.y - pSmall->LegacySize - GetFontSize() - H::Draw.Scale(3)) / 2);
+				pDrawList->AddRectFilled(vCardMin, vCardMax, F::Render.AccentDim, H::Draw.Scale(4));
+				pDrawList->AddText(pSmall, pSmall->LegacySize, { flTextX, flTextTop }, F::Render.Accent, "Editing bind");
+				pDrawList->AddText({ flTextX, flTextTop + pSmall->LegacySize + H::Draw.Scale(3) }, F::Render.Active, TruncateText(tShell.m_sEditingBind, int(vCardMax.x - flTextX - flClose - H::Draw.Scale(8))).c_str());
+				SetCursorScreenPos({ vCardMax.x - flClose - H::Draw.Scale(6), floorf((vCardMin.y + vCardMax.y - flClose) / 2) });
+				if (IconButton(ICON_MD_CLOSE, flClose) && tShell.m_fStopEditingBind)
+					tShell.m_fStopEditingBind();
 			}
 			else
 			{
-				const std::string sResults = std::format("Results for \"{}\"", sSearch);
-				const auto vLines = WrapText(sResults, int(flSideWidth - flSidePad * 2 - H::Draw.Scale(24)));
-				for (size_t i = 0; i < vLines.size() && i < 3; i++)
-					pDrawList->AddText(vDrawPos + ImVec2(flSidePad + H::Draw.Scale(12), flY + H::Draw.Scale(8) + H::Draw.Scale(18) * i), F::Render.Active, vLines[i].c_str());
-			}
-
-			if (tShell.m_sEditingBind)
-			{
-				const float flCardHeight = H::Draw.Scale(46);
-				const ImVec2 vCardMin = vDrawPos + ImVec2(flSidePad, flBodyBottom - flSidePad - flCardHeight);
-				const ImVec2 vCardMax = vCardMin + ImVec2(flSideWidth - flSidePad * 2, flCardHeight);
-				pDrawList->AddRectFilled(vCardMin, vCardMax, F::Render.AccentDim, H::Draw.Scale(4));
-				pDrawList->AddText(pSmall, pSmall->LegacySize, vCardMin + ImVec2(H::Draw.Scale(10), H::Draw.Scale(7)), F::Render.Accent, "Editing bind");
-				const std::string sName = TruncateText(tShell.m_sEditingBind, int(vCardMax.x - vCardMin.x - H::Draw.Scale(48)));
-				pDrawList->AddText(vCardMin + ImVec2(H::Draw.Scale(10), H::Draw.Scale(22)), F::Render.Active, sName.c_str());
-				SetCursorScreenPos({ vCardMax.x - H::Draw.Scale(32), vCardMin.y + H::Draw.Scale(11) });
-				if (IconButton(ICON_MD_CLOSE, H::Draw.Scale(24)) && tShell.m_fStopEditingBind)
-					tShell.m_fStopEditingBind();
+				const float flTiny = H::Draw.Scale(10);
+				const int iTextWidth = int((flSideWidth - flPad * 2) * pSmall->LegacySize / flTiny);
+				float flTextY = vSideMax.y - H::Draw.Scale(10) - flTiny;
+				for (const char* sText : { tShell.m_sBuild, tShell.m_sVariant })
+				{
+					if (!sText)
+						continue;
+					pDrawList->AddText(pSmall, flTiny, { vDrawPos.x + flPad, flTextY }, FadeColor(F::Render.Inactive), TruncateText(sText, iTextWidth, pSmall).c_str());
+					flTextY -= flTiny + H::Draw.Scale(2);
+				}
 			}
 		}
 
 		{
-			ImFont* pSmall = F::Render.FontSmall;
-			const float flTextY = floorf(flBodyBottom + (flFooterHeight - pSmall->LegacySize) / 2);
-			const ImU32 uText = FadeColor(F::Render.Inactive, 0.85f);
-			if (tShell.m_sBuild)
-				pDrawList->AddText(pSmall, pSmall->LegacySize, vDrawPos + ImVec2(H::Draw.Scale(14), flTextY), uText, tShell.m_sBuild);
-			if (tShell.m_sVariant)
+			const float flSearchWidth = std::clamp(floorf(flPanelWidth * 0.26f), H::Draw.Scale(150), H::Draw.Scale(220)), flSearchHeight = H::Draw.Scale(26);
+			const float flIcon = F::Render.IconFont->LegacySize;
+			const float flTextY = floorf(vDrawPos.y + (flHeaderHeight - GetFontSize()) / 2), flIconY = floorf(vDrawPos.y + (flHeaderHeight - flIcon) / 2);
+			const float flRight = vPanelMax.x - flSearchWidth - H::Draw.Scale(24);
+			float flX = vPanelMin.x + H::Draw.Scale(14);
+			if (bSearch)
 			{
-				const float flWidth = pSmall->CalcTextSizeA(pSmall->LegacySize, FLT_MAX, 0.f, tShell.m_sVariant).x;
-				pDrawList->AddText(pSmall, pSmall->LegacySize, vDrawPos + ImVec2(vWindowSize.x - H::Draw.Scale(14) - flWidth, flTextY), uText, tShell.m_sVariant);
+				const std::string sResults = std::format("Results for \"{}\"", sSearch);
+				pDrawList->AddText({ flX, flTextY }, F::Render.Active, TruncateText(sResults, int(flRight - flX)).c_str());
 			}
+			else
+			{
+				pDrawList->AddText({ flX, flTextY }, F::Render.Inactive, tPage.m_sLabel);
+				flX += CalcTextSize(tPage.m_sLabel).x + H::Draw.Scale(4);
+				pDrawList->AddText(F::Render.IconFont, flIcon, { flX, flIconY }, FadeColor(F::Render.Inactive, 0.7f), ICON_MD_CHEVRON_RIGHT);
+				flX += flIcon + H::Draw.Scale(4);
+				pDrawList->AddText({ flX, flTextY }, F::Render.Accent, TruncateText(tPage.m_vSubs[iSub], int(flRight - flX)).c_str());
+			}
+
+			SetCursorPos({ flPanelX + flPanelWidth - flSearchWidth - H::Draw.Scale(10), floorf((flHeaderHeight - flSearchHeight) / 2) });
+			const bool bFocusSearch = U::KeyHandler.Down(VK_CONTROL) && U::KeyHandler.Pressed('F');
+			if (SearchField(sSearch, flSearchWidth, flSearchHeight, bFocusSearch))
+				mLastHeights.clear();
 		}
 
 		if (!IsMouseDown(ImGuiMouseButton_Left) || !tShell.m_bIsOpen)
@@ -371,7 +376,7 @@ namespace Shell
 			vMenuDragOffset = vMousePos - vDrawPos;
 		}
 		static bool bClickedEmpty = false;
-		const bool bInContent = IsMouseWithin(vDrawPos.x + flSideWidth, vDrawPos.y + flTopHeight, vWindowSize.x - flSideWidth, flBodyBottom - flTopHeight);
+		const bool bInContent = IsMouseWithin(vPanelMin.x, vPanelMin.y + flHeaderHeight, flPanelWidth, vWindowSize.y - flHeaderHeight);
 		if (bSearch && IsMouseClicked(ImGuiMouseButton_Left))
 			bClickedEmpty = bInContent && !IsAnyItemHovered() && !IsAnyItemActive();
 		if (bSearch && bClickedEmpty && IsMouseReleased(ImGuiMouseButton_Left) && bInContent && !IsAnyItemHovered() && !IsAnyItemActive())
@@ -379,12 +384,12 @@ namespace Shell
 		if (!IsMouseDown(ImGuiMouseButton_Left))
 			bClickedEmpty = false;
 
-		const float flGutter = H::Draw.Scale(10);
+		const float flInset = H::Draw.Scale(8);
 		PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
 		PushStyleVar(ImGuiStyleVar_WindowPadding, { H::Draw.Scale(6), H::Draw.Scale(4) });
 		PushStyleVar(ImGuiStyleVar_ItemSpacing, { H::Draw.Scale(12), H::Draw.Scale(12) });
-		SetCursorPos({ flContentX, flTopHeight + H::Draw.Scale(8) });
-		if (BeginChild("Page", { vWindowSize.x - flContentX - flGutter, flBodyBottom - flTopHeight - H::Draw.Scale(8) - flGutter + H::Draw.Scale(4) }, ImGuiChildFlags_AlwaysUseWindowPadding))
+		SetCursorPos({ flPanelX + flInset, flHeaderHeight + flInset });
+		if (BeginChild("Page", { flPanelWidth - flInset * 2, vWindowSize.y - flHeaderHeight - flInset * 2 }, ImGuiChildFlags_AlwaysUseWindowPadding))
 		{
 			if (!bSearch)
 			{

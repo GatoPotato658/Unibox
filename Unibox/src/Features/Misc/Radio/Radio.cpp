@@ -680,15 +680,15 @@ void CRadio::Draw()
 
 	flCurrentProgress = std::lerp(flCurrentProgress, tDraw.m_flProgress, std::clamp(ImGui::GetIO().DeltaTime * 10.f, 0.f, 1.f));
 
-	const float flPanelWidth = H::Draw.IndicatorScale(180.f);
-	const float flPanelHeight = H::Draw.IndicatorScale(29.f);
+	const float flPanelWidth = H::Draw.IndicatorScale(180.f, Scale_Round);
+	const float flPanelHeight = H::Draw.IndicatorScale(29.f, Scale_Round);
 	const ImVec2 vPanelPos =
 	{
 		static_cast<float>(Vars::Menu::RadioDisplay.Value.x) - flPanelWidth / 2.f,
 		static_cast<float>(Vars::Menu::RadioDisplay.Value.y)
 	};
 
-	const float flTextRoom = flPanelWidth - H::Draw.IndicatorScale(18.f) - ImGui::CalcTextSize(tDraw.m_sStatus.c_str()).x;
+	const float flTextRoom = flPanelWidth - H::Draw.IndicatorScale(18.f, Scale_Round) - ImGui::CalcTextSize(tDraw.m_sStatus.c_str()).x;
 	if (flTextRoom <= 0.f)
 		tDraw.m_sTitle.clear();
 	else if (ImGui::CalcTextSize(tDraw.m_sTitle.c_str()).x > flTextRoom)

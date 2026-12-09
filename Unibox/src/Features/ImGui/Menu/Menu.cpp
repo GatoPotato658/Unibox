@@ -3761,7 +3761,7 @@ static inline void OptionalConstraints(ImGuiSizeCallbackData* data)
 struct DragBoxStorage_t
 {
 	DragBox_t m_tDragBox;
-	float m_flScale;
+	ImVec2 m_vSize;
 };
 static std::unordered_map<uint32_t, DragBoxStorage_t> s_mDragBoxStorage = {};
 static std::unordered_map<uint32_t, IndicatorAnim_t> s_mDragBoxAnim = {};
@@ -3783,11 +3783,11 @@ void CMenu::AddDraggable(const char* sLabel, ConfigVar<DragBox_t>& tVar, bool bS
 	auto& tStorage = s_mDragBoxStorage[uHash];
 
 	SetNextWindowSize(vSize, ImGuiCond_Always);
-	if (!bContains || tDragBox != tStorage.m_tDragBox || H::Draw.Scale() != tStorage.m_flScale)
+	if (!bContains || tDragBox != tStorage.m_tDragBox || vSize != tStorage.m_vSize)
 		SetNextWindowPos({ float(tDragBox.x - vSize.x / 2), float(tDragBox.y) }, ImGuiCond_Always);
 
 	PushStyleColor(ImGuiCol_WindowBg, F::Render.AccentDim.Value);
-	PushStyleVar(ImGuiStyleVar_WindowRounding, H::Draw.Scale(6));
+	PushStyleVar(ImGuiStyleVar_WindowRounding, OverlayScale(6));
 	PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	PushStyleVar(ImGuiStyleVar_WindowMinSize, vSize);
 	ImGuiWindowFlags iFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
@@ -3801,12 +3801,14 @@ void CMenu::AddDraggable(const char* sLabel, ConfigVar<DragBox_t>& tVar, bool bS
 		if (flAnim >= 1.0f)
 		{
 			tDragBox.x = vWindowPos.x + vSize.x / 2, tDragBox.y = vWindowPos.y;
-			tStorage = { tDragBox, H::Draw.Scale() };
+			tStorage = { tDragBox, vSize };
 			FSet(tVar, tDragBox);
 		}
 
-		const ImVec2 vLabelSize = FCalcTextSize(sLabel);
-		GetWindowDrawList()->AddText(vWindowPos + ImVec2(floorf((vSize.x - vLabelSize.x) * 0.5f), floorf((vSize.y - vLabelSize.y) * 0.5f)), FadeColor(F::Render.Active), sLabel);
+		ImFont* pFont = F::Render.FontRegular;
+		const float flFont = OverlayFontSize(pFont);
+		const ImVec2 vLabelSize = pFont->CalcTextSizeA(flFont, FLT_MAX, 0.f, sLabel);
+		GetWindowDrawList()->AddText(pFont, flFont, vWindowPos + ImVec2(floorf((vSize.x - vLabelSize.x) * 0.5f), floorf((vSize.y - vLabelSize.y) * 0.5f)), FadeColor(F::Render.Active), sLabel);
 
 		End();
 
@@ -3845,7 +3847,7 @@ void CMenu::AddResizableDraggable(const char* sLabel, ConfigVar<WindowBox_t>& tV
 	auto& tStorage = s_mWindowBoxStorage[uHash];
 
 	SetNextWindowSizeConstraints(vMinSize, vMaxSize, fCustomCallback);
-	if (!bContains || tWindowBox != tStorage.m_tWindowBox || H::Draw.Scale() != tStorage.m_flScale)
+	if (!bContains || tWindowBox != tStorage.m_tWindowBox || Vars::Menu::Scale.Value != tStorage.m_flScale)
 	{
 		SetNextWindowPos({ float(tWindowBox.x - tWindowBox.w / 2), float(tWindowBox.y) }, ImGuiCond_Always);
 		SetNextWindowSize({ float(tWindowBox.w), float(tWindowBox.h) }, ImGuiCond_Always);
@@ -3867,7 +3869,7 @@ void CMenu::AddResizableDraggable(const char* sLabel, ConfigVar<WindowBox_t>& tV
 		{
 			tWindowBox.w = vWinSize.x, tWindowBox.h = vWinSize.y;
 			tWindowBox.x = vWindowPos.x + tWindowBox.w / 2, tWindowBox.y = vWindowPos.y;
-			tStorage = { tWindowBox, H::Draw.Scale() };
+			tStorage = { tWindowBox, Vars::Menu::Scale.Value };
 			FSet(tVar, tWindowBox);
 		}
 
@@ -4016,7 +4018,7 @@ void CMenu::DrawBinds()
 		SetNextWindowPos({ float(tDragBox.x), float(tDragBox.y) }, ImGuiCond_Always);
 
 	ImFont* pSmall = F::Render.FontSmall, *pRegular = F::Render.FontRegular;
-	auto fTextWidth = [&](ImFont* pFont, const char* sText) { return pFont->CalcTextSizeA(pFont->LegacySize, FLT_MAX, 0.f, sText).x; };
+	auto fTextWidth = [&](ImFont* pFont, const char* sText) { return ceilf(pFont->CalcTextSizeA(OverlayFontSize(pFont), FLT_MAX, 0.f, sText).x); };
 	float flNameWidth = 0, flTypeWidth = 0, flChipWidth = 0;
 	for (auto& [sName, sType, sKey, iBind, bActive] : vActiveInfo)
 	{
@@ -4026,13 +4028,13 @@ void CMenu::DrawBinds()
 	}
 
 	const bool bTitle = Vars::Menu::BindWindowTitle.Value;
-	const float flPad = H::Draw.Scale(12), flHeader = bTitle ? H::Draw.Scale(32) : 0.f;
-	const float flRow = H::Draw.Scale(26), flTop = flHeader + H::Draw.Scale(6), flIcon = H::Draw.Scale(22);
-	const float flIcons = m_bIsOpen ? flIcon * 4 + H::Draw.Scale(6) : 0.f;
-	const float flWidth = std::max(flPad * 2 + flNameWidth + H::Draw.Scale(18) + flTypeWidth + H::Draw.Scale(10) + flChipWidth + flIcons, H::Draw.Scale(bTitle ? 170 : 60));
-	const float flHeight = flTop + flRow * vActiveInfo.size() + H::Draw.Scale(6);
+	const float flPad = OverlayScale(12), flHeader = bTitle ? OverlayScale(32) : 0.f;
+	const float flRow = OverlayScale(26), flTop = flHeader + OverlayScale(6), flIcon = OverlayScale(22);
+	const float flIcons = m_bIsOpen ? flIcon * 4 + OverlayScale(6) : 0.f;
+	const float flWidth = std::max(flPad * 2 + flNameWidth + OverlayScale(18) + flTypeWidth + OverlayScale(10) + flChipWidth + flIcons, OverlayScale(bTitle ? 170 : 60));
+	const float flHeight = flTop + flRow * vActiveInfo.size() + OverlayScale(6);
 	SetNextWindowSize({ flWidth, flHeight }, ImGuiCond_Always);
-	PushStyleVar(ImGuiStyleVar_WindowMinSize, { H::Draw.Scale(40), H::Draw.Scale(40) });
+	PushStyleVar(ImGuiStyleVar_WindowMinSize, { OverlayScale(40), OverlayScale(40) });
 	ImGuiWindowFlags iWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
 	if (flAnim < 1.0f)
 		iWindowFlags |= ImGuiWindowFlags_NoInputs;
@@ -4057,8 +4059,8 @@ void CMenu::DrawBinds()
 			const float flCenterY = vWindowPos.y + flY + flRow / 2;
 			const float flAlpha = m_bIsOpen && !F::Binds.WillBeEnabled(iBind) ? 0.5f : 1.f;
 
-			pDrawList->AddText(pRegular, pRegular->LegacySize, { vWindowPos.x + flPad, floorf(flCenterY - pRegular->LegacySize / 2) }, FadeColor(bActive ? F::Render.Active.Value : MixColor(F::Render.Inactive, F::Render.Active, 0.55f), flAlpha), sName.c_str());
-			pDrawList->AddText(pSmall, pSmall->LegacySize, { vWindowPos.x + flPad + flNameWidth + H::Draw.Scale(18), floorf(flCenterY - pSmall->LegacySize / 2) }, FadeColor(F::Render.Inactive, flAlpha), sType.c_str());
+			pDrawList->AddText(pRegular, OverlayFontSize(pRegular), { vWindowPos.x + flPad, floorf(flCenterY - OverlayFontSize(pRegular) / 2) }, FadeColor(bActive ? F::Render.Active.Value : MixColor(F::Render.Inactive, F::Render.Active, 0.55f), flAlpha), sName.c_str());
+			pDrawList->AddText(pSmall, OverlayFontSize(pSmall), { vWindowPos.x + flPad + flNameWidth + OverlayScale(18), floorf(flCenterY - OverlayFontSize(pSmall) / 2) }, FadeColor(F::Render.Inactive, flAlpha), sType.c_str());
 			DrawOverlayChip(pDrawList, vWindowPos.x + flWidth - flPad - flIcons, flCenterY, sKey.c_str(), bActive, F::Render.Accent.Value, flAlpha, flChipWidth);
 
 			if (m_bIsOpen && iBind >= 0 && iBind < F::Binds.m_vBinds.size())
@@ -4067,7 +4069,7 @@ void CMenu::DrawBinds()
 				PushID(iBind);
 				auto fIcon = [&](int iSlot, const char* sIcon, float flIconAlpha = 1.f)
 				{
-					SetCursorPos({ flWidth - H::Draw.Scale(8) - flIcon * (iSlot + 1), flY + floorf((flRow - flIcon) / 2) });
+					SetCursorPos({ flWidth - OverlayScale(8) - flIcon * (iSlot + 1), flY + floorf((flRow - flIcon) / 2) });
 					PushStyleVar(ImGuiStyleVar_Alpha, flAlpha * flIconAlpha);
 					const bool bReturn = IconButton(sIcon, flIcon);
 					PopStyleVar();
@@ -4272,14 +4274,14 @@ void CMenu::Render()
 			ManageVars();
 		}
 
-		AddDraggable("Ticks", Vars::Menu::TicksDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Ticks));
-		AddDraggable("Crit hack", Vars::Menu::CritsDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::CritHack));
+		const ImVec2 vPanelSize = { H::Draw.IndicatorScale(180.f, Scale_Round), H::Draw.IndicatorScale(29.f, Scale_Round) };
+		AddDraggable("Ticks", Vars::Menu::TicksDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Ticks), vPanelSize);
+		AddDraggable("Crit hack", Vars::Menu::CritsDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::CritHack), vPanelSize);
 		AddDraggable("Ping", Vars::Menu::PingDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Ping));
 		AddDraggable("Conditions", Vars::Menu::ConditionsDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Conditions));
 		AddDraggable("Seed prediction", Vars::Menu::SeedPredictionDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::SeedPrediction));
 		AddDraggable("Nav bot", Vars::Menu::NavBotDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::NavBot));
-		AddDraggable("Radio", Vars::Menu::RadioDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Radio),
-			{ H::Draw.IndicatorScale(180.f), H::Draw.IndicatorScale(29.f) });
+		AddDraggable("Radio", Vars::Menu::RadioDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Radio), vPanelSize);
 		AddResizableDraggable("Camera", Vars::Visuals::Simulation::ProjectileWindow, m_bIsOpen && FGet(Vars::Visuals::Simulation::ProjectileCamera), OptionalConstraints);
 		AddResizableDraggable("Spy camera", Vars::Visuals::Simulation::SpyWindow, m_bIsOpen && FGet(Vars::Visuals::Simulation::SpyCamera), OptionalConstraints);
 

@@ -208,7 +208,7 @@ NAMESPACE_BEGIN(Vars)
 
 		NAMESPACE_BEGIN(Theme)
 			CVar(Accent, "Accent color", Color_t(236, 38, 22, 255), VISUAL);
-			CVar(Background, "Background color", Color_t(34, 34, 34, 255), VISUAL);
+			CVar(Background, "Background color", Color_t(22, 22, 22, 255), VISUAL);
 			CVar(Active, "Active color", Color_t(238, 238, 238, 255), VISUAL);
 			CVar(Inactive, "Inactive color", Color_t(140, 140, 140, 255), VISUAL);
 			CVar(Opacity, "Opacity", 100, VISUAL | NOBIND | SLIDER_CLAMP, 40, 100, 1, "%i%%");

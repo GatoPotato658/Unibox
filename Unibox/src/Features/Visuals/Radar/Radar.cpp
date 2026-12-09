@@ -135,10 +135,10 @@ void CRadar::Draw(bool bInGame)
 		return;
 
 	auto& tWindow = Vars::Radar::Window[DEFAULT_BIND];
-	const float flHeader = H::Draw.Scale(32), flPad = H::Draw.Scale(6);
+	const float flHeader = OverlayScale(32), flPad = OverlayScale(6);
 	const ImVec2 vDisplay = GetIO().DisplaySize;
-	const float flMin = H::Draw.Scale(100);
-	const float flMax = H::Draw.Scale(600);
+	const float flMin = OverlayScale(100);
+	const float flMax = OverlayScale(600);
 	const ImVec2 vMaxSize = { std::clamp(vDisplay.x, flMin, flMax), std::clamp(vDisplay.y - float(tWindow.y), flMin, flMax) };
 	const ImVec2 vSavedSize = { std::clamp(float(tWindow.w), flMin, vMaxSize.x), std::clamp(float(tWindow.h), flMin, vMaxSize.y) };
 	const auto iPlacement = tWindow == m_tLastWindow ? ImGuiCond_Appearing : ImGuiCond_Always;
@@ -211,8 +211,8 @@ void CRadar::Draw(bool bInGame)
 				pDrawList->Flags = iDrawFlags;
 			}
 
-			const float flMarker = H::Draw.Scale(Vars::Radar::IconSize.Value);
-			const float flDot = std::max(flMarker * 0.32f, H::Draw.Scale(2.5f));
+			const float flMarker = OverlayScale(Vars::Radar::IconSize.Value);
+			const float flDot = std::max(flMarker * 0.32f, H::Draw.IndicatorScale(2.5f));
 			for (const auto& tPlayer : pSnapshot->m_vPlayers)
 			{
 				const ImVec2 vDot = fProject(tPlayer.m_vOrigin.x, tPlayer.m_vOrigin.y);
@@ -226,31 +226,31 @@ void CRadar::Draw(bool bInGame)
 				if (Vars::Radar::PlayerStyle.Value == Vars::Radar::PlayerStyleEnum::ClassIcon)
 				{
 					const float flHalf = flMarker * 0.5f;
-					pDrawList->AddRectFilled(vDot - ImVec2(flHalf + 1.f, flHalf + 1.f), vDot + ImVec2(flHalf + 1.f, flHalf + 1.f), IM_COL32(14, 15, 17, 230), H::Draw.Scale(3));
-					pDrawList->AddRectFilled(vDot - ImVec2(flHalf, flHalf), vDot + ImVec2(flHalf, flHalf), uTeam, H::Draw.Scale(3));
+					pDrawList->AddRectFilled(vDot - ImVec2(flHalf + 1.f, flHalf + 1.f), vDot + ImVec2(flHalf + 1.f, flHalf + 1.f), IM_COL32(14, 15, 17, 230), OverlayScale(3));
+					pDrawList->AddRectFilled(vDot - ImVec2(flHalf, flHalf), vDot + ImVec2(flHalf, flHalf), uTeam, OverlayScale(3));
 					if (IDirect3DTexture9* pTexture = GetIconTexture(GetClassIconTexture(tPlayer.m_iClass)))
 					{
-						const float flIcon = flHalf - H::Draw.Scale(1.5f);
+						const float flIcon = flHalf - H::Draw.IndicatorScale(1.5f);
 						pDrawList->AddImage(reinterpret_cast<ImTextureID>(pTexture), vDot - ImVec2(flIcon, flIcon), vDot + ImVec2(flIcon, flIcon));
 					}
 					else
 						DrawArrow(pDrawList, vDot, flPlayerYaw, flMarker * 0.5f, uTeam);
 				}
 				else if (Vars::Radar::PlayerStyle.Value == Vars::Radar::PlayerStyleEnum::Arrow)
-					DrawArrow(pDrawList, vDot, flPlayerYaw, std::max(flMarker * 0.62f, H::Draw.Scale(5)), uTeam);
+					DrawArrow(pDrawList, vDot, flPlayerYaw, std::max(flMarker * 0.62f, OverlayScale(5)), uTeam);
 				else
 				{
 					pDrawList->AddCircleFilled(vDot, flDot + 1.f, IM_COL32(14, 15, 17, 220));
 					pDrawList->AddCircleFilled(vDot, flDot, uTeam);
 				}
 			}
-			DrawArrow(pDrawList, vCenter, Math::Deg2Rad(flRadarYaw - pSnapshot->m_flYaw), std::max(flMarker * 0.58f, H::Draw.Scale(5)), FadeColor(F::Render.Active));
+			DrawArrow(pDrawList, vCenter, Math::Deg2Rad(flRadarYaw - pSnapshot->m_flYaw), std::max(flMarker * 0.58f, OverlayScale(5)), FadeColor(F::Render.Active));
 			pDrawList->PopClipRect();
 		}
 		if (bEditing)
 		{
-			const ImVec2 vCorner = vPos + vSize - ImVec2(H::Draw.Scale(3), H::Draw.Scale(3));
-			const float flGrip = H::Draw.Scale(7);
+			const ImVec2 vCorner = vPos + vSize - ImVec2(OverlayScale(3), OverlayScale(3));
+			const float flGrip = OverlayScale(7);
 			pDrawList->AddLine(vCorner - ImVec2(flGrip, 0.f), vCorner - ImVec2(0.f, flGrip), FadeColor(F::Render.Inactive, 0.55f));
 		}
 	}

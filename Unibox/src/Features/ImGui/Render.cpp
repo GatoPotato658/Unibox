@@ -179,7 +179,7 @@ void CRender::DrawStartup(const char* sStatus)
 
 	pDrawList->AddRectFilled({ 0.f, 0.f }, vSize, IM_COL32(8, 9, 11, 160));
 	const ImVec2 vCenter = { vSize.x * 0.5f, vSize.y * 0.5f };
-	const float flScale = H::Draw.Scale();
+	const float flScale = Vars::Menu::Scale.Value;
 	const float flRadius = 9.f * flScale;
 	const float flStroke = std::max(1.f, 1.5f * flScale);
 	const float flAngle = float(std::fmod(ImGui::GetTime() * 5.0, 2.0 * IM_PI));
@@ -273,13 +273,13 @@ void CRender::LoadFonts()
 	io.FontDefault = nullptr;
 	io.Fonts->Clear();
 
-	CMenuTheme::LoadFonts(io.Fonts, H::Draw.Scale(), Vars::Menu::CustomFont.Value);
+	CMenuTheme::LoadFonts(io.Fonts, Vars::Menu::Scale.Value, Vars::Menu::CustomFont.Value);
 	io.ConfigDebugHighlightIdConflicts = false;
 }
 
 void CRender::LoadStyle()
 {
-	CMenuTheme::LoadStyle(H::Draw.Scale());
+	CMenuTheme::LoadStyle(Vars::Menu::Scale.Value);
 }
 
 void CRender::Initialize(IDirect3DDevice9* pDevice)

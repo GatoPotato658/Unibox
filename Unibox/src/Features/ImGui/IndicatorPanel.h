@@ -1,6 +1,10 @@
 #pragma once
 
+#ifdef UNIBOX_MENU_PREVIEW
+#include "PreviewEnv.h"
+#else
 #include "Render.h"
+#endif
 #include "Easings/Easings.h"
 #include <ImGui/imgui_internal.h>
 
@@ -183,7 +187,8 @@ static inline void DrawIndicatorText(ImDrawList* pDrawList, float x, float y, co
 	if (!sText || sText[0] == '\0')
 		return;
 
-	const ImVec2 vPos = GetIndicatorTextPos(x, y, sText, eAlign);
+	ImVec2 vPos = GetIndicatorTextPos(x, y, sText, eAlign);
+	vPos = { floorf(vPos.x), floorf(vPos.y) };
 	if (!Vars::Menu::CheapText.Value)
 	{
 		Color_t tOutlineColor = tOutline;
@@ -191,7 +196,7 @@ static inline void DrawIndicatorText(ImDrawList* pDrawList, float x, float y, co
 		if (tOutlineColor.a)
 		{
 			const ImU32 uOutline = ColorToU32(tOutlineColor);
-			const float flOutline = H::Draw.IndicatorScale(1.f);
+			const float flOutline = std::max(roundf(H::Draw.IndicatorScale(1.f)), 1.f);
 			pDrawList->AddText({ vPos.x - flOutline, vPos.y }, uOutline, sText);
 			pDrawList->AddText({ vPos.x, vPos.y - flOutline }, uOutline, sText);
 			pDrawList->AddText({ vPos.x + flOutline, vPos.y }, uOutline, sText);
@@ -213,7 +218,7 @@ static inline void DrawIndicatorText(ImDrawList* pDrawList, float x, float y, co
 
 static inline void DrawIndicatorPanel(
 	ImDrawList* pDrawList,
-	const ImVec2& vPanelPos,
+	const ImVec2& vPos,
 	float flPanelWidth,
 	float flPanelHeight,
 	const char* sLeftText,
@@ -225,7 +230,8 @@ static inline void DrawIndicatorPanel(
 	bool bDrawFooter = false,
 	const char* sFooterText = "Not Ready")
 {
-	const float flBarHeight = H::Draw.IndicatorScale(3.f);
+	const ImVec2 vPanelPos = { floorf(vPos.x), floorf(vPos.y) };
+	const float flBarHeight = H::Draw.IndicatorScale(3.f, Scale_Round);
 	const float flTextBoxHeight = flPanelHeight - flBarHeight;
 	const ImVec2 vPanelSize = { flPanelWidth, flPanelHeight };
 	const ImU32 uBackground = ColorToU32(Color_t(0, 0, 0, 180));
@@ -252,21 +258,21 @@ static inline void DrawIndicatorPanel(
 	}
 
 	const float flFontSize = ImGui::GetFontSize();
-	const float flLeftTextY = vPanelPos.y + ((flTextBoxHeight - flFontSize) * 0.5f);
-	const float flLeftTextX = vPanelPos.x + H::Draw.IndicatorScale(5.f);
+	const float flLeftTextY = floorf(vPanelPos.y + ((flTextBoxHeight - flFontSize) * 0.5f));
+	const float flLeftTextX = vPanelPos.x + H::Draw.IndicatorScale(5.f, Scale_Round);
 	pDrawList->AddText(ImVec2(flLeftTextX, flLeftTextY), uLeft, sLeftText);
 
 	if (sRightText && sRightText[0] != '\0')
 	{
 		ImVec2 vRightTextSize = ImGui::CalcTextSize(sRightText);
-		const float flRightTextX = vPanelPos.x + flPanelWidth - H::Draw.IndicatorScale(5.f) - vRightTextSize.x;
+		const float flRightTextX = floorf(vPanelPos.x + flPanelWidth - H::Draw.IndicatorScale(5.f, Scale_Round) - vRightTextSize.x);
 		pDrawList->AddText(ImVec2(flRightTextX, flLeftTextY), uRight, sRightText);
 	}
 
 	if (bDrawFooter && sFooterText && sFooterText[0] != '\0')
 	{
 		ImVec2 vFooterTextSize = ImGui::CalcTextSize(sFooterText);
-		const float flFooterTextX = vPanelPos.x + (flPanelWidth - vFooterTextSize.x) * 0.5f;
-		pDrawList->AddText(ImVec2(flFooterTextX, vPanelPos.y + flPanelHeight + H::Draw.IndicatorScale(2.f)), uLeft, sFooterText);
+		const float flFooterTextX = floorf(vPanelPos.x + (flPanelWidth - vFooterTextSize.x) * 0.5f);
+		pDrawList->AddText(ImVec2(flFooterTextX, vPanelPos.y + flPanelHeight + H::Draw.IndicatorScale(2.f, Scale_Round)), uLeft, sFooterText);
 	}
 }

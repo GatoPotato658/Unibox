@@ -35,15 +35,15 @@ void CMenuTheme::LoadColors(const ThemeInput_t& tInput)
 	OnAccent = Luminance(tAccent) > 0.55f ? ImVec4(0.04f, 0.05f, 0.06f, 1.f) : ImVec4(0.98f, 0.98f, 0.99f, 1.f);
 	Background1 = Tint(tInput.m_tBackground, tInput.m_tBackground.w * flOpacity);
 	Background0 = Tint(tBlack, 0.42f);
-	Sidebar = Tint(tBlack, 0.26f);
+	Card = Tint(tActive, 0.025f);
 	Background0p5 = Tint(tBlack, 0.3f);
 	Background1p5 = Tint(tActive, 0.07f);
 	Background1p5L = Tint(tActive, 0.11f);
 	Background2 = Tint(tActive, 0.08f);
 	Track = Tint(tActive, 0.12f);
 	Popup = Tint(Mix(tInput.m_tBackground, tBlack, 0.2f), 0.99f);
-	Field = Tint(tActive, 0.07f);
-	FieldHover = Tint(tActive, 0.12f);
+	Field = Tint(tActive, 0.05f);
+	FieldHover = Tint(tActive, 0.08f);
 	FieldText = tActive;
 	Outline = Tint(tBlack, 0.55f);
 	Danger = Mix({ 1.f, 0.36f, 0.38f, 1.f }, tActive, 0.12f);
@@ -166,27 +166,28 @@ void CMenuTheme::LoadFonts(ImFontAtlas* pAtlas, float flScale, const std::string
 			pIcons->FindGlyphNoFallback(c);
 	}
 	ImGui::GetIO().FontDefault = FontRegular;
+	ImGui::GetStyle().FontSizeBase = FontRegular->LegacySize;
 }
 
 void CMenuTheme::LoadStyle(float flScale)
 {
 	auto& tStyle = ImGui::GetStyle();
 	tStyle.ButtonTextAlign = { 0.5f, 0.5f };
-	tStyle.CellPadding = { 6.f * flScale, 0.f };
+	tStyle.CellPadding = { roundf(6.f * flScale), 0.f };
 	tStyle.ChildBorderSize = 0.f;
-	tStyle.ChildRounding = 4.f * flScale;
+	tStyle.ChildRounding = roundf(4.f * flScale);
 	tStyle.FrameBorderSize = 0.f;
 	tStyle.FramePadding = { 0.f, 0.f };
-	tStyle.FrameRounding = 4.f * flScale;
-	tStyle.GrabRounding = 2.f * flScale;
+	tStyle.FrameRounding = roundf(4.f * flScale);
+	tStyle.GrabRounding = roundf(2.f * flScale);
 	tStyle.ItemInnerSpacing = { 0.f, 0.f };
-	tStyle.ItemSpacing = { 8.f * flScale, 8.f * flScale };
+	tStyle.ItemSpacing = { roundf(8.f * flScale), roundf(8.f * flScale) };
 	tStyle.PopupBorderSize = 0.f;
-	tStyle.PopupRounding = 4.f * flScale;
-	tStyle.ScrollbarSize = 4.f * flScale;
-	tStyle.ScrollbarRounding = 2.f * flScale;
+	tStyle.PopupRounding = roundf(4.f * flScale);
+	tStyle.ScrollbarSize = roundf(4.f * flScale);
+	tStyle.ScrollbarRounding = roundf(2.f * flScale);
 	tStyle.WindowBorderSize = 0.f;
 	tStyle.WindowPadding = { 0.f, 0.f };
-	tStyle.WindowRounding = 5.f * flScale;
+	tStyle.WindowRounding = roundf(5.f * flScale);
 }
 #endif

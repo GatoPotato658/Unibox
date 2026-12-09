@@ -126,7 +126,7 @@ void CSpectatorList::Draw()
 	const auto& vActiveSpectators = !pSpectators->empty() ? *pSpectators : *s_pLastValidSpectators;
 
 	ImFont* pSmall = F::Render.FontSmall, *pRegular = F::Render.FontRegular;
-	auto fTextWidth = [](ImFont* pFont, const char* sText) { return pFont->CalcTextSizeA(pFont->LegacySize, FLT_MAX, 0.f, sText).x; };
+	auto fTextWidth = [](ImFont* pFont, const char* sText) { return ceilf(pFont->CalcTextSizeA(OverlayFontSize(pFont), FLT_MAX, 0.f, sText).x); };
 	std::vector<std::string> vRespawns = {};
 	float flNameWidth = 0.f, flRespawnWidth = 0.f, flChipWidth = 0.f;
 	for (auto& tSpectator : vActiveSpectators)
@@ -137,9 +137,9 @@ void CSpectatorList::Draw()
 		flChipWidth = std::max(flChipWidth, OverlayChipWidth(tSpectator.m_sMode));
 	}
 
-	const float flPad = H::Draw.Scale(12), flHeader = H::Draw.Scale(32), flRow = H::Draw.Scale(26), flTop = flHeader + H::Draw.Scale(6);
-	const float flWidth = std::max(flPad * 2 + flNameWidth + H::Draw.Scale(18) + (flRespawnWidth ? flRespawnWidth + H::Draw.Scale(10) : 0.f) + flChipWidth, H::Draw.Scale(170));
-	const float flHeight = flTop + flRow * vActiveSpectators.size() + H::Draw.Scale(vActiveSpectators.empty() ? 0 : 6);
+	const float flPad = OverlayScale(12), flHeader = OverlayScale(32), flRow = OverlayScale(26), flTop = flHeader + OverlayScale(6);
+	const float flWidth = std::max(flPad * 2 + flNameWidth + OverlayScale(18) + (flRespawnWidth ? flRespawnWidth + OverlayScale(10) : 0.f) + flChipWidth, OverlayScale(170));
+	const float flHeight = flTop + flRow * vActiveSpectators.size() + OverlayScale(vActiveSpectators.empty() ? 0 : 6);
 	SetNextWindowSize({ flWidth, flHeight }, ImGuiCond_Always);
 
 	static DragBox_t tOld = { -2147483648, -2147483648 };
@@ -147,7 +147,7 @@ void CSpectatorList::Draw()
 	if (tDragBox != tOld)
 		SetNextWindowPos({ float(tDragBox.x), float(tDragBox.y) }, ImGuiCond_Always);
 
-	PushStyleVar(ImGuiStyleVar_WindowMinSize, { H::Draw.Scale(40), H::Draw.Scale(32) });
+	PushStyleVar(ImGuiStyleVar_WindowMinSize, { OverlayScale(40), OverlayScale(32) });
 	ImGuiWindowFlags iWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
 	if (flAnim < 1.0f)
 		iWindowFlags |= ImGuiWindowFlags_NoInputs;
@@ -179,12 +179,12 @@ void CSpectatorList::Draw()
 			const bool bFirstPerson = FNV1A::Hash32(tSpectator.m_sMode) == FNV1A::Hash32Const("1st");
 
 			const float flCenterY = vWindowPos.y + flTop + flRow * i + flRow / 2;
-			pDrawList->AddText(pRegular, pRegular->LegacySize, { vWindowPos.x + flPad, floorf(flCenterY - pRegular->LegacySize / 2) }, FadeColor(tName), tSpectator.m_sName.c_str());
+			pDrawList->AddText(pRegular, OverlayFontSize(pRegular), { vWindowPos.x + flPad, floorf(flCenterY - OverlayFontSize(pRegular) / 2) }, FadeColor(tName), tSpectator.m_sName.c_str());
 			const float flChipX = DrawOverlayChip(pDrawList, vWindowPos.x + flWidth - flPad, flCenterY, tSpectator.m_sMode, bFirstPerson, F::Render.Danger.Value, 1.f, flChipWidth);
 			if (!vRespawns[i].empty())
 			{
 				const float flRespawn = fTextWidth(pSmall, vRespawns[i].c_str());
-				pDrawList->AddText(pSmall, pSmall->LegacySize, { flChipX - H::Draw.Scale(10) - flRespawn, floorf(flCenterY - pSmall->LegacySize / 2) }, FadeColor(F::Render.Inactive), vRespawns[i].c_str());
+				pDrawList->AddText(pSmall, OverlayFontSize(pSmall), { flChipX - OverlayScale(10) - flRespawn, floorf(flCenterY - OverlayFontSize(pSmall) / 2) }, FadeColor(F::Render.Inactive), vRespawns[i].c_str());
 			}
 
 			i++;

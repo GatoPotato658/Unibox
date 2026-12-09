@@ -1027,11 +1027,11 @@ void CCritHack::Draw()
 
 	const ImVec2 vPanelPos =
 	{
-		static_cast<float>(Vars::Menu::CritsDisplay.Value.x) - H::Draw.IndicatorScale(180.f) / 2.f,
+		static_cast<float>(Vars::Menu::CritsDisplay.Value.x) - H::Draw.IndicatorScale(180.f, Scale_Round) / 2.f,
 		static_cast<float>(Vars::Menu::CritsDisplay.Value.y)
 	};
-	const float flPanelWidth = H::Draw.IndicatorScale(180.f);
-	const float flPanelHeight = H::Draw.IndicatorScale(29.f);
+	const float flPanelWidth = H::Draw.IndicatorScale(180.f, Scale_Round);
+	const float flPanelHeight = H::Draw.IndicatorScale(29.f, Scale_Round);
 
 	ImDrawList* pDrawList = ImGui::GetBackgroundDrawList();
 	const int iVtxStart = pDrawList->VtxBuffer.Size;

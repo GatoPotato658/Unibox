@@ -110,7 +110,6 @@ void CNotifications::Draw()
 		x -= (w + H::Draw.Scale(8)) * (1.f - flEaseX) * X();
 
 		const ImU32 uBackground = FadeColor(F::Render.Background1, 0.92f);
-		const ImU32 uOutline = FadeColor(F::Render.Outline);
 		const ImU32 uActive = F::Render.Active;
 		const ImU32 uShadow = IM_COL32(0, 0, 0, 200);
 		const ImU32 uAccentOpaque = ColorByteToInt(tNotification.m_tColor.Alpha(255));
@@ -121,10 +120,8 @@ void CNotifications::Draw()
 		const float flBar = H::Draw.Scale(2), flShadow = H::Draw.Scale();
 
 		pDrawList->AddRectFilled(vDrawPos, vDrawPos + vSize, uBackground);
-		pDrawList->AddRect(vDrawPos, vDrawPos + vSize, uOutline, 0.f, ImDrawFlags_None, H::Draw.Scale());
-		pDrawList->AddRectFilled(vDrawPos, vDrawPos + ImVec2(flBar, h), uAccentOpaque);
-		pDrawList->AddRectFilled(vDrawPos + ImVec2(flBar, h - flBar), vDrawPos + ImVec2(w, h), uAccentTransparent);
-		pDrawList->AddRectFilled(vDrawPos + ImVec2(flBar, h - flBar), vDrawPos + ImVec2(flBar + (w - flBar) * flLife, h), uAccentOpaque);
+		pDrawList->AddRectFilled(vDrawPos + ImVec2(0, h - flBar), vDrawPos + ImVec2(w, h), uAccentTransparent);
+		pDrawList->AddRectFilled(vDrawPos + ImVec2(0, h - flBar), vDrawPos + ImVec2(floorf(w * flLife), h), uAccentOpaque);
 
 		const float flTextY = floorf(vDrawPos.y + (h - flBar - GetFontSize()) / 2);
 		float flTextX = vDrawPos.x + H::Draw.Scale(12);
