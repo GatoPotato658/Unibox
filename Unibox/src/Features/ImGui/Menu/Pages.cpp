@@ -1438,6 +1438,7 @@ static void MiscBots()
 			}
 			if (DebugRow("Navbot"))
 			{
+				FToggle(Vars::Misc::Movement::NavBot::EscapeSpawn);
 				FSlider(Vars::Misc::Movement::NavBot::StickyDangerRange);
 				FSlider(Vars::Misc::Movement::NavBot::ProjectileDangerRange);
 				FToggle(Vars::Misc::Movement::NavEngine::OffPathRepath);

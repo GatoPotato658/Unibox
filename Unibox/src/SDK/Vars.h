@@ -972,7 +972,7 @@ NAMESPACE_BEGIN(Vars)
 				CVar(BlacklistSlightDangerLimit, "Blacklist slight danger limit", 2, SLIDER_MIN, 1, 10);
 
 				CVar(SmartJump, "Smart jump", true);
-				CVar(EscapeSpawn, "Escape spawn", true);
+				CVar(EscapeSpawn, "Escape spawn", false, NOSAVE | DEBUGVAR);
 
 				CVarEnum(RechargeDT, "Recharge DT", 0, NONE, nullptr,
 					VA_LIST("Off", "On", "If not fakelagging"),

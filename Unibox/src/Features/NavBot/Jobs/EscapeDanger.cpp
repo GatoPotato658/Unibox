@@ -616,6 +616,13 @@ bool CNavBotDanger::EscapeProjectiles(CTFPlayer* pLocal)
 
 bool CNavBotDanger::EscapeSpawn(CTFPlayer* pLocal)
 {
+	if (!Vars::Misc::Movement::NavBot::EscapeSpawn.Value)
+	{
+		m_iSpawnExitAttempt = 0;
+		F::NavEngine.CancelPathIf(PriorityListEnum::EscapeSpawn);
+		return false;
+	}
+
 	CNavArea* pLocalArea = F::NavEngine.GetLocalNavArea();
 	if (!pLocalArea)
 		return false;
