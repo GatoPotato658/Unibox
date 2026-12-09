@@ -4,6 +4,7 @@
 #include "Hazards.h"
 #include "BotUtils.h"
 #include "Objectives.h"
+#include "WorldTracker.h"
 #include "Jobs/NavBotJobs.h"
 #include "../FollowBot/FollowBot.h"
 #include "../CritHack/CritHack.h"
@@ -395,6 +396,53 @@ void CNavRender::DrawObjectiveMarkers()
 	}
 }
 
+void CNavRender::DrawWorldTrackerDebug(CTFPlayer* pLocal)
+{
+	const float flExpire = OverlayExpireTime();
+	const float flNow = I::GlobalVars ? I::GlobalVars->curtime : 0.f;
+
+	for (const auto& tPath : G::PayloadPathStorage)
+	{
+		const Color_t tLineCol = tPath.m_iTeam == TF_TEAM_RED ? Color_t(255, 100, 100, 140) : Color_t(100, 180, 255, 140);
+		for (size_t i = 0; i + 1 < tPath.m_vPoints.size(); ++i)
+			G::LineStorage.push_back({ { tPath.m_vPoints[i], tPath.m_vPoints[i + 1] }, flExpire, tLineCol, false });
+	}
+
+	for (const auto& tPayload : F::WorldTracker.GetPayloads())
+	{
+		if (!tPayload.IsValid())
+			continue;
+		const Color_t tCol = tPayload.m_eSource == TrackSourceEnum::Live ? Color_t(80, 255, 120, 220) : Color_t(255, 200, 60, 220);
+		G::BoxStorage.push_back({ tPayload.m_vOrigin, Vec3(-24.f, -24.f, 0.f), Vec3(24.f, 24.f, 48.f), Vec3(), flExpire, tCol, Color_t(tCol.r, tCol.g, tCol.b, 40), false });
+	}
+
+	for (const auto& tFlag : F::WorldTracker.GetFlags())
+	{
+		if (!tFlag.IsValid())
+			continue;
+		const Color_t tCol = tFlag.m_iTeam == TF_TEAM_RED ? Color_t(255, 80, 80, 220) : Color_t(80, 160, 255, 220);
+		G::BoxStorage.push_back({ tFlag.m_vOrigin, Vec3(-14.f, -14.f, 0.f), Vec3(14.f, 14.f, 36.f), Vec3(), flExpire, tCol, Color_t(tCol.r, tCol.g, tCol.b, 40), false });
+	}
+
+	for (const auto& tZone : F::WorldTracker.GetCaptureZones())
+	{
+		const Color_t tCol = tZone.m_iTeam == TF_TEAM_RED ? Color_t(255, 100, 100, 100) : Color_t(100, 160, 255, 100);
+		const Vec3 vExt = (tZone.m_vMaxs - tZone.m_vMins) * 0.5f;
+		G::BoxStorage.push_back({ tZone.m_vCenter, -vExt, vExt, Vec3(), flExpire, tCol, Color_t(tCol.r, tCol.g, tCol.b, 18), false });
+	}
+
+	const int iLocalIdx = pLocal ? pLocal->entindex() : -1;
+	for (const auto& tPlayer : F::WorldTracker.GetPlayers())
+	{
+		if (!tPlayer.IsValid() || tPlayer.m_iEntIndex == iLocalIdx || tPlayer.m_eSource == TrackSourceEnum::Live)
+			continue;
+		if (tPlayer.GetAge(flNow) > 8.f)
+			continue;
+		const Color_t tCol = tPlayer.m_eSource == TrackSourceEnum::EventOrSound ? Color_t(255, 220, 80, 200) : Color_t(180, 140, 255, 180);
+		G::BoxStorage.push_back({ tPlayer.m_vOrigin, Vec3(-16.f, -16.f, 0.f), Vec3(16.f, 16.f, 72.f), Vec3(), flExpire, tCol, Color_t(tCol.r, tCol.g, tCol.b, 25), false });
+	}
+}
+
 void CNavRender::DrawOverlay(CTFPlayer* pLocal)
 {
 	if (!pLocal)
@@ -412,6 +460,7 @@ void CNavRender::DrawOverlay(CTFPlayer* pLocal)
 	DrawCaptureTarget();
 	DrawPasstimeGoals();
 	DrawObjectiveMarkers();
+	DrawWorldTrackerDebug(pLocal);
 }
 
 static std::wstring BuildJobLabel()
@@ -439,6 +488,8 @@ static std::wstring BuildJobLabel()
 	}
 	case PriorityListEnum::LowPrioGetHealth:
 		return L"Get health (Low-Prio)";
+	case PriorityListEnum::LowPrioGetAmmo:
+		return L"Get ammo (Low-Prio)";
 	case PriorityListEnum::StayNear:
 		return std::format(L"Stalk enemy ({})", F::NavBotStayNear.m_sFollowTargetName);
 	case PriorityListEnum::RunReload:
@@ -627,6 +678,27 @@ void CNavRender::CacheIndicators(CTFPlayer* pLocal)
 
 		const bool bIsIdle = F::NavEngine.m_eCurrentPriority == PriorityListEnum::None || !F::NavEngine.IsPathing();
 		vCachedLines.push_back({ std::format("Idle: {} ({:.1f}s)", bIsIdle ? "Yes" : "No", std::max(0.f, flIdleTime)), bIsIdle ? Vars::Menu::Theme::Active.Value : Vars::Menu::Theme::Inactive.Value });
+
+		int iDormantPlayers = 0;
+		const float flNow = I::GlobalVars ? I::GlobalVars->curtime : 0.f;
+		for (const auto& tPl : F::WorldTracker.GetPlayers())
+		{
+			if (tPl.IsValid() && tPl.m_eSource != TrackSourceEnum::Live && tPl.GetAge(flNow) <= 8.f)
+				iDormantPlayers++;
+		}
+		vCachedLines.push_back({ std::format("Tracker: PL={} Flag={} CP={} Sup={} DormPl={}",
+			F::WorldTracker.GetPayloads().size(), F::WorldTracker.GetFlags().size(),
+			F::WorldTracker.GetNumControlPoints(), F::WorldTracker.GetSupplies().size(), iDormantPlayers), tReadyColor });
+		for (const auto& tPl : F::WorldTracker.GetPayloads())
+		{
+			vCachedLines.push_back({ std::format("PL[T{}]: {:.1f}% [{}] spd={}",
+				tPl.m_iTeam, tPl.m_flProgress * 100.f, GetTrackSourceLabel(tPl.m_eSource), tPl.m_iSpeedLevel), tReadyColor });
+		}
+		for (const auto& tFl : F::WorldTracker.GetFlags())
+		{
+			vCachedLines.push_back({ std::format("Flag[T{}]: st={} car={} [{}]",
+				tFl.m_iTeam, tFl.m_iStatus, tFl.m_iCarrierIdx, GetTrackSourceLabel(tFl.m_eSource)), tReadyColor });
+		}
 	}
 
 	m_tDrawCache.Set(std::move(vCachedLines));

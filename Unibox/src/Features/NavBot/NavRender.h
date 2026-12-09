@@ -46,6 +46,7 @@ private:
 	void DrawPasstimeGoals();
 	void DrawLookTarget();
 	void DrawObjectiveMarkers();
+	void DrawWorldTrackerDebug(CTFPlayer* pLocal);
 
 public:
 	void RenderWorld();

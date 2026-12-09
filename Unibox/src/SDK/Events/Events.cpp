@@ -17,6 +17,7 @@
 #include "../../Features/Visuals/Hitmarker/Hitmarker.h"
 #include "../../Features/Killstreak/Killstreak.h"
 #include "../../Features/NavBot/NavEngine.h"
+#include "../../Features/NavBot/WorldTracker.h"
 #include "../../Features/NavBot/Jobs/NavBotJobs.h"
 #include "../../Features/Commands/Commands.h"
 #ifdef TEXTMODE
@@ -28,7 +29,7 @@ bool CEventListener::Initialize()
 {
 	m_bFailed = false;
 	static constexpr const char* s_aEvents[] = {
-		"client_beginconnect", "client_connected", "client_disconnect", "game_newmap", "teamplay_round_start", "scorestats_accumulated_update", "mvm_reset_stats", "stats_resetround", "mvm_wave_complete", "player_connect_client", "player_spawn", "player_changeclass", "player_hurt", "player_death", "vote_cast", "vote_maps_changed", "item_pickup", "revive_player_notify", "party_chat"
+		"client_beginconnect", "client_connected", "client_disconnect", "game_newmap", "teamplay_round_start", "teamplay_flag_event", "escort_progress", "escort_speed", "escort_recede", "scorestats_accumulated_update", "mvm_reset_stats", "stats_resetround", "mvm_wave_complete", "player_connect_client", "player_spawn", "player_changeclass", "player_hurt", "player_death", "vote_cast", "vote_maps_changed", "item_pickup", "revive_player_notify", "party_chat"
 	};
 
 	for (const char* szEvent : s_aEvents)
@@ -78,6 +79,7 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 	F::CritHack.Event(pEvent, uHash, pLocal);
 	F::AutoHeal.Event(pEvent, uHash);
 	F::Misc.Event(pEvent, uHash);
+	F::WorldTracker.OnGameEvent(pEvent, uHash);
 #ifndef TEXTMODE
 	F::Visuals.Event(pEvent, uHash);
 	F::Hitmarker.Event(pEvent, uHash);

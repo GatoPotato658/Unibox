@@ -11,6 +11,7 @@
 #include "../Features/Visuals/Chams/Chams.h"
 #include "../Features/Visuals/Hitmarker/Hitmarker.h"
 #include "../Features/NavBot/NavEngine.h"
+#include "../Features/NavBot/WorldTracker.h"
 #include "../Features/NavBot/Hazards.h"
 #include "../Features/NavBot/Jobs/NavBotJobs.h"
 #include "../Features/Misc/AutoVote/AutoVote.h"
@@ -41,14 +42,18 @@ MAKE_HOOK(CHLClient_LevelShutdown, U::Memory.GetVirtual(I::Client, 7), void,
 	F::Doors.Clear();
 	F::EnginePrediction.Unload();
 	F::Spectate.Reset();
-#ifndef TEXTMODE
 	G::TriggerStorage.clear();
 	G::PasstimeGoalStorage.clear();
-#endif
+	G::PayloadPathStorage.clear();
+	G::FlagHomeStorage.clear();
+	G::SupplySpawnStorage.clear();
+	G::ControlPointStorage.clear();
 	G::DoorStorage.clear();
 	G::DoorTriggerStorage.clear();
+	G::MapStorageRevision++;
 	SDK::InvalidateMapEntityStorage();
 	F::NavEngine.ClearRespawnRooms();
+	F::WorldTracker.OnLevelShutdown();
 	F::Hazards.Reset();
 	F::NavBotSupplies.ResetCachedOrigins();
 	F::AutoVote.Reset();

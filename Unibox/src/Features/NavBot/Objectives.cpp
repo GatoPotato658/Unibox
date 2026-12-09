@@ -1,4 +1,5 @@
 #include "Objectives.h"
+#include "WorldTracker.h"
 #include "NavEngine.h"
 #include "NavRender.h"
 #include "Jobs/NavBotJobs.h"
@@ -91,6 +92,28 @@ namespace ObjectiveUtils
 			tZone.m_vMaxs = vOrigin + pZone->m_vecMaxs();
 			tZone.m_vCenter = (tZone.m_vMins + tZone.m_vMaxs) * 0.5f;
 			vOut.push_back(tZone);
+		}
+
+		for (const auto& tMapZone : F::WorldTracker.GetCaptureZones())
+		{
+			bool bDuplicate = false;
+			for (const auto& tExisting : vOut)
+			{
+				if (tExisting.m_iTeam == tMapZone.m_iTeam && tExisting.m_vCenter.DistToSqr(tMapZone.m_vCenter) <= 64.f * 64.f)
+				{
+					bDuplicate = true;
+					break;
+				}
+			}
+			if (!bDuplicate)
+			{
+				CaptureZone_t tZone{};
+				tZone.m_iTeam = tMapZone.m_iTeam;
+				tZone.m_vMins = tMapZone.m_vMins;
+				tZone.m_vMaxs = tMapZone.m_vMaxs;
+				tZone.m_vCenter = tMapZone.m_vCenter;
+				vOut.push_back(tZone);
+			}
 		}
 	}
 
@@ -320,21 +343,50 @@ FlagInfo CFlagController::GetFlag(int iTeam)
 
 Vector CFlagController::GetPosition(CCaptureFlag* pFlag)
 {
-	return pFlag->GetAbsOrigin();
+	if (!pFlag)
+		return {};
+
+	for (const auto& tTracked : F::WorldTracker.GetFlags())
+	{
+		if (tTracked.m_iEntIndex == pFlag->entindex() && tTracked.IsValid())
+			return tTracked.m_vOrigin;
+	}
+	return ObjectiveUtils::GetObjectiveOrigin(pFlag);
 }
 
 bool CFlagController::GetPosition(int iTeam, Vector& vOut)
 {
+	if (const auto* pTracked = F::WorldTracker.GetFlagForTeam(iTeam))
+	{
+		vOut = pTracked->m_vOrigin;
+		return true;
+	}
+
 	auto tFlag = GetFlag(iTeam);
 	if (!tFlag.m_pFlag)
 		return false;
 
 	vOut = GetPosition(tFlag.m_pFlag);
-	return true;
+	return !vOut.IsZero();
 }
 
 bool CFlagController::GetSpawnPosition(int iTeam, Vector& vOut)
 {
+	if (const auto* pTracked = F::WorldTracker.GetFlagForTeam(iTeam); pTracked && pTracked->m_bHasHome)
+	{
+		vOut = pTracked->m_vHomeOrigin;
+		return true;
+	}
+
+	for (const auto& tHome : G::FlagHomeStorage)
+	{
+		if (tHome.m_iTeam == iTeam && !tHome.m_vOrigin.IsZero())
+		{
+			vOut = tHome.m_vOrigin;
+			return true;
+		}
+	}
+
 	auto tFlag = GetFlag(iTeam);
 	if (!tFlag.m_pFlag)
 		return false;
@@ -352,30 +404,56 @@ int CFlagController::GetCarrier(CCaptureFlag* pFlag)
 	if (!pFlag)
 		return -1;
 
+	for (const auto& tTracked : F::WorldTracker.GetFlags())
+	{
+		if (tTracked.m_iEntIndex == pFlag->entindex() && tTracked.m_iCarrierIdx > 0)
+		{
+			if (const auto* pCarrier = F::WorldTracker.GetPlayer(tTracked.m_iCarrierIdx); pCarrier && pCarrier->m_bConnected && pCarrier->m_bAlive)
+				return tTracked.m_iCarrierIdx;
+		}
+	}
+
+	const CBaseHandle hOwner = pFlag->m_hOwnerEntity();
+	if (!hOwner.IsValid())
+		return -1;
+
+	const int iIdx = hOwner.GetEntryIndex();
+	if (iIdx < 1 || iIdx > MAX_PLAYERS)
+		return -1;
+
+	if (const auto* pCarrier = F::WorldTracker.GetPlayer(iIdx); pCarrier && pCarrier->m_bConnected && pCarrier->m_bAlive)
+		return iIdx;
+
 	auto pOwnerEnt = pFlag->m_hOwnerEntity().Get();
 	if (!pOwnerEnt || !pOwnerEnt->IsPlayer())
 		return -1;
 
 	auto pPlayer = pOwnerEnt->As<CTFPlayer>();
-	if (pPlayer->IsDormant() || !pPlayer->IsAlive())
-		return -1;
-
-	return pPlayer->entindex();
+	return pPlayer->IsAlive() ? pPlayer->entindex() : -1;
 }
 
 int CFlagController::GetCarrier(int iTeam)
 {
+	if (const auto* pTracked = F::WorldTracker.GetFlagForTeam(iTeam); pTracked && pTracked->m_iCarrierIdx > 0)
+	{
+		if (const auto* pCarrier = F::WorldTracker.GetPlayer(pTracked->m_iCarrierIdx); pCarrier && pCarrier->m_bConnected && pCarrier->m_bAlive)
+			return pTracked->m_iCarrierIdx;
+	}
+
 	auto tFlag = GetFlag(iTeam);
 	return tFlag.m_pFlag ? GetCarrier(tFlag.m_pFlag) : -1;
 }
 
 int CFlagController::GetStatus(CCaptureFlag* pFlag)
 {
-	return pFlag->m_nFlagStatus();
+	return pFlag ? pFlag->m_nFlagStatus() : TF_FLAGINFO_HOME;
 }
 
 int CFlagController::GetStatus(int iTeam)
 {
+	if (const auto* pTracked = F::WorldTracker.GetFlagForTeam(iTeam))
+		return pTracked->m_iStatus;
+
 	auto tFlag = GetFlag(iTeam);
 	return tFlag.m_pFlag ? GetStatus(tFlag.m_pFlag) : TF_FLAGINFO_HOME;
 }
@@ -672,6 +750,47 @@ int CPLController::GetTugPushers(int iTeam) const
 	return pResource && m_iTugPoint >= 0 ? pResource->m_iNumTeamMembers(m_iTugPoint + iTeam * MAX_CONTROL_POINTS) : 0;
 }
 
+bool CPLController::HasPayloads() const
+{
+	return !m_aPayloads[0].empty() || !m_aPayloads[1].empty() || !F::WorldTracker.GetPayloads().empty();
+}
+
+bool CPLController::GetClosestPayloadPos(Vector vPos, int iTeam, Vector& vOut, CObjectCartDispenser** ppLiveCart)
+{
+	if (ppLiveCart)
+		*ppLiveCart = nullptr;
+
+	if (auto pLive = GetClosestPayload(vPos, iTeam))
+	{
+		const Vector vOrigin = pLive->GetAbsOrigin();
+		if (!vOrigin.IsZero())
+		{
+			vOut = vOrigin;
+			if (ppLiveCart)
+				*ppLiveCart = pLive;
+			return true;
+		}
+	}
+
+	const bool bAnyTeam = F::GameObjectiveController.m_bTugOfWar;
+	if (const auto* pTracked = F::WorldTracker.GetClosestPayload(vPos, iTeam, bAnyTeam))
+	{
+		vOut = pTracked->m_vOrigin;
+		if (ppLiveCart && pTracked->m_hCart.IsValid())
+		{
+			if (auto pEnt = I::ClientEntityList->GetClientEntityFromHandle(pTracked->m_hCart))
+			{
+				auto pBase = pEnt->As<CBaseEntity>();
+				if (pBase && !pBase->IsDormant() && pBase->GetClassID() == ETFClassID::CObjectCartDispenser)
+					*ppLiveCart = pBase->As<CObjectCartDispenser>();
+			}
+		}
+		return true;
+	}
+
+	return false;
+}
+
 CObjectCartDispenser* CPLController::GetClosestPayload(Vector vPos, int iTeam)
 {
 	if (iTeam < TF_TEAM_RED || iTeam > TF_TEAM_BLUE)
@@ -722,24 +841,21 @@ void CMissionBoard::CountForces(CTFPlayer* pLocal, const Vector& vPos)
 	m_iFriendliesNear = 0;
 	m_iEnemiesNear = 0;
 	const int iLocalIdx = pLocal ? pLocal->entindex() : -1;
+	const int iLocalTeam = pLocal ? pLocal->m_iTeamNum() : TEAM_UNASSIGNED;
+	const float flCurTime = I::GlobalVars ? I::GlobalVars->curtime : 0.f;
 
-	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerTeam))
+	for (const auto& tPlayer : F::WorldTracker.GetPlayers())
 	{
-		if (!pEntity || pEntity->entindex() == iLocalIdx || pEntity->IsDormant())
+		if (!tPlayer.IsValid() || tPlayer.m_iEntIndex == iLocalIdx)
+			continue;
+		if (tPlayer.m_eSource != TrackSourceEnum::Live && tPlayer.GetAge(flCurTime) > 5.f)
+			continue;
+		if (tPlayer.m_vOrigin.DistTo(vPos) > flRadius)
 			continue;
 
-		auto pPlayer = pEntity->As<CTFPlayer>();
-		if (pPlayer->IsAlive() && pPlayer->GetAbsOrigin().DistTo(vPos) <= flRadius)
+		if (tPlayer.m_iTeam == iLocalTeam)
 			m_iFriendliesNear++;
-	}
-
-	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerEnemy))
-	{
-		if (!pEntity || pEntity->IsDormant())
-			continue;
-
-		auto pPlayer = pEntity->As<CTFPlayer>();
-		if (pPlayer->IsAlive() && pPlayer->GetAbsOrigin().DistTo(vPos) <= flRadius)
+		else if (tPlayer.m_iTeam == TF_TEAM_RED || tPlayer.m_iTeam == TF_TEAM_BLUE)
 			m_iEnemiesNear++;
 	}
 }
@@ -783,8 +899,9 @@ void CMissionBoard::UpdatePayload(CTFPlayer* pLocal, int iOurTeam)
 			return;
 	}
 
-	if (auto pPayload = F::PLController.GetClosestPayload(pLocal->GetAbsOrigin(), iOurTeam))
-		SetMission(MissionKindEnum::Payload, pPayload->GetAbsOrigin(), 0.7f, 520.f, -1, L"Payload");
+	Vector vPayloadPos = {};
+	if (F::PLController.GetClosestPayloadPos(pLocal->GetAbsOrigin(), iOurTeam, vPayloadPos))
+		SetMission(MissionKindEnum::Payload, vPayloadPos, 0.7f, 520.f, -1, L"Payload");
 }
 
 void CMissionBoard::UpdatePasstime(CTFPlayer* pLocal, int iOurTeam)

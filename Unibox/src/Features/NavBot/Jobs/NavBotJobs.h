@@ -121,10 +121,20 @@ namespace NavJobUtils
 
 namespace NavJobTuning
 {
-	inline constexpr float HEALTH_START = 0.64f;
-	inline constexpr float HEALTH_START_LOW_PRIO = 0.85f;
-	inline constexpr float HEALTH_RESUME = 1.f;
-	inline constexpr float HEALTH_RESUME_LOW_PRIO = 1.f;
+	inline constexpr float HEALTH_START = 0.50f;
+	inline constexpr float HEALTH_START_LOW_PRIO = 0.74f;
+	inline constexpr float HEALTH_START_NEARBY = 0.82f;
+	inline constexpr float HEALTH_RESUME = 0.78f;
+	inline constexpr float HEALTH_RESUME_LOW_PRIO = 0.86f;
+	inline constexpr float HEALTH_RESUME_DISPENSER = 0.96f;
+
+	inline constexpr float AMMO_START = 0.30f;
+	inline constexpr float AMMO_START_LOW_PRIO = 0.55f;
+	inline constexpr float AMMO_START_SECONDARY_LOW_PRIO = 0.35f;
+	inline constexpr float AMMO_RESUME = 0.55f;
+	inline constexpr float AMMO_RESUME_LOW_PRIO = 0.70f;
+	inline constexpr float AMMO_RESUME_SECONDARY_LOW_PRIO = 0.55f;
+	inline constexpr float AMMO_RESUME_DISPENSER = 0.95f;
 }
 
 namespace NavAreaUtils
@@ -340,25 +350,26 @@ private:
 	float m_flHeldSupplyProgress = 0.f;
 	int m_iFailedDispenserIdx = -1;
 	float m_flFailedDispenserUntil = 0.f;
-	Timer m_tRememberedDispenser{};
 	Timer m_tStickyLock{};
-	Timer m_tCooldown{};
+	std::array<Timer, 4> m_aCooldowns{};
 	Timer m_tRepathCooldown{};
 
 	bool GetSuppliesData(CTFPlayer* pLocal, bool bAmmo);
 	bool GetDispensersData(CTFPlayer* pLocal);
 	bool GetRememberedDispenser(CTFPlayer* pLocal, SupplyData_t& tOut) const;
 
-	bool ShouldSearchHealth(CTFPlayer* pLocal, bool bLowPrio = false);
-	bool ShouldSearchAmmo(CTFPlayer* pLocal);
+	bool HasNearbySupply(CTFPlayer* pLocal, bool bAmmo, float flMaxDist) const;
+	bool ShouldSearchHealth(CTFPlayer* pLocal, bool bLowPrio = false) const;
+	bool ShouldSearchAmmo(CTFPlayer* pLocal, bool bLowPrio = false) const;
 	bool GetSupply(CUserCmd* pCmd, CTFPlayer* pLocal, Vector vLocalOrigin, SupplyData_t* pSupplyData, PriorityListEnum::PriorityListEnum ePriority);
 
 	void UpdateTakenState();
 public:
 	bool Run(CUserCmd* pCmd, CTFPlayer* pLocal, int iFlags);
-	float GetAmmoNeed(bool bActive, CTFPlayer* pLocal = nullptr) const;
-	bool HasNearbyHealthPickup(CTFPlayer* pLocal) const;
-	bool HasNearbyAmmoPickup(CTFPlayer* pLocal) const;
+	float GetHealthNeed(CTFPlayer* pLocal, bool bLowPrio = false) const;
+	float GetAmmoNeed(CTFPlayer* pLocal, bool bLowPrio = false) const;
+	bool HasNearbyHealthPickup(CTFPlayer* pLocal, float flMaxDist = 450.f) const;
+	bool HasNearbyAmmoPickup(CTFPlayer* pLocal, float flMaxDist = 450.f) const;
 	bool IsResupplying(PriorityListEnum::PriorityListEnum ePriority) const;
 	bool IsSupplyActive(PriorityListEnum::PriorityListEnum ePriority) const;
 	bool IsRefillingMetal(CTFPlayer* pLocal) const;

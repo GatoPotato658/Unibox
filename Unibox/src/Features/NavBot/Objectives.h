@@ -114,7 +114,8 @@ class CPLController
 	int m_iTugPoint = -1;
 public:
 	CObjectCartDispenser* GetClosestPayload(Vector vPos, int iTeam);
-	bool HasPayloads() const { return !m_aPayloads[0].empty() || !m_aPayloads[1].empty(); }
+	bool GetClosestPayloadPos(Vector vPos, int iTeam, Vector& vOut, CObjectCartDispenser** ppLiveCart = nullptr);
+	bool HasPayloads() const;
 	int GetTugOwner() const;
 	int GetTugPushers(int iTeam) const;
 	void Init();

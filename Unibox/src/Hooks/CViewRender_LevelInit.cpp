@@ -13,6 +13,7 @@
 #include "../Features/Resolver/Resolver.h"
 #include "../Features/Spectate/Spectate.h"
 #include "../Features/NavBot/Objectives.h"
+#include "../Features/NavBot/WorldTracker.h"
 #include "../Features/NavBot/NavBotCore.h"
 #include "../Features/NavBot/NavEngine.h"
 #include "../Features/Killstreak/Killstreak.h"
@@ -49,6 +50,7 @@ MAKE_HOOK(CViewRender_LevelInit, U::Memory.GetVirtual(I::ViewRender, 1), void,
 	F::CheatDetection.Reset();
 	F::Resolver.Reset();
 	F::GameObjectiveController.Reset();
+	F::WorldTracker.OnLevelInit();
 	F::NavEngine.Reset();
 	F::NavBotCore.Reset();
 	F::BotUtils.Reset();

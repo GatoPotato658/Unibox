@@ -71,9 +71,7 @@ static bool ParseTrigger(CEntityMapData* pData, TriggerTypeEnum::TriggerTypeEnum
 			TriggerData_t tData = TriggerData_t{ pModel, eType, vOrigin, {}, vAngles, vRotate, iTeam, {} };
 			if (!SDK::BuildTriggerGeometry(tData))
 				return false;
-#ifndef TEXTMODE
 			G::TriggerStorage.push_back(tData);
-#endif 
 			if (bIsRespawnRoom)
 				F::NavEngine.AddRespawnRoom(iTeam, tData);
 			return true;
@@ -112,16 +110,16 @@ MAKE_HOOK(CEntityMapData_ExtractValue, S::CEntityMapData_ExtractValue(), bool,
 		case FNV1A::Hash32Const("func_respawnroom"):
 			eType = TriggerTypeEnum::RespawnRoom;
 			break;
-#ifndef TEXTMODE
 		case FNV1A::Hash32Const("func_regenerate"):
 			eType = TriggerTypeEnum::Regenerate;
-			break;
-		case FNV1A::Hash32Const("func_upgradestation"):
-			eType = TriggerTypeEnum::UpgradeStation;
 			break;
 		case FNV1A::Hash32Const("trigger_capture_area"):
 		case FNV1A::Hash32Const("func_capturezone"):
 			eType = TriggerTypeEnum::CaptureArea;
+			break;
+#ifndef TEXTMODE
+		case FNV1A::Hash32Const("func_upgradestation"):
+			eType = TriggerTypeEnum::UpgradeStation;
 			break;
 		case FNV1A::Hash32Const("trigger_catapult"):
 			eType = TriggerTypeEnum::Catapult;

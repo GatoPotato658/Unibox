@@ -1,4 +1,5 @@
 #include "BotUtils.h"
+#include "WorldTracker.h"
 #include "WeaponSelect.h"
 #include "NavEngine.h"
 #include "Objectives.h"
@@ -210,6 +211,23 @@ bool CBotUtils::GetDormantOrigin(int iIndex, Vector* pOut)
 	if (iIndex <= 0)
 		return false;
 
+	Vec3 vTracked = {};
+	if (iIndex <= MAX_PLAYERS)
+	{
+		if (F::WorldTracker.GetPlayerOrigin(iIndex, vTracked, 8.f))
+		{
+			if (pOut)
+				*pOut = vTracked;
+			return true;
+		}
+	}
+	else if (F::WorldTracker.GetBuildingOrigin(iIndex, vTracked, 15.f))
+	{
+		if (pOut)
+			*pOut = vTracked;
+		return true;
+	}
+
 	auto pClientEntity = I::ClientEntityList->GetClientEntity(iIndex);
 	auto pEntity = pClientEntity ? pClientEntity->As<CBaseEntity>() : nullptr;
 	if (!pEntity ||
@@ -219,8 +237,11 @@ bool CBotUtils::GetDormantOrigin(int iIndex, Vector* pOut)
 
 	if (!pEntity->IsDormant() || H::Entities.GetDormancy(iIndex))
 	{
+		const Vector vOrigin = pEntity->GetAbsOrigin();
+		if (vOrigin.IsZero())
+			return false;
 		if (pOut)
-			*pOut = pEntity->GetAbsOrigin();
+			*pOut = vOrigin;
 		return true;
 	}
 

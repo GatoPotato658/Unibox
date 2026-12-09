@@ -10,6 +10,7 @@
 #include "../Features/CheatDetection/CheatDetection.h"
 #include "../Features/CritHack/CritHack.h"
 #include "../Features/EnginePrediction/Doors.h"
+#include "../Features/NavBot/WorldTracker.h"
 #include "../Features/NetworkFix/NetworkFix.h"
 #include "../Features/Players/PlayerUtils.h"
 #include "../Features/Resolver/Resolver.h"
@@ -93,6 +94,7 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 	case FRAME_NET_UPDATE_END:
 	{
 		{ PROJ_ZONE(EntityStore); H::Entities.Store(); }
+		{ PERF_SCOPE("WorldTracker.Update"); F::WorldTracker.OnNetUpdateEnd(); }
 		{ PROJ_ZONE(PlayerStore); F::PlayerUtils.Store(); }
 			auto pLocal = H::Entities.GetLocal();
 			{ PERF_SCOPE("Groups.Store"); F::Groups.Store(pLocal); }

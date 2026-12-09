@@ -25,6 +25,7 @@ enum class EJobKind
 	SafeReload,
 	StayNear,
 	LowPrioHealth,
+	LowPrioAmmo,
 	GroupWithOthers,
 	Roam
 };
@@ -199,47 +200,24 @@ static auto GetHealthScore(CTFPlayer* pLocal, bool bLowPrio) -> float
 	if (!pLocal || F::VSHController.IsBossLocal() || !NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::SearchHealth))
 		return GetActivePriorityScore(ePriority, 0.f);
 
-	const float flHealth = NavJobUtils::GetHealthFraction(pLocal);
-	const bool bActive = F::NavEngine.m_eCurrentPriority == ePriority || F::NavBotSupplies.IsSupplyActive(ePriority);
-	const bool bHealing = NavJobUtils::IsBeingHealed(pLocal);
-	float flScore = 0.f;
-
-	if (bLowPrio)
+	float flScore = F::NavBotSupplies.GetHealthNeed(pLocal, bLowPrio);
+	if (!bLowPrio && flScore > 0.f)
 	{
-		if (bActive)
-			flScore = flHealth < NavJobTuning::HEALTH_RESUME_LOW_PRIO ? 340.f + (NavJobTuning::HEALTH_RESUME_LOW_PRIO - flHealth) * 400.f : 0.f;
-		else if (!bHealing && F::NavEngine.m_eCurrentPriority <= PriorityListEnum::Patrol
-			&& (flHealth <= NavJobTuning::HEALTH_START_LOW_PRIO || flHealth < 1.f && F::NavBotSupplies.HasNearbyHealthPickup(pLocal)))
-			flScore = 260.f + (NavJobTuning::HEALTH_START_LOW_PRIO - flHealth) * 350.f;
-	}
-	else
-	{
-		if (bActive)
-			flScore = flHealth < NavJobTuning::HEALTH_RESUME ? 1100.f + (NavJobTuning::HEALTH_RESUME - flHealth) * 500.f : 0.f;
-		else if (!bHealing)
-		{
-			if (flHealth < 0.25f)
-				flScore = 1500.f;
-			else if (flHealth < 0.40f)
-				flScore = 1325.f;
-			else if (flHealth < NavJobTuning::HEALTH_START)
-				flScore = 1100.f;
-		}
-
-		if (flScore > 0.f && flHealth >= 0.5f && !bActive && F::MissionBoard.GetUrgency() >= 0.85f)
-			flScore *= 0.5f;
+		const bool bActive = F::NavEngine.m_eCurrentPriority == ePriority || F::NavBotSupplies.IsSupplyActive(ePriority);
+		if (!bActive && NavJobUtils::GetHealthFraction(pLocal) >= 0.42f && F::MissionBoard.GetUrgency() >= 0.85f)
+			flScore *= 0.6f;
 	}
 
 	return GetActivePriorityScore(ePriority, flScore);
 }
 
-static auto GetAmmoScore(CTFPlayer* pLocal) -> float
+static auto GetAmmoScore(CTFPlayer* pLocal, bool bLowPrio) -> float
 {
+	const auto ePriority = bLowPrio ? PriorityListEnum::LowPrioGetAmmo : PriorityListEnum::GetAmmo;
 	if (!pLocal || F::VSHController.IsBossLocal() || !NavJobUtils::HasPreference(Vars::Misc::Movement::NavBot::PreferencesEnum::SearchAmmo))
-		return GetActivePriorityScore(PriorityListEnum::GetAmmo, 0.f);
+		return GetActivePriorityScore(ePriority, 0.f);
 
-	return GetActivePriorityScore(PriorityListEnum::GetAmmo, F::NavBotSupplies.GetAmmoNeed(
-		F::NavEngine.m_eCurrentPriority == PriorityListEnum::GetAmmo || F::NavBotSupplies.IsSupplyActive(PriorityListEnum::GetAmmo), pLocal));
+	return GetActivePriorityScore(ePriority, F::NavBotSupplies.GetAmmoNeed(pLocal, bLowPrio));
 }
 
 static auto GetDefendBuildingsScore(CTFPlayer* pLocal) -> float
@@ -459,12 +437,13 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 		JobCandidate_t{ EJobKind::Engineer, flEngineerScore },
 		JobCandidate_t{ EJobKind::RunReload, bZombie ? 0.f : GetRunReloadScore(pLocal) },
 		JobCandidate_t{ EJobKind::Melee, GetMeleeScore(pLocal) },
-		JobCandidate_t{ EJobKind::GetAmmo, bZombie ? 0.f : GetAmmoScore(pLocal) },
+		JobCandidate_t{ EJobKind::GetAmmo, bZombie ? 0.f : GetAmmoScore(pLocal, false) },
 		JobCandidate_t{ EJobKind::Capture, GetCaptureScore(pLocal) },
 		JobCandidate_t{ EJobKind::SnipeSentry, bZombie ? 0.f : GetSnipeSentryScore(pLocal) },
 		JobCandidate_t{ EJobKind::SafeReload, bZombie ? 0.f : GetSafeReloadScore(pLocal) },
 		JobCandidate_t{ EJobKind::StayNear, bZombie ? 0.f : GetStayNearScore(pLocal, pWeapon) },
 		JobCandidate_t{ EJobKind::LowPrioHealth, bZombie ? 0.f : GetHealthScore(pLocal, true) },
+		JobCandidate_t{ EJobKind::LowPrioAmmo, bZombie ? 0.f : GetAmmoScore(pLocal, true) },
 		JobCandidate_t{ EJobKind::GroupWithOthers, GetGroupWithOthersScore() },
 		JobCandidate_t{ EJobKind::Roam, GetRoamScore() }
 	};
@@ -527,6 +506,9 @@ auto CNavBotJobSystem::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWe
 			break;
 		case EJobKind::LowPrioHealth:
 			{ PERF_SCOPE("NavJobs.LowPrioHealth"); bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Health | GetSupplyEnum::LowPrio); }
+			break;
+		case EJobKind::LowPrioAmmo:
+			{ PERF_SCOPE("NavJobs.LowPrioAmmo"); bHasJob = F::NavBotSupplies.Run(pCmd, pLocal, GetSupplyEnum::Ammo | GetSupplyEnum::LowPrio); }
 			break;
 		case EJobKind::GroupWithOthers:
 			{ PERF_SCOPE("NavJobs.GroupWithOthers"); bHasJob = F::NavBotGroup.Run(pLocal); }

@@ -8,6 +8,7 @@ namespace PathWorker { class CPathWorker; }
 Enum(PriorityList, None,
 	Patrol = 5,
 	LowPrioGetHealth,
+	LowPrioGetAmmo,
 	StayNear,
 	RunReload, RunSafeReload,
 	SnipeSentry,

@@ -187,6 +187,7 @@
     <ClCompile Include="src\Features\NavBot\NavHull.cpp" />
     <ClCompile Include="src\Features\NavBot\NavEngine.cpp" />
     <ClCompile Include="src\Features\NavBot\Objectives.cpp" />
+    <ClCompile Include="src\Features\NavBot\WorldTracker.cpp" />
     <ClCompile Include="src\Features\NavBot\ObjectivesMvM.cpp" />
     <ClCompile Include="src\Features\NavBot\ObjectivesPasstime.cpp" />
     <ClCompile Include="src\Features\NavBot\ObjectivesPD.cpp" />
@@ -461,6 +462,8 @@
     <ClInclude Include="src\Features\NavBot\NavHull.h" />
     <ClInclude Include="src\Features\NavBot\NavEngine.h" />
     <ClInclude Include="src\Features\NavBot\Objectives.h" />
+    <ClInclude Include="src\Features\NavBot\WorldTracker.h" />
+    <ClInclude Include="src\SDK\Definitions\Entities\CTeamTrainWatcher.h" />
     <ClInclude Include="src\Features\NavBot\NavArea.h" />
     <ClInclude Include="src\Features\Misc\NamedPipe\NamedPipe.h" />
     <ClInclude Include="src\Features\FollowBot\FollowBot.h" />

@@ -2,6 +2,7 @@
 #include "../../Players/PlayerUtils.h"
 #include "../../Aimbot/AimbotProjectile/AimbotProjectile.h"
 #include "../Objectives.h"
+#include "../WorldTracker.h"
 #include "../TFConstants.h"
 #include "../../Misc/NamedPipe/NamedPipe.h"
 
@@ -152,7 +153,20 @@ bool CNavBotCapture::GetCtfGoal(CTFPlayer* pLocal, int iOurTeam, int iEnemyTeam,
 	if (iCarrierIdx == pLocal->entindex())
 	{
 		if (!F::FlagController.GetSpawnPosition(iOurTeam, vOut))
-			return false;
+		{
+			bool bFoundZone = false;
+			for (const auto& tZone : F::WorldTracker.GetCaptureZones())
+			{
+				if (tZone.m_iTeam == iOurTeam && !tZone.m_vCenter.IsZero())
+				{
+					vOut = tZone.m_vCenter;
+					bFoundZone = true;
+					break;
+				}
+			}
+			if (!bFoundZone)
+				return false;
+		}
 
 		m_sCaptureStatus = L"CP";
 		return true;
@@ -171,8 +185,8 @@ bool CNavBotCapture::GetCtfGoal(CTFPlayer* pLocal, int iOurTeam, int iEnemyTeam,
 		return true;
 	}
 
-	auto pCarrier = I::ClientEntityList->GetClientEntity(iCarrierIdx);
-	if (bNeutralFlag && pCarrier && pCarrier->As<CBaseEntity>()->m_iTeamNum() != iOurTeam)
+	const auto* pCarrierRec = F::WorldTracker.GetPlayer(iCarrierIdx);
+	if (bNeutralFlag && pCarrierRec && pCarrierRec->m_iTeam != iOurTeam)
 	{
 		m_sCaptureStatus = L"Carrier";
 		vOut = vPosition;
@@ -186,15 +200,15 @@ bool CNavBotCapture::GetPayloadGoal(const CHandle<CTFPlayer> hLocal, const Vecto
 {
 	m_sCaptureStatus = L"Payload";
 
-	auto pPayload = F::PLController.GetClosestPayload(vLocalOrigin, iOurTeam);
-	if (!pPayload)
+	CObjectCartDispenser* pPayload = nullptr;
+	Vector vOrigin = {};
+	if (!F::PLController.GetClosestPayloadPos(vLocalOrigin, iOurTeam, vOrigin, &pPayload))
 		return false;
 
-	const Vector vOrigin = pPayload->GetAbsOrigin();
 	if (vLocalOrigin.DistTo(vOrigin) <= 200.f)
 	{
 		m_bOverwriteCapture = true;
-		m_bWalkTo = !pPayload->m_hHealingTargets().HasElement(hLocal);
+		m_bWalkTo = !pPayload || !pPayload->m_hHealingTargets().HasElement(hLocal);
 	}
 
 	vOut = vOrigin;
@@ -208,12 +222,11 @@ bool CNavBotCapture::GetTugOfWarGoal(CTFPlayer* pLocal, int iOurTeam, Vector& vO
 	constexpr int iMaxPushers = 4;
 
 	const Vector vLocalOrigin = pLocal->GetAbsOrigin();
-	auto pCart = F::PLController.GetClosestPayload(vLocalOrigin, iOurTeam);
-	if (!pCart)
+	Vector vOrigin = {};
+	if (!F::PLController.GetClosestPayloadPos(vLocalOrigin, iOurTeam, vOrigin))
 		return false;
 
 	const int iOwner = F::PLController.GetTugOwner();
-	const Vector vOrigin = pCart->GetAbsOrigin();
 	const float flDist2D = vLocalOrigin.DistTo2D(vOrigin);
 	const bool bOnCart = flDist2D <= flOnCartDistance && fabsf(vLocalOrigin.z - vOrigin.z) <= PLAYER_JUMP_HEIGHT * 2.f;
 	const bool bGuard = iOwner == iOurTeam && !bOnCart && F::PLController.GetTugPushers(iOurTeam) >= iMaxPushers;

@@ -2,10 +2,13 @@
 
 #include "../../Features/NavBot/NavEngine.h"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
 
 static void SkipEntityWhitespace(std::string_view sData, size_t& iOffset)
 {
@@ -163,6 +166,15 @@ struct ParsedEntity_t
 	std::string_view m_sForceClosed = {};
 	std::string_view m_sNegated = {};
 	std::string_view m_sControlPoint = {};
+	std::string_view m_sTarget = {};
+	std::string_view m_sAltPath = {};
+	std::string_view m_sTrain = {};
+	std::string_view m_sStartNode = {};
+	std::string_view m_sGoalNode = {};
+	std::string_view m_sGameType = {};
+	std::string_view m_sReturnTime = {};
+	std::string_view m_sPointIndex = {};
+	std::string_view m_sDefaultOwner = {};
 	std::vector<std::pair<std::string, std::string>> m_vOutputs = {};
 };
 
@@ -226,6 +238,210 @@ static void AppendPasstimeGoalFromParsed(const ParsedEntity_t& tEnt)
 		tGoal.m_iPoints = ParseEntityInt(tEnt.m_sPoints);
 
 	G::PasstimeGoalStorage.push_back(std::move(tGoal));
+}
+
+static std::string ToLowerAscii(std::string_view sValue)
+{
+	std::string sOut;
+	sOut.reserve(sValue.size());
+	for (char c : sValue)
+		sOut.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+	return sOut;
+}
+
+static float ParseEntityFloatOrDefault(std::string_view sValue, float flDefault)
+{
+	if (sValue.empty())
+		return flDefault;
+
+	const char* p = sValue.data();
+	const char* pEnd = p + sValue.size();
+	float flOut = flDefault;
+	return FastParseFloat(p, pEnd, flOut) ? flOut : flDefault;
+}
+
+static void AppendFlagHomeFromParsed(const ParsedEntity_t& tEnt)
+{
+	if (tEnt.m_sClassname != "item_teamflag")
+		return;
+
+	MapFlagHome_t tFlag = {};
+	tFlag.m_vOrigin = ParseEntityVector(tEnt.m_sOrigin);
+	tFlag.m_iTeam = ParseEntityInt(tEnt.m_sTeamNum);
+	tFlag.m_iGameType = ParseEntityInt(tEnt.m_sGameType);
+	tFlag.m_flReturnTime = ParseEntityFloatOrDefault(tEnt.m_sReturnTime, 60.f);
+	tFlag.m_bStartDisabled = ParseEntityInt(tEnt.m_sStartDisabled) != 0;
+	G::FlagHomeStorage.push_back(tFlag);
+}
+
+static void AppendSupplySpawnFromParsed(const ParsedEntity_t& tEnt)
+{
+	bool bHealth = false;
+	int iSize = 1;
+	switch (FNV1A::Hash32(tEnt.m_sClassname))
+	{
+	case FNV1A::Hash32Const("item_healthkit_small"):
+		bHealth = true;
+		iSize = 0;
+		break;
+	case FNV1A::Hash32Const("item_healthkit_medium"):
+		bHealth = true;
+		iSize = 1;
+		break;
+	case FNV1A::Hash32Const("item_healthkit_full"):
+		bHealth = true;
+		iSize = 2;
+		break;
+	case FNV1A::Hash32Const("item_ammopack_small"):
+		bHealth = false;
+		iSize = 0;
+		break;
+	case FNV1A::Hash32Const("item_ammopack_medium"):
+		bHealth = false;
+		iSize = 1;
+		break;
+	case FNV1A::Hash32Const("item_ammopack_full"):
+		bHealth = false;
+		iSize = 2;
+		break;
+	default:
+		return;
+	}
+
+	MapSupplySpawn_t tSupply = {};
+	tSupply.m_vOrigin = ParseEntityVector(tEnt.m_sOrigin);
+	tSupply.m_bHealth = bHealth;
+	tSupply.m_iSize = iSize;
+	G::SupplySpawnStorage.push_back(tSupply);
+}
+
+static void AppendControlPointFromParsed(const ParsedEntity_t& tEnt)
+{
+	if (tEnt.m_sClassname != "team_control_point")
+		return;
+
+	MapControlPoint_t tCP = {};
+	tCP.m_iIndex = ParseEntityInt(tEnt.m_sPointIndex);
+	tCP.m_vOrigin = ParseEntityVector(tEnt.m_sOrigin);
+	tCP.m_sTargetname = tEnt.m_sTargetname;
+	tCP.m_iDefaultOwner = ParseEntityInt(tEnt.m_sDefaultOwner);
+	G::ControlPointStorage.push_back(std::move(tCP));
+}
+
+static void BuildPayloadPathsFromEntities(const std::vector<ParsedEntity_t>& vEntities)
+{
+	struct TrackNode_t
+	{
+		Vec3 m_vOrigin = {};
+		std::string m_sNext = {};
+		std::string m_sAlt = {};
+	};
+
+	std::unordered_map<std::string, TrackNode_t> mTrackNodes;
+	std::unordered_map<std::string, std::string> mTrainFirstTarget;
+	for (const auto& tEnt : vEntities)
+	{
+		if (tEnt.m_sClassname == "path_track" && !tEnt.m_sTargetname.empty())
+		{
+			TrackNode_t tNode = {};
+			tNode.m_vOrigin = ParseEntityVector(tEnt.m_sOrigin);
+			tNode.m_sNext = ToLowerAscii(tEnt.m_sTarget);
+			tNode.m_sAlt = ToLowerAscii(tEnt.m_sAltPath);
+			mTrackNodes[ToLowerAscii(tEnt.m_sTargetname)] = std::move(tNode);
+		}
+		else if (tEnt.m_sClassname == "func_tracktrain" && !tEnt.m_sTargetname.empty() && !tEnt.m_sTarget.empty())
+		{
+			mTrainFirstTarget[ToLowerAscii(tEnt.m_sTargetname)] = ToLowerAscii(tEnt.m_sTarget);
+		}
+	}
+
+	if (mTrackNodes.empty())
+		return;
+
+	for (const auto& tEnt : vEntities)
+	{
+		if (tEnt.m_sClassname != "team_train_watcher")
+			continue;
+
+		std::string sStart = ToLowerAscii(tEnt.m_sStartNode);
+		const std::string sGoal = ToLowerAscii(tEnt.m_sGoalNode);
+		const std::string sTrain = ToLowerAscii(tEnt.m_sTrain);
+		if (sStart.empty() && !sTrain.empty())
+		{
+			auto itTrain = mTrainFirstTarget.find(sTrain);
+			if (itTrain != mTrainFirstTarget.end())
+				sStart = itTrain->second;
+		}
+		if (sStart.empty())
+			continue;
+
+		MapPayloadPath_t tPath = {};
+		tPath.m_iTeam = ParseEntityInt(tEnt.m_sTeamNum);
+		tPath.m_sTrainName = std::string(tEnt.m_sTrain);
+		tPath.m_sStartNode = std::string(tEnt.m_sStartNode);
+		tPath.m_sGoalNode = std::string(tEnt.m_sGoalNode);
+		tPath.m_bStartDisabled = ParseEntityInt(tEnt.m_sStartDisabled) != 0;
+
+		std::unordered_set<std::string> sVisited;
+		std::string sCur = sStart;
+		float flTotal = 0.f;
+		constexpr int kMaxNodes = 4096;
+		for (int iStep = 0; iStep < kMaxNodes && !sCur.empty(); ++iStep)
+		{
+			if (!sVisited.insert(sCur).second)
+				break;
+
+			auto itNode = mTrackNodes.find(sCur);
+			if (itNode == mTrackNodes.end())
+				break;
+
+			const Vec3& vPos = itNode->second.m_vOrigin;
+			if (!tPath.m_vPoints.empty())
+				flTotal += tPath.m_vPoints.back().DistTo(vPos);
+
+			tPath.m_vPoints.push_back(vPos);
+			tPath.m_vCumulativeDist.push_back(flTotal);
+
+			if (!sGoal.empty() && sCur == sGoal)
+				break;
+
+			sCur = itNode->second.m_sNext;
+		}
+
+		tPath.m_flTotalLength = flTotal;
+		if (tPath.m_vPoints.size() >= 2 && tPath.m_flTotalLength > 1.f)
+			G::PayloadPathStorage.push_back(std::move(tPath));
+	}
+}
+
+Vec3 MapPayloadPath_t::EvalProgress(float flProgress) const
+{
+	if (m_vPoints.empty())
+		return {};
+	if (m_vPoints.size() == 1 || m_flTotalLength <= 0.f)
+		return m_vPoints.front();
+
+	const float flClamped = std::clamp(flProgress, 0.f, 1.f);
+	const float flTargetDist = flClamped * m_flTotalLength;
+	if (flTargetDist <= 0.f)
+		return m_vPoints.front();
+	if (flTargetDist >= m_flTotalLength)
+		return m_vPoints.back();
+
+	auto it = std::lower_bound(m_vCumulativeDist.begin(), m_vCumulativeDist.end(), flTargetDist);
+	if (it == m_vCumulativeDist.begin())
+		return m_vPoints.front();
+	if (it == m_vCumulativeDist.end())
+		return m_vPoints.back();
+
+	const size_t uIdx = static_cast<size_t>(std::distance(m_vCumulativeDist.begin(), it));
+	const float flPrevDist = m_vCumulativeDist[uIdx - 1];
+	const float flSegLen = m_vCumulativeDist[uIdx] - flPrevDist;
+	if (flSegLen <= 1e-4f)
+		return m_vPoints[uIdx];
+
+	const float flAlpha = std::clamp((flTargetDist - flPrevDist) / flSegLen, 0.f, 1.f);
+	return m_vPoints[uIdx - 1] + (m_vPoints[uIdx] - m_vPoints[uIdx - 1]) * flAlpha;
 }
 
 static bool EqualsIgnoreCase(std::string_view sLeft, std::string_view sRight)
@@ -600,6 +816,33 @@ static bool BuildTriggerStorageFromEntityLump(std::string_view sEntityLump, int&
 			case FNV1A::Hash32Const("controlpoint"):
 				tEnt.m_sControlPoint = sValue;
 				break;
+			case FNV1A::Hash32Const("target"):
+				tEnt.m_sTarget = sValue;
+				break;
+			case FNV1A::Hash32Const("altpath"):
+				tEnt.m_sAltPath = sValue;
+				break;
+			case FNV1A::Hash32Const("train"):
+				tEnt.m_sTrain = sValue;
+				break;
+			case FNV1A::Hash32Const("start_node"):
+				tEnt.m_sStartNode = sValue;
+				break;
+			case FNV1A::Hash32Const("goal_node"):
+				tEnt.m_sGoalNode = sValue;
+				break;
+			case FNV1A::Hash32Const("GameType"):
+				tEnt.m_sGameType = sValue;
+				break;
+			case FNV1A::Hash32Const("ReturnTime"):
+				tEnt.m_sReturnTime = sValue;
+				break;
+			case FNV1A::Hash32Const("point_index"):
+				tEnt.m_sPointIndex = sValue;
+				break;
+			case FNV1A::Hash32Const("point_default_owner"):
+				tEnt.m_sDefaultOwner = sValue;
+				break;
 			default:
 				break;
 			}
@@ -611,10 +854,14 @@ static bool BuildTriggerStorageFromEntityLump(std::string_view sEntityLump, int&
 		if (!bClosed)
 			return false;
 		AppendPasstimeGoalFromParsed(tEnt);
+		AppendFlagHomeFromParsed(tEnt);
+		AppendSupplySpawnFromParsed(tEnt);
+		AppendControlPointFromParsed(tEnt);
 		iOutTriggers += AppendTriggerFromParsed(tEnt) ? 1 : 0;
 		vEntities.push_back(std::move(tEnt));
 	}
 
+	BuildPayloadPathsFromEntities(vEntities);
 	if (!BuildDoorStorageFromEntities(vEntities))
 		return false;
 	return true;
@@ -781,11 +1028,19 @@ bool SDK::RefreshTriggerStorage(bool bForce)
 	const auto vOldPasstimeGoals = G::PasstimeGoalStorage;
 	const auto vOldDoors = G::DoorStorage;
 	const auto vOldDoorTriggers = G::DoorTriggerStorage;
+	const auto vOldPayloadPaths = G::PayloadPathStorage;
+	const auto vOldFlagHomes = G::FlagHomeStorage;
+	const auto vOldSupplySpawns = G::SupplySpawnStorage;
+	const auto vOldControlPoints = G::ControlPointStorage;
 	const auto vOldRespawnRooms = F::NavEngine.GetRespawnRooms();
 	G::TriggerStorage.clear();
 	G::PasstimeGoalStorage.clear();
 	G::DoorStorage.clear();
 	G::DoorTriggerStorage.clear();
+	G::PayloadPathStorage.clear();
+	G::FlagHomeStorage.clear();
+	G::SupplySpawnStorage.clear();
+	G::ControlPointStorage.clear();
 	F::NavEngine.ClearRespawnRooms();
 
 	int iTriggerCount = 0;
@@ -795,6 +1050,10 @@ bool SDK::RefreshTriggerStorage(bool bForce)
 		G::PasstimeGoalStorage = vOldPasstimeGoals;
 		G::DoorStorage = vOldDoors;
 		G::DoorTriggerStorage = vOldDoorTriggers;
+		G::PayloadPathStorage = vOldPayloadPaths;
+		G::FlagHomeStorage = vOldFlagHomes;
+		G::SupplySpawnStorage = vOldSupplySpawns;
+		G::ControlPointStorage = vOldControlPoints;
 		F::NavEngine.ClearRespawnRooms();
 		for (const auto& tRespawnRoom : vOldRespawnRooms)
 			F::NavEngine.AddRespawnRoom(tRespawnRoom.m_iTeam, tRespawnRoom.tData);
@@ -802,6 +1061,7 @@ bool SDK::RefreshTriggerStorage(bool bForce)
 	}
 
 	G::DoorStorageRevision++;
+	G::MapStorageRevision++;
 	sLastParsedMap = sMapName;
 	s_uParsedMapEntityStorageGeneration = s_uMapEntityStorageGeneration;
 

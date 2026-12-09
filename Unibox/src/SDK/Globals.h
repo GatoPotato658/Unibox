@@ -173,6 +173,44 @@ struct DoorMapData_t
 	std::string m_sTargetname = {};
 };
 
+struct MapPayloadPath_t
+{
+	int m_iTeam = 0;
+	std::string m_sTrainName = {};
+	std::string m_sStartNode = {};
+	std::string m_sGoalNode = {};
+	bool m_bStartDisabled = false;
+	std::vector<Vec3> m_vPoints = {};
+	std::vector<float> m_vCumulativeDist = {};
+	float m_flTotalLength = 0.f;
+
+	Vec3 EvalProgress(float flProgress) const;
+};
+
+struct MapFlagHome_t
+{
+	Vec3 m_vOrigin = {};
+	int m_iTeam = 0;
+	int m_iGameType = 0;
+	float m_flReturnTime = 60.f;
+	bool m_bStartDisabled = false;
+};
+
+struct MapSupplySpawn_t
+{
+	Vec3 m_vOrigin = {};
+	bool m_bHealth = true;
+	int m_iSize = 1;
+};
+
+struct MapControlPoint_t
+{
+	int m_iIndex = -1;
+	Vec3 m_vOrigin = {};
+	std::string m_sTargetname = {};
+	int m_iDefaultOwner = 0;
+};
+
 namespace G
 {
 	inline std::atomic_bool Unload = false;
@@ -220,6 +258,11 @@ namespace G
 	inline std::vector<DoorMapData_t> DoorStorage = {};
 	inline std::vector<DoorMapTrigger_t> DoorTriggerStorage = {};
 	inline uint32_t DoorStorageRevision = 0;
+	inline std::vector<MapPayloadPath_t> PayloadPathStorage = {};
+	inline std::vector<MapFlagHome_t> FlagHomeStorage = {};
+	inline std::vector<MapSupplySpawn_t> SupplySpawnStorage = {};
+	inline std::vector<MapControlPoint_t> ControlPointStorage = {};
+	inline uint32_t MapStorageRevision = 0;
 
 	inline int SavedDefIndexes[SLOT_PDA2 + 1] = { -1,-1,-1,-1,-1 };
 	inline int SavedWepIds[SLOT_PDA2 + 1] = { -1,-1,-1,-1,-1 };

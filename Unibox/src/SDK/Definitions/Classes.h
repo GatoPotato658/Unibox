@@ -28,6 +28,7 @@
 #include "Entities/CBaseObject.h"
 #include "Entities/CBaseProjectile.h"
 #include "Entities/CBaseTeamObjectiveResource.h"
+#include "Entities/CTeamTrainWatcher.h"
 #include "Entities/CTFPlayerResource.h"
 #include "Entities/CCaptureFlag.h"
 #include "Entities/CCaptureZone.h"

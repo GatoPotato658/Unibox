@@ -1,5 +1,6 @@
 #ifndef TEXTMODE
 #include "../SDK/SDK.h"
+#include "../Features/NavBot/WorldTracker.h"
 
 class IRecipientFilter
 {
@@ -143,7 +144,10 @@ MAKE_HOOK(S_StartSound, S::S_StartSound(), int,
 	DEBUG_RETURN(S_StartSound, params);
 
 	if (!params.staticsound)
+	{
 		H::Entities.ManualNetwork(params);
+		F::WorldTracker.OnSound(params);
+	}
 	if (params.pSfx && ShouldBlockSound(params.pSfx->getname()))
 		return 0;
 

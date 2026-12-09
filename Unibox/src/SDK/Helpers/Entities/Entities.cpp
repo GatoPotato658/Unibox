@@ -390,6 +390,7 @@ void CEntities::Store()
 		case ETFClassID::CFuncPasstimeGoal:
 		case ETFClassID::CObjectCartDispenser:
 		case ETFClassID::CFuncTrackTrain:
+		case ETFClassID::CTeamTrainWatcher:
 			m_aGroups[EntityEnum::WorldObjective].push_back(pEntity);
 			break;
 		}
@@ -510,7 +511,8 @@ void CEntities::Store()
 			}
 		}
 		else if (nClassID == ETFClassID::CObjectSentrygun ||
-			nClassID == ETFClassID::CObjectDispenser)
+			nClassID == ETFClassID::CObjectDispenser ||
+			nClassID == ETFClassID::CObjectTeleporter)
 		{
 			m_aGroups[EntityEnum::BuildingAll].push_back(pEntity);
 			m_aGroups[pEntity->m_iTeamNum() != iLocalTeam ? EntityEnum::BuildingEnemy : EntityEnum::BuildingTeam].push_back(pEntity);
