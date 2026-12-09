@@ -13,7 +13,7 @@ MAKE_HOOK(CMatchInviteNotification_OnTick, S::CMatchInviteNotification_OnTick(),
 {
 	DEBUG_RETURN(CMatchInviteNotification_OnTick, rcx);
 
-	static const int iAutoJoinTimeOffset = S::CMatchInviteNotification_AutoJoinTimeOffset.ReadAt<int>(7);
+	static const int iAutoJoinTimeOffset = S::CMatchInviteNotification_AutoJoinTimeOffset.ReadAt<int>(4);
 	if (Vars::Misc::Queueing::ExtendQueue.Value)
 	{
 		auto& dAutoJoinTime = *reinterpret_cast<double*>(uintptr_t(rcx) + iAutoJoinTimeOffset);

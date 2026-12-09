@@ -105,29 +105,22 @@ void CCore::LogFailText()
 #endif
 }
 
-static bool ModulesLoaded()
+static bool ModulesLoaded(const char*& sPending)
 {
 #ifndef TEXTMODE
 	if (!SDK::GetTeamFortressWindow())
+	{
+		sPending = "TF2 window";
 		return false;
+	}
 #endif
 
-	if (GetModuleHandleA("client.dll"))
+	if (!GetModuleHandleA("client.dll"))
 	{
-		static uintptr_t uClientMode = 0;
-		static uintptr_t uRandomStream = 0;
-		if (!uClientMode)
-			uClientMode = U::Memory.FindSignature("client.dll", "48 8B 0D ? ? ? ? 48 8B 10 48 8B 19 48 8B C8 FF 92");
-		if (!uClientMode || !*reinterpret_cast<void**>(U::Memory.RelToAbs(uClientMode)))
-			return false;
-
-		if (!uRandomStream)
-			uRandomStream = U::Memory.FindSignature("client.dll", "48 8B 0D ? ? ? ? F3 0F 59 CA 44 8D 42");
-		if (!uRandomStream || !*reinterpret_cast<void**>(U::Memory.RelToAbs(uRandomStream)))
-			return false;
-	}
-	else
+		sPending = "client.dll";
 		return false;
+	}
+
 	static constexpr const char* s_aRequiredModules[] = {
 		"engine.dll", "server.dll", "tier0.dll", "vstdlib.dll", "vgui2.dll",
 		"vguimatsurface.dll", "materialsystem.dll", "inputsystem.dll", "vphysics.dll", "steamclient64.dll"
@@ -135,9 +128,44 @@ static bool ModulesLoaded()
 	for (const char* sModule : s_aRequiredModules)
 	{
 		if (!GetModuleHandleA(sModule))
+		{
+			sPending = sModule;
 			return false;
+		}
 	}
-	return GetModuleHandleA("shaderapidx9.dll") || GetModuleHandleA("shaderapivk.dll");
+	if (!GetModuleHandleA("shaderapidx9.dll") && !GetModuleHandleA("shaderapivk.dll"))
+	{
+		sPending = "shaderapidx9.dll / shaderapivk.dll";
+		return false;
+	}
+
+	static bool bCheckedClientMode = false;
+	static uintptr_t uClientMode = 0;
+	if (!bCheckedClientMode)
+	{
+		bCheckedClientMode = true;
+		uClientMode = U::Memory.FindSignature("client.dll", "48 8B 0D ? ? ? ? 48 8B 10 48 8B 19 48 8B C8 FF 92");
+	}
+	if (uClientMode && !*reinterpret_cast<void**>(U::Memory.RelToAbs(uClientMode)))
+	{
+		sPending = "ClientModeShared";
+		return false;
+	}
+
+	static bool bCheckedRandomStream = false;
+	static uintptr_t uRandomStream = 0;
+	if (!bCheckedRandomStream)
+	{
+		bCheckedRandomStream = true;
+		uRandomStream = U::Memory.FindSignature("client.dll", "48 8B 05 ? ? ? ? 48 8B F9 48 8B 30 48 8B 01 FF 90 40 09 00 00");
+	}
+	if (uRandomStream && !*reinterpret_cast<void**>(U::Memory.RelToAbs(uRandomStream)))
+	{
+		sPending = "UniformRandomStream";
+		return false;
+	}
+
+	return true;
 }
 
 void CCore::Load()
@@ -160,13 +188,14 @@ void CCore::Load()
 		SDK::Output("init", "Waiting for TF2 modules and client initialization", INFO_COLOR, OUTPUT_DEBUG);
 		SDK::CInitTimingScope tWait("Core.Load wait modules");
 		float flTime = 0.f;
-		while (!ModulesLoaded())
+		const char* sPending = nullptr;
+		while (!ModulesLoaded(sPending))
 		{
 			Sleep(500);
 			flTime += 0.5f;
 			if (flTime >= 60.f)
 			{
-				FailLoad("Failed to load");
+				FailLoad(std::format("Failed to load (timed out waiting for {})", sPending ? sPending : "modules").c_str());
 				return;
 			}
 			if (U::KeyHandler.Down(VK_F11, true))
@@ -177,25 +206,26 @@ void CCore::Load()
 		}
 	}
 
+	bool bSignaturesInitialized = false;
 	{
 		SDK::CInitTimingScope tSigs("Core.Load signatures");
-		if (!U::Signatures.Initialize())
-		{
+		bSignaturesInitialized = U::Signatures.Initialize();
+		if (!bSignaturesInitialized)
 			SDK::Output("init", "Signature initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
-			FailLoad();
-			return;
-		}
 	}
+	bool bInterfacesInitialized = false;
 	{
 		SDK::CInitTimingScope tIfaces("Core.Load interfaces");
-		if (!U::Interfaces.Initialize())
-		{
+		bInterfacesInitialized = U::Interfaces.Initialize();
+		if (!bInterfacesInitialized)
 			SDK::Output("init", "Interface initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
-			FailLoad();
-			return;
-		}
-		CheckDXLevel();
 	}
+	if (!bSignaturesInitialized || !bInterfacesInitialized)
+	{
+		FailLoad();
+		return;
+	}
+	CheckDXLevel();
 
 	SDK::Output("init", std::format("mat_dxlevel {}", SDK::GetActiveDXLevel()).c_str(), INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
 

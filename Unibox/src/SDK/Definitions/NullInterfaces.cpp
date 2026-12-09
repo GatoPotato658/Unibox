@@ -14,10 +14,11 @@
 
 bool CNullInterfaces::Initialize()
 {
-	I::TFPartyClient = S::Get_TFPartyClient.Call<CTFPartyClient*>();
+	I::TFPartyClient = S::Get_TFPartyClient() ? S::Get_TFPartyClient.Call<CTFPartyClient*>() : nullptr;
 	Validate(I::TFPartyClient);
 
-	I::KeyValuesSystem = U::Memory.GetModuleExport<IKeyValuesSystem*(*)()>("vstdlib.dll", "KeyValuesSystem")();
+	auto pKeyValuesSystem = U::Memory.GetModuleExport<IKeyValuesSystem*(*)()>("vstdlib.dll", "KeyValuesSystem");
+	I::KeyValuesSystem = pKeyValuesSystem ? pKeyValuesSystem() : nullptr;
 	Validate(I::KeyValuesSystem);
 
 	if (!I::SteamClient)
@@ -60,7 +61,8 @@ bool CNullInterfaces::Initialize()
 	I::SteamScreenshots = I::SteamClient->GetISteamScreenshots(hUser, hPipe, STEAMSCREENSHOTS_INTERFACE_VERSION);
 	ValidateNonLethal(I::SteamScreenshots);
 
-	S::Get_SteamNetworkingUtils.Call<ISteamNetworkingUtils*>(&I::SteamNetworkingUtils);
+	if (S::Get_SteamNetworkingUtils())
+		S::Get_SteamNetworkingUtils.Call<ISteamNetworkingUtils*>(&I::SteamNetworkingUtils);
 	ValidateSteam(I::SteamNetworkingUtils);
 
 	I::SteamMatchmakingServers = I::SteamClient->GetISteamMatchmakingServers(hUser, hPipe, STEAMMATCHMAKINGSERVERS_INTERFACE_VERSION);

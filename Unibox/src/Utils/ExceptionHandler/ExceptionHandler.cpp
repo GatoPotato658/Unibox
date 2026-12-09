@@ -28,9 +28,8 @@ struct Frame_t
 
 using MiniDumpWriteDump_t = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION, PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
 
-static LPTOP_LEVEL_EXCEPTION_FILTER s_pPreviousFilter = nullptr;
+static PVOID s_pHandle = nullptr;
 static MiniDumpWriteDump_t s_WriteDump = nullptr;
-static bool s_bInstalled = false;
 static LPVOID s_lpParam;
 static uintptr_t s_uOwnBase = 0;
 static uintptr_t s_uOwnSize = 0;
@@ -363,26 +362,14 @@ static void WriteCrashLog(PEXCEPTION_POINTERS ExceptionInfo, const char* sError,
 	OutputDebugStringA(sOutput.c_str());
 
 #ifndef TEXTMODE
-	switch (pRecord->ExceptionCode)
-	{
-	case STATUS_ACCESS_VIOLATION:
-	case STATUS_STACK_OVERFLOW:
-	case STATUS_HEAP_CORRUPTION:
-		MessageBoxA(nullptr, sOutput.c_str(), "Unhandled exception", MB_OK | MB_ICONERROR | MB_TOPMOST);
-		break;
-	}
+	MessageBoxA(nullptr, sOutput.c_str(), "Unhandled exception", MB_OK | MB_ICONERROR | MB_TOPMOST);
 #endif
-}
-
-static LONG ContinuePreviousFilter(PEXCEPTION_POINTERS ExceptionInfo)
-{
-	return s_pPreviousFilter ? s_pPreviousFilter(ExceptionInfo) : EXCEPTION_CONTINUE_SEARCH;
 }
 
 static LONG APIENTRY ExceptionFilter(PEXCEPTION_POINTERS ExceptionInfo)
 {
 	if (!ExceptionInfo || !ExceptionInfo->ExceptionRecord)
-		return ContinuePreviousFilter(ExceptionInfo);
+		return EXCEPTION_CONTINUE_SEARCH;
 
 	const char* sError = nullptr;
 	switch (ExceptionInfo->ExceptionRecord->ExceptionCode)
@@ -397,15 +384,15 @@ static LONG APIENTRY ExceptionFilter(PEXCEPTION_POINTERS ExceptionInfo)
 	case STATUS_ARRAY_BOUNDS_EXCEEDED: sError = "ARRAY BOUNDS EXCEEDED"; break;
 	case STATUS_DATATYPE_MISALIGNMENT: sError = "DATATYPE MISALIGNMENT"; break;
 	case STATUS_STACK_BUFFER_OVERRUN: sError = "STACK BUFFER OVERRUN"; break;
-	default: return ContinuePreviousFilter(ExceptionInfo);
+	default: return EXCEPTION_CONTINUE_SEARCH;
 	}
 
 	if (!Vars::Debug::CrashLogging.Value || s_bHandlingException)
-		return ContinuePreviousFilter(ExceptionInfo);
+		return EXCEPTION_CONTINUE_SEARCH;
 
 	bool bExpected = false;
 	if (!s_bReportActive.compare_exchange_strong(bExpected, true))
-		return ContinuePreviousFilter(ExceptionInfo);
+		return EXCEPTION_CONTINUE_SEARCH;
 
 	s_bHandlingException = true;
 	__try
@@ -416,24 +403,24 @@ static LONG APIENTRY ExceptionFilter(PEXCEPTION_POINTERS ExceptionInfo)
 	s_bHandlingException = false;
 	s_bReportActive.store(false);
 
-	return ContinuePreviousFilter(ExceptionInfo);
+	return EXCEPTION_CONTINUE_SEARCH;
 }
 
 void CExceptionHandler::Initialize(LPVOID lpParam)
 {
 	s_lpParam = lpParam;
 	InitializeOwnModule(reinterpret_cast<uintptr_t>(lpParam));
-	if (!s_bInstalled)
+	if (!s_pHandle)
 	{
 		InitializeDbgHelp();
-		s_pPreviousFilter = SetUnhandledExceptionFilter(ExceptionFilter);
-		s_bInstalled = true;
+		s_pHandle = AddVectoredExceptionHandler(1, ExceptionFilter);
 	}
 }
 void CExceptionHandler::Unload()
 {
-	if (s_bInstalled)
-		SetUnhandledExceptionFilter(s_pPreviousFilter);
-	s_pPreviousFilter = nullptr;
-	s_bInstalled = false;
+	if (s_pHandle)
+	{
+		RemoveVectoredExceptionHandler(s_pHandle);
+		s_pHandle = nullptr;
+	}
 }
