@@ -339,7 +339,7 @@ bool CAimbotMelee::CanBackstab(CBaseEntity* pTarget, CTFPlayer* pLocal, CTFWeapo
 
 	if (Vars::Aimbot::Melee::IgnoreRazorback.Value)
 	{
-		CUtlVector<CBaseEntity*> itemList;
+		CUtlVector<CBaseEntity*, CUtlMemoryMemAlloc<CBaseEntity*>> itemList;
 		int iBackstabShield = SDK::AttribHookValue(0, "set_blockbackstab_once", pTarget, &itemList);
 		if (iBackstabShield && itemList.Count())
 		{

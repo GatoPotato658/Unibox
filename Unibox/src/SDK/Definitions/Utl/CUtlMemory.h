@@ -1058,4 +1058,82 @@ void CUtlMemoryAligned<T, nAlignment>::Purge()
 	}
 }
 
+template< class T >
+class CUtlMemoryMemAlloc : public CUtlMemory<T>
+{
+	typedef CUtlMemory<T> BaseClass;
+
+public:
+	CUtlMemoryMemAlloc(int nGrowSize = 0, int nInitSize = 0) : BaseClass(nGrowSize, 0)
+	{
+		if (nInitSize)
+		{
+			BaseClass::m_nAllocationCount = nInitSize;
+			BaseClass::m_pMemory = (T*)I::MemAlloc->Alloc(nInitSize * sizeof(T));
+		}
+	}
+
+	~CUtlMemoryMemAlloc()
+	{
+		Purge();
+	}
+
+	void Grow(int num = 1)
+	{
+		if (this->IsExternallyAllocated())
+			return;
+
+		BaseClass::m_nAllocationCount = UtlMemory_CalcNewAllocationCount(BaseClass::m_nAllocationCount, BaseClass::m_nGrowSize, BaseClass::m_nAllocationCount + num, sizeof(T));
+		Reallocate();
+	}
+
+	void EnsureCapacity(int num)
+	{
+		if (BaseClass::m_nAllocationCount >= num || this->IsExternallyAllocated())
+			return;
+
+		BaseClass::m_nAllocationCount = num;
+		Reallocate();
+	}
+
+	void Purge()
+	{
+		if (this->IsExternallyAllocated())
+			return;
+
+		if (BaseClass::m_pMemory)
+		{
+			I::MemAlloc->Free(BaseClass::m_pMemory);
+			BaseClass::m_pMemory = nullptr;
+		}
+		BaseClass::m_nAllocationCount = 0;
+	}
+
+	void Purge(int numElements)
+	{
+		if (numElements > BaseClass::m_nAllocationCount || this->IsExternallyAllocated() || numElements == BaseClass::m_nAllocationCount)
+			return;
+
+		if (!numElements)
+		{
+			Purge();
+			return;
+		}
+
+		if (!BaseClass::m_pMemory)
+			return;
+
+		BaseClass::m_nAllocationCount = numElements;
+		Reallocate();
+	}
+
+private:
+	void Reallocate()
+	{
+		const size_t uSize = BaseClass::m_nAllocationCount * sizeof(T);
+		BaseClass::m_pMemory = (T*)(BaseClass::m_pMemory ? I::MemAlloc->Realloc(BaseClass::m_pMemory, uSize) : I::MemAlloc->Alloc(uSize));
+	}
+};
+static_assert(sizeof(CUtlMemoryMemAlloc<void*>) == sizeof(CUtlMemory<void*>));
+
 #pragma warning (pop)
