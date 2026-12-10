@@ -1031,7 +1031,8 @@ static void AddBrushSeamSplashPoints(const Info_t& tInfo, const Vec3& vOrigin, s
 
 	std::vector<SplashBrush_t> vBrushes;
 	vBrushes.reserve(vBrushIds.size());
-	CUtlVector<Vector4D> vPlanes;
+	std::vector<Vector4D> vPlaneStorage(MAX_SEAM_BRUSH_SIDES);
+	CUtlVector<Vector4D> vPlanes(vPlaneStorage.data(), static_cast<int>(vPlaneStorage.size()));
 	for (const int iBrush : vBrushIds)
 	{
 		if (iBrush < 0 || iBrush >= I::BSPData->numbrushes)
