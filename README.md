@@ -23,6 +23,11 @@
   [![Textmode AVX2](assets/textmode_avx2.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64ReleaseTextmodeAVX2.zip)
   [![PDB Textmode AVX2](assets/pdb.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64ReleaseTextmodeAVX2PDB.zip)
   <br>
+  [![Debug](assets/debug.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64Debug.zip)
+  [![PDB Debug](assets/pdb.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64DebugPDB.zip)
+  [![Debug AVX2](assets/debug_avx2.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64DebugAVX2.zip)
+  [![PDB Debug AVX2](assets/pdb.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64DebugAVX2PDB.zip)
+  <br>
   [![Neural Weights](assets/neural_weights.svg)](https://gitlab.com/jamesfunction/unibox/-/raw/master/assets/neural_weights.zip?inline=false)
   <br>
   <sub>AVX2 may be faster than SSE2 though not all CPUs support it (`Steam > Help > System Information > Processor Information > AVX2`). PDBs are for developer use. </sub>
