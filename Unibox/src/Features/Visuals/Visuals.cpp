@@ -182,7 +182,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 				pRenderContext->DepthRange(0.f, 0.2f);
 			}
 			F::Materials.SetColor(tLayer.m_pMaterial, tLayer.m_tMaterial.tColor);
-			I::ModelRender->ForcedMaterialOverride(
+			F::Chams.ForceMaterialOverride(
 				tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : pInitialMaterial,
 				tLayer.m_pMaterial ? OVERRIDE_NORMAL : eInitialOverride);
 			if (tLayer.m_bInvertCull)
@@ -238,7 +238,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 					pRenderContext->OverrideColorWriteEnable(true, false);
 					pRenderContext->OverrideAlphaWriteEnable(true, false);
 					I::RenderView->SetBlend(1.f);
-					I::ModelRender->ForcedMaterialOverride(pMask->m_pMaterial);
+					F::Chams.ForceMaterialOverride(pMask->m_pMaterial);
 					for (const auto& tEntry : vEntries)
 						fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 					pRenderContext->OverrideColorWriteEnable(false, false);
@@ -263,7 +263,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 						F::D3DMaterials.FlushBatch(pRenderContext);
 						if (bTwoModel)
 							CChams::ConfigureSourceStencil(pRenderContext, false, iStencilRef, tLayer.m_bBlockOccluded);
-						I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+						F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 						fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 						if (bTwoModel)
 							pRenderContext->SetStencilEnable(false);
@@ -290,7 +290,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 			else if (pNeedsPhase2Fallback)
 				*pNeedsPhase2Fallback = true;
 		}
-		I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+		F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 		return;
 	}
 
@@ -311,7 +311,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 						CChams::ConfigureSourceStencil(pRenderContext, true, iStencilRef);
 					pRenderContext->OverrideDepthEnable(true, false);
 					pRenderContext->DepthRange(0.f, 0.2f);
-					I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+					F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 					fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 					pRenderContext->DepthRange(0.f, 1.f);
 					pRenderContext->OverrideDepthEnable(false, false);
@@ -324,7 +324,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		else
 			fDrawSourceRecordList(tLayer, true);
 	}
-	I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+	F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 }
 
 static std::vector<Vec3> SplashTrace(Vec3 vOrigin, float flRadius, Vec3 vNormal = { 0, 0, 1 }, bool bTrace = true, int iSegments = 100)

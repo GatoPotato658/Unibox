@@ -12,7 +12,7 @@ MAKE_HOOK(IVModelRender_ForcedMaterialOverride, U::Memory.GetVirtual(I::ModelRen
 	PERF_SCOPE("Hook.ForcedMaterialOverride");
 
 #ifndef TEXTMODE
-	if (F::Chams.m_bRendering || F::Glow.m_bRendering)
+	if ((F::Chams.m_bRendering && !F::Chams.m_bAllowOverride) || F::Glow.m_bRendering)
 		return;
 
 	PERF_ENGINE_SCOPE("Engine.ForcedMaterialOverride");

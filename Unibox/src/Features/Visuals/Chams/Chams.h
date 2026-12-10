@@ -114,7 +114,10 @@ public:
 	bool RenderViewmodel(CBaseAnimating* rcx, int flags, int* iReturn);
 	bool RenderViewmodel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld);
 
+	void ForceMaterialOverride(IMaterial* pMaterial, OverrideType_t eOverride = OVERRIDE_NORMAL);
+
 	bool m_bRendering = false;
+	bool m_bAllowOverride = false;
 
 	std::unordered_mapset<int> m_mEntities = {};
 };

@@ -37,6 +37,7 @@ void CChams::Reset()
 	m_flCurrentDistance = -1.f;
 	m_iFlags = 0;
 	m_bRendering = false;
+	m_bAllowOverride = false;
 	m_tCurrentMaterial = {};
 	m_bOccludedMaterial = false;
 	m_bViewmodelMaterial = false;
@@ -51,6 +52,16 @@ void CChams::Reset()
 	m_pNeedsPhase2Fallback = nullptr;
 }
 
+void CChams::ForceMaterialOverride(IMaterial* pMaterial, OverrideType_t eOverride)
+{
+	if (!I::ModelRender)
+		return;
+
+	m_bAllowOverride = true;
+	I::ModelRender->ForcedMaterialOverride(pMaterial, eOverride);
+	m_bAllowOverride = false;
+}
+
 void CChams::Begin()
 {
 	m_tOriginalColor = I::RenderView->GetColorModulation();
@@ -61,7 +72,7 @@ void CChams::End()
 {
 	I::RenderView->SetColorModulation(m_tOriginalColor);
 	I::RenderView->SetBlend(m_flOriginalBlend);
-	I::ModelRender->ForcedMaterialOverride(m_pOriginalMaterial, m_iOriginalOverride);
+	ForceMaterialOverride(m_pOriginalMaterial, m_iOriginalOverride);
 }
 
 void CChams::DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld, const ActiveLayer_t& tLayer, bool bOccluded, bool bTwoModel, int iStencilRef, IMaterial* pFallbackMaterial, OverrideType_t eFallbackOverride)
@@ -81,7 +92,7 @@ void CChams::DrawSourceLayer(IVModelRender* pModelRender, const DrawModelState_t
 	}
 
 	F::Materials.SetColor(tLayer.m_pMaterial, tLayer.m_tMaterial.tColor);
-	I::ModelRender->ForcedMaterialOverride(
+	ForceMaterialOverride(
 		tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : pFallbackMaterial,
 		tLayer.m_pMaterial ? OVERRIDE_NORMAL : eFallbackOverride);
 	if (tLayer.m_bInvertCull)
@@ -177,7 +188,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 					m_pActiveRenderContext->OverrideColorWriteEnable(true, false);
 					m_pActiveRenderContext->OverrideAlphaWriteEnable(true, false);
 					I::RenderView->SetBlend(1.f);
-					I::ModelRender->ForcedMaterialOverride(pMask->m_pMaterial);
+					ForceMaterialOverride(pMask->m_pMaterial);
 					fOriginalDME(pModelRender, pState, pInfo, pDrawBones);
 					m_pActiveRenderContext->OverrideColorWriteEnable(false, false);
 					m_pActiveRenderContext->OverrideAlphaWriteEnable(false, false);
@@ -195,7 +206,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 					F::D3DMaterials.FlushBatch(m_pActiveRenderContext);
 					if (bTwoModel)
 						ConfigureSourceStencil(m_pActiveRenderContext, false, m_iActiveStencilRef, tLayer.m_bBlockOccluded);
-					I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+					ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 					fOriginalDME(pModelRender, pState, pInfo, pDrawBones);
 					if (bTwoModel)
 						m_pActiveRenderContext->SetStencilEnable(false);
@@ -214,7 +225,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 			else if (m_pNeedsPhase2Fallback)
 				*m_pNeedsPhase2Fallback = true;
 		}
-		I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+		ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 		return;
 	}
 
@@ -229,7 +240,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 					ConfigureSourceStencil(m_pActiveRenderContext, true, m_iActiveStencilRef);
 				m_pActiveRenderContext->OverrideDepthEnable(true, false);
 				m_pActiveRenderContext->DepthRange(0.f, 0.2f);
-				I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+				ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 				fOriginalDME(pModelRender, pState, pInfo, pDrawBones);
 				m_pActiveRenderContext->DepthRange(0.f, 1.f);
 				m_pActiveRenderContext->OverrideDepthEnable(false, false);
@@ -242,7 +253,7 @@ void CChams::RenderActiveModel(IVModelRender* pModelRender, const DrawModelState
 		else
 			DrawSourceLayer(pModelRender, pState, pInfo, pDrawBones, tLayer, true, bTwoModel, m_iActiveStencilRef, pInitialMaterial, eInitialOverride);
 	}
-	I::ModelRender->ForcedMaterialOverride(pInitialMaterial, eInitialOverride);
+	ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 }
 
 void CChams::Store(CTFPlayer* pLocal)
@@ -570,7 +581,7 @@ bool CChams::RenderMaterial(const DrawModelState_t& pState, const ModelRenderInf
 			if (!fOriginal || !I::ModelRender)
 				return false;
 			F::D3DMaterials.FlushBatch(m_pActiveRenderContext);
-			I::ModelRender->ForcedMaterialOverride(nullptr);
+			ForceMaterialOverride(nullptr);
 			if (bUseStencil)
 				ConfigureSourceStencil(m_pActiveRenderContext, m_bOccludedMaterial, m_iActiveStencilRef, m_bCurrentBlockOccluded);
 			if (m_bOccludedMaterial && !m_bViewmodelMaterial)
@@ -610,7 +621,7 @@ bool CChams::RenderViewmodelMaterial(IMatRenderContext* pRenderContext, const Gr
 		if (tMaterial.iEffect == 0)
 			F::D3DMaterials.FlushBatch(pRenderContext);
 		F::Materials.SetColor(pMaterial, tMaterial.tColor);
-		I::ModelRender->ForcedMaterialOverride(pMaterial ? pMaterial->m_pMaterial : nullptr);
+		ForceMaterialOverride(pMaterial ? pMaterial->m_pMaterial : nullptr);
 		pRenderContext->CullMode(bFlip ? MATERIAL_CULLMODE_CW : MATERIAL_CULLMODE_CCW);
 
 		m_bRendering = true;

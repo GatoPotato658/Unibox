@@ -23,11 +23,15 @@
   [![Textmode AVX2](assets/textmode_avx2.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64ReleaseTextmodeAVX2.zip)
   [![PDB Textmode AVX2](assets/pdb.svg)](https://unibox.puppyduck.boats/downloads/Uniboxx64ReleaseTextmodeAVX2PDB.zip)
   <br>
+  [![Neural Weights](assets/neural_weights.svg)](https://gitlab.com/jamesfunction/unibox/-/raw/master/assets/neural_weights.zip?inline=false)
+  <br>
   <sub>AVX2 may be faster than SSE2 though not all CPUs support it (`Steam > Help > System Information > Processor Information > AVX2`). PDBs are for developer use. </sub>
   <br><br>
   <sub><strong>Ember builds are experimental.</strong> Some features may be broken or unstable.</sub>
   <br><br>
   <sub>Binaries are built automatically on every push to master. </sub>
+  <br><br>
+  <sub><strong>*</strong> To use neural prediction you need a CUDA supporting GPU; neural prediction is available on Debug build. Extract and put the files (<code>neural_strafe.bin</code>, <code>neural_replay.bin</code>) to <code>unibox</code> (configs) folder.</sub>
   <br><br>
   <!-- <sub>Textmode doesnt fully make the game textmode. You need to preload [TextModeTF2](https://github.com/pupnoodle/TextmodeTF2) module to make the game textmode.</sub> -->
 
@@ -105,6 +109,9 @@
     - Separate target selection for hitscan, projectile and melee
     - Grappling hook aim
     - Auto short circuit minimum metal amount
+    - Neural prediction (`*` to use neural prediction you need a CUDA supporting GPU, neural prediction is available on debug build):
+      - Download: [![Neural Weights](assets/neural_weights.svg)](https://gitlab.com/jamesfunction/unibox/-/raw/master/assets/neural_weights.zip?inline=false)
+      - Extract and put the files (`neural_strafe.bin`, `neural_replay.bin`) to `unibox` (configs) folder
     - Auto heal: auto switch at health, activate friends only, activate at health percent
   - Spam features:
     - Voice command spam
