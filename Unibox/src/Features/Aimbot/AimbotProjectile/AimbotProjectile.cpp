@@ -3484,6 +3484,12 @@ splash: if (HandleSplash(mSplashHistory)) break;
 
 bool CAimbotProjectile::Aim(const Vec3& vCurAngle, const Vec3& vToAngle, Vec3& vOut)
 {
+	if (Vec3* pHoldAngle = F::Ticks.GetShootAngle())
+	{
+		vOut = *pHoldAngle;
+		return true;
+	}
+
 	return F::AimbotGlobal.CalculateAimAngle(vCurAngle, vToAngle, vOut, m_iMethod,
 		m_iMethod != Vars::Aimbot::General::AimTypeEnum::Silent || F::AntiCheatCompatibility.Active());
 }

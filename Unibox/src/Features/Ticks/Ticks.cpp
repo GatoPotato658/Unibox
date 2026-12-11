@@ -306,6 +306,14 @@ static bool ShouldPeekWarp()
 	return Vars::AutoPeek::Enabled.Value && Vars::AutoPeek::Warp.Value && F::Misc.IsPeekReturning() && !F::AntiCheatCompatibility.Active();
 }
 
+static bool SecondaryReadyForDoubletap(CTFWeaponBase* pWeapon)
+{
+	if (!pWeapon)
+		return true;
+	const int iWeaponID = pWeapon->GetWeaponID();
+	return (iWeaponID != TF_WEAPON_PIPEBOMBLAUNCHER && iWeaponID != TF_WEAPON_CANNON) || G::CanSecondaryAttack;
+}
+
 void CTicks::Warp()
 {
 	if (!m_bGoalReached)
@@ -336,7 +344,7 @@ void CTicks::Doubletap(CTFPlayer* pLocal, CUserCmd* pCmd)
 		|| m_iWait || m_bWarp || m_bRecharge)
 		return;
 
-	if (!CanShift(H::Entities.GetWeapon()))
+	if (auto pWeapon = H::Entities.GetWeapon(); !SecondaryReadyForDoubletap(pWeapon) || !CanShift(pWeapon))
 		return;
 
 	bool bAttacking = G::PrimaryWeaponType == EWeaponType::MELEE ? pCmd->buttons & IN_ATTACK : G::Attacking;
@@ -647,29 +655,15 @@ void CTicks::MoveManage()
 
 	if (!m_bRecharge)
 		m_iWait = std::max(m_iWait, 0);
-	if (auto pWeapon = H::Entities.GetWeapon())
-	{
-		switch (pWeapon->GetWeaponID())
-		{
-		case TF_WEAPON_PIPEBOMBLAUNCHER:
-		case TF_WEAPON_CANNON:
-			if (!G::CanSecondaryAttack)
-				m_iWait = Vars::Doubletap::TickLimit.Value;
-			break;
-		default:
-			if (!ValidWeapon(pWeapon))
-				m_iWait = -1;
-			else if (G::Attacking || !G::CanPrimaryAttack && !G::Reloading)
-				m_iWait = Vars::Doubletap::TickLimit.Value;
-		}
-	}
-	else
+	if (auto pWeapon = H::Entities.GetWeapon(); !pWeapon || !ValidWeapon(pWeapon))
 		m_iWait = -1;
 }
 
 void CTicks::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
 	Doubletap(pLocal, pCmd);
+	if (G::Attacking && pWeapon && pWeapon->GetWeaponID() != TF_WEAPON_PIPEBOMBLAUNCHER && pWeapon->GetWeaponID() != TF_WEAPON_CANNON)
+		m_iWait = Vars::Doubletap::TickLimit.Value;
 	const bool bPeekWarp = ShouldPeekWarp();
 	if (bPeekWarp && m_bFinalTick && CanSendMove(true) && !m_bDoubletap && !m_bRecharge && !m_bWarp && m_iShiftedTicks > 0)
 	{
@@ -765,10 +759,11 @@ int CTicks::GetTicks(CTFWeaponBase* pWeapon)
 		return m_iShiftedTicks - m_iShiftedGoal;
 
 	if (!Vars::Doubletap::Doubletap.Value
-		|| m_iWait || m_bWarp || m_bRecharge || F::AutoRocketJump.IsRunning())
+		|| m_iWait || m_bWarp || m_bRecharge || F::AutoRocketJump.IsRunning()
+		|| pWeapon && !G::CanPrimaryAttack && !G::Reloading)
 		return 0;
 
-	if (!m_bFinalTick || !CanSendMove(true) || !CanShift(pWeapon))
+	if (!m_bFinalTick || !CanSendMove(true) || !SecondaryReadyForDoubletap(pWeapon) || !CanShift(pWeapon))
 		return 0;
 
 	return std::max(std::min({ Vars::Doubletap::TickLimit.Value - 1, m_iShiftedTicks, m_iMaxShift, m_iMaxUsrCmdProcessTicks - I::ClientState->chokedcommands - 1, MAX_COMMANDS - I::ClientState->chokedcommands - 1 }), 0);
