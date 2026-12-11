@@ -1441,7 +1441,7 @@ void CNavEngine::AbandonPath(const char* sReason, bool bStuck)
 	else if (bStuck || m_bRepathOnFail)
 	{
 		m_bRepathRequested = true;
-		m_iNextRepathTick = std::max(m_iNextRepathTick, TICKCOUNT_TIMESTAMP(bStuck ? 0.45f : 0.2f));
+		m_iNextRepathTick = std::max(m_iNextRepathTick, TICKCOUNT_TIMESTAMP(bStuck ? 0.1f : 0.2f));
 	}
 	else
 	{
@@ -2162,7 +2162,12 @@ void CNavEngine::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 	{
 		m_bRepathRequested = false;
 		if (!NavTo(m_vLastDestination, m_eCurrentPriority, m_bRepathOnFail, m_bIgnoreTraces))
-			m_iNextRepathTick = std::max(m_iNextRepathTick, TICKCOUNT_TIMESTAMP(0.25f));
+		{
+			m_bRepathRequested = m_sLastFailureReason == "Path worker unavailable" || m_sLastFailureReason == "Not ready"
+				|| m_sLastFailureReason == "Warping/Doubletapping";
+			if (m_bRepathRequested)
+				m_iNextRepathTick = TICKCOUNT_TIMESTAMP(0.25f);
+		}
 	}
 
 	const bool bShouldCancelPath = (m_eCurrentPriority == PriorityListEnum::Engineer
@@ -2279,9 +2284,9 @@ StuckPhase CNavEngine::TickStuckSample(const Vector& vLocalOrigin, const Vector&
 
 	const float flDetectTime = std::max(Vars::Misc::Movement::NavEngine::StuckDetectTime.Value, flSampleTime);
 	if (m_iStuckJumps > 0)
-		return m_tLastProgressTimer.Check(std::max(flDetectTime * 0.5f, 0.3f)) ? StuckPhase::Fail : StuckPhase::Idle;
+		return m_tLastProgressTimer.Check(std::max(flDetectTime * 0.5f, 0.2f)) ? StuckPhase::Fail : StuckPhase::Idle;
 	if (!m_tLastProgressTimer.Check(flDetectTime)) return StuckPhase::Idle;
-	if (!m_tLastProgressTimer.Check(flDetectTime + 0.35f)) return StuckPhase::Jump;
+	if (!m_tLastProgressTimer.Check(flDetectTime + 0.25f)) return StuckPhase::Jump;
 	return StuckPhase::Fail;
 }
 

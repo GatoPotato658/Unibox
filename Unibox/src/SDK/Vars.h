@@ -939,7 +939,7 @@ NAMESPACE_BEGIN(Vars)
 					Off, Plain, Silent, Legit, LegitSilent);
 
 				CVar(StickyIgnoreTime, "Sticky ignore time", 15, SLIDER_MIN, 15, 100, 5, "%is");
-				CVar(StuckDetectTime, "Stuck detect time", 0.6f, SLIDER_MIN, 0.1f, 5.f, 0.05f, "%gs");
+				CVar(StuckDetectTime, "Stuck detect time", 0.4f, SLIDER_MIN, 0.1f, 5.f, 0.05f, "%gs");
 				CVar(StuckBlacklistTime, "Stuck blacklist time", 6, SLIDER_MIN, 1, 60, 1, "%is");
 				CVar(StuckExpireTime, "Stuck expire time", 20, SLIDER_MIN, 1, 300, 1, "%is");
 				CVar(StuckTime, "Stuck time", 0.2f, SLIDER_MIN, 0.1f, 0.9f, 0.05f, "%gs");
