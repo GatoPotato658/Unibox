@@ -143,7 +143,7 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 			{ PERF_SCOPE("NavRender.CacheIndicators"); F::NavRender.CacheIndicators(pLocal); }
 			{ PERF_SCOPE("SkinChanger.CacheMenuInfo"); F::SkinChanger.CacheMenuInfo(H::Entities.GetWeapon()); }
 			{ PERF_SCOPE("SkinChanger.Service"); F::SkinChanger.Service(); }
-			if (pLocal) { PERF_SCOPE("Visuals.Precipitation"); F::Visuals.Precipitation(); }
+			{ PERF_SCOPE("Visuals.Precipitation"); F::Visuals.Precipitation(); }
 		}
 #endif
 #ifdef TEXTMODE

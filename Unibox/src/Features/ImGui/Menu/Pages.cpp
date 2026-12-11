@@ -773,8 +773,8 @@ static void VisualsWorld()
 		FSDropdown(SkyboxChanger);
 		FToggle(NearPropFade);
 		FToggle(NoPropFade);
-		FDropdown(Precipitation);
-		PushTransparent(!Precipitation.Value);
+		FDropdown(Precipitation, { "Off", "Ash", "Snowfall" }, { PrecipitationEnum::Off, PrecipitationEnum::Ash, PrecipitationEnum::Snowfall });
+		PushTransparent(!IsPrecipitationEnabled(Precipitation.Value));
 		{
 			FSlider(PrecipitationIntensity);
 			FSlider(PrecipitationWindSpeed);
@@ -2515,6 +2515,11 @@ void Pages::Search(const std::string& sSearch)
 					{
 						std::scoped_lock tBindsLock(F::Binds.m_mMutex);
 						FDropdown(*pVar);
+					}
+					else if (pVar == &Vars::Visuals::World::Precipitation)
+					{
+						using namespace Vars::Visuals::World;
+						FDropdown(*pVar, { "Off", "Ash", "Snowfall" }, { PrecipitationEnum::Off, PrecipitationEnum::Ash, PrecipitationEnum::Snowfall });
 					}
 					else
 					FDropdown(*pVar);

@@ -1850,12 +1850,13 @@ void CVisuals::LocalAnimations(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserC
 
 void CVisuals::Precipitation()
 {
-	if (!Vars::Visuals::World::Precipitation.Value)
+	const int iMode = Vars::Visuals::World::Precipitation.Value;
+	if (!Vars::Visuals::World::IsPrecipitationEnabled(iMode))
 	{
 		H::Entities.RemovePrecipitation();
 		return;
 	}
 
-	const int iType = Vars::Visuals::World::Precipitation.Value - 1;
+	const int iType = iMode - 1;
 	H::Entities.GetPrecipitation(iType, Vars::Visuals::World::PrecipitationIntensity.Value);
 }

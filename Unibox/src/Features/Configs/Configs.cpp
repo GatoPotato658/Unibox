@@ -743,6 +743,15 @@ template <class T> void CConfigs::LoadJson(const boost::property_tree::ptree& t,
 template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, ConfigVar<int>* c, int i)
 {
 	auto& v = c->Map[i];
+
+	if (c == &Vars::Visuals::World::Precipitation)
+	{
+		v = t.get_optional<int>(s).value_or(Vars::Visuals::World::PrecipitationEnum::Off);
+		if (!Vars::Visuals::World::IsPrecipitationEnabled(v))
+			v = Vars::Visuals::World::PrecipitationEnum::Off;
+		return;
+	}
+
 	LoadJson(t, s, v);
 
 	if (!c->m_vValues.empty())
