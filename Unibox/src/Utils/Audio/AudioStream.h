@@ -58,7 +58,6 @@ private:
 	void SetTitle(const char* sTitle);
 	void Close();
 	void Reader();
-	AudioStreamError_t OpenConnection(const char* sUrl);
 	bool Cancelled() const;
 	void ResetCodec();
 	AudioStreamError_t StartOutput(uint32_t uRate);

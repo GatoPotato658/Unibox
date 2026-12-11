@@ -227,11 +227,6 @@ void CAudioStream::Title(char* sOut, size_t uCapacity) const
 
 AudioStreamError_t CAudioStream::Connect(const char* sUrl)
 {
-	return OpenConnection(sUrl);
-}
-
-AudioStreamError_t CAudioStream::OpenConnection(const char* sUrl)
-{
 	Close();
 	ResetCodec();
 	if (!sUrl || !*sUrl)
@@ -326,16 +321,9 @@ AudioStreamError_t CAudioStream::OpenConnection(const char* sUrl)
 	}
 	else
 		return AudioStreamError_t::Unsupported;
-	m_pVorbis = nullptr;
-	m_uInputSize = 0;
-	m_uInputUsed = 0;
+
 	m_uMetaint = uMetaint;
 	m_uAudioLeft = uMetaint;
-
-	m_uMetaLeft = 0;
-	m_uMetaSize = 0;
-	m_sMeta[0] = '\0';
-	m_bStalled.store(false);
 	return AudioStreamError_t::None;
 }
 
@@ -621,11 +609,13 @@ void CAudioStream::Render(float* pOut, uint32_t uFrames)
 	}
 
 	const uint32_t uCount = (std::min)(uAvailable, uFrames);
-	for (uint32_t i = 0; i < uCount; i++)
+	if (uCount)
 	{
-		const float* pSlot = m_pRing + ((uReadValue + i) & (uCapacity - 1)) * AudioChannels;
-		pOut[i * AudioChannels] = pSlot[0];
-		pOut[i * AudioChannels + 1] = pSlot[1];
+		const uint32_t uOffset = uReadValue & (uCapacity - 1);
+		const uint32_t uFirst = (std::min)(uCount, uCapacity - uOffset);
+		memcpy(pOut, m_pRing + uOffset * AudioChannels, uFirst * AudioChannels * sizeof(float));
+		if (uFirst < uCount)
+			memcpy(pOut + uFirst * AudioChannels, m_pRing, (uCount - uFirst) * AudioChannels * sizeof(float));
 	}
 
 	memset(pOut + uCount * AudioChannels, 0, (uFrames - uCount) * AudioChannels * sizeof(float));
