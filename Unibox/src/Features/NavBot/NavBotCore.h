@@ -18,7 +18,7 @@ public:
 	void Reset();
 	const char* GetWalkBlockReason(CTFPlayer* pLocal) const;
 
-	float GetIdleLastUpdate() const { return m_tIdleTimer.GetLastUpdate(); }
+	double GetIdleLastUpdate() const { return m_tIdleTimer.GetLastUpdate(); }
 
 private:
 	Timer m_tIdleTimer = {};

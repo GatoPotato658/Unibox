@@ -3,22 +3,22 @@
 class Timer
 {
 private:
-	float m_flLast = 0.f;
+	double m_dLast = 0.0;
 
 public:
 	Timer();
 	bool Check(float flS) const;
 	bool Run(float flS);
 	void Update();
-	float GetLastUpdate() const { return m_flLast; }
+	double GetLastUpdate() const { return m_dLast; }
 
 	inline void operator-=(float flS)
 	{
-		m_flLast -= flS;
+		m_dLast -= flS;
 	}
 
 	inline void operator+=(float flS)
 	{
-		m_flLast += flS;
+		m_dLast += flS;
 	}
 };

@@ -42,21 +42,30 @@ def vertex_positions(vvd):
         raise ValueError('Non-finite vertex coordinates')
     if not fixup_count:
         return positions
-    ordered = []
+    ranges = []
     for offset in table(vvd, fixup_offset, fixup_count, 12):
         lod, start, length = unpack('<iii', vvd, offset)
         if not 0 <= lod < 8 or min(start, length) < 0 or start + length > count:
             raise ValueError('Invalid VVD fixup')
-        ordered.extend(positions[start:start + length])
-    if len(ordered) != count:
+        if length:
+            ranges.append((start, start + length))
+    next_vertex = 0
+    for start, end in sorted(ranges):
+        if start != next_vertex:
+            raise ValueError('VVD fixups overlap or leave gaps')
+        next_vertex = end
+    if next_vertex != count:
         raise ValueError('VVD fixups do not cover the vertex data')
+    ordered = []
+    for start, end in ranges:
+        ordered.extend(positions[start:end])
     return ordered
 
 
 def normal(triangle, positions):
-    a, b, c = (positions[index] for index in triangle)
-    ux, uy, uz = (b[i] - a[i] for i in range(3))
-    vx, vy, vz = (c[i] - a[i] for i in range(3))
+    a, b, c = positions[triangle[0]], positions[triangle[1]], positions[triangle[2]]
+    ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+    vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
     return uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
 
 
@@ -266,6 +275,32 @@ def append_lod(mdl, vvd, vtx, simplified, distance):
     return new_mdl, new_vvd, result
 
 
+def write_outputs(outputs, directory=None):
+    created = []
+    directory_created = False
+    try:
+        if directory is not None:
+            directory.mkdir()
+            directory_created = True
+        for path, data in outputs:
+            stream = path.open('xb')
+            created.append(path)
+            with stream:
+                stream.write(data)
+    except BaseException:
+        for path in reversed(created):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        if directory_created:
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description='Generate lower-poly triangle lists for a compiled Source model LOD.')
     parser.add_argument('model', type=Path, help='Source .mdl with adjacent .vvd and .dx90.vtx files')
@@ -291,14 +326,12 @@ def main():
         if args.append_lod is not None:
             new_mdl, new_vvd, new_vtx = append_lod(mdl, vvd, vtx, result, args.append_lod)
             if args.output and reduced:
-                args.output.mkdir()
-                for suffix, data in (('.mdl', new_mdl), ('.vvd', new_vvd), ('.dx90.vtx', new_vtx)):
-                    with (args.output / args.model.with_suffix(suffix).name).open('xb') as stream:
-                        stream.write(data)
+                write_outputs(((args.output / args.model.with_suffix(suffix).name, data)
+                               for suffix, data in (('.mdl', new_mdl), ('.vvd', new_vvd), ('.dx90.vtx', new_vtx))),
+                              args.output)
             totals = {1: totals[0]} if 0 in totals else {}
         elif args.output and reduced:
-            with args.output.open('xb') as stream:
-                stream.write(result)
+            write_outputs(((args.output, result),))
     except (OSError, ValueError, StructError, OverflowError) as exc:
         parser.exit(1, f'{exc}\n')
     if args.output and not reduced:

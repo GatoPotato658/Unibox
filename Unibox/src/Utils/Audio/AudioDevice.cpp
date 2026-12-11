@@ -152,10 +152,12 @@ void CAudioDevice::Shutdown()
 
 size_t CAudioDevice::OpenVoice(uint32_t uSampleRate, AudioRenderFunction fRender, void* pUser, float flVolume)
 {
-	if (!m_bStarted.load() || m_iReady.load() <= 0)
+	if (!fRender || uSampleRate < 8000 || uSampleRate > 192000)
 		return AudioNoVoice;
 
 	std::lock_guard tLock(m_tMutex);
+	if (!m_bStarted.load() || m_iReady.load() <= 0)
+		return AudioNoVoice;
 	return OpenLocked(uSampleRate, fRender, pUser, flVolume);
 }
 
@@ -174,6 +176,7 @@ size_t CAudioDevice::OpenLocked(uint32_t uSampleRate, AudioRenderFunction fRende
 		tVoice.m_bPaused = false;
 		tVoice.m_flTarget = flVolume;
 		tVoice.m_uRamp = 0;
+		tVoice.m_uRetryAt = 0;
 		++tVoice.m_uSerial;
 		m_aVoiceReady[i].store(false);
 		return i;
@@ -304,6 +307,13 @@ void CAudioDevice::Service(Voice_t& tVoice)
 		return;
 	}
 
+	auto Retry = [&]
+	{
+		m_aVoiceReady[uVoice].store(false);
+		ReleaseClient(tVoice);
+		tVoice.m_uRetryAt = GetTickCount64() + AudioRetryDelay;
+	};
+
 	if (!tVoice.m_pClient)
 	{
 		const uint64_t uNow = GetTickCount64();
@@ -312,8 +322,7 @@ void CAudioDevice::Service(Voice_t& tVoice)
 
 		if (!OpenClient(tVoice))
 		{
-			m_aVoiceReady[uVoice].store(false);
-			tVoice.m_uRetryAt = uNow + AudioRetryDelay;
+			Retry();
 			return;
 		}
 	}
@@ -329,11 +338,9 @@ void CAudioDevice::Service(Voice_t& tVoice)
 	}
 
 	uint32_t uPadding = 0;
-	if (FAILED(tVoice.m_pClient->GetCurrentPadding(&uPadding)))
+	if (FAILED(tVoice.m_pClient->GetCurrentPadding(&uPadding)) || uPadding > tVoice.m_uBufferFrames)
 	{
-		m_aVoiceReady[uVoice].store(false);
-		ReleaseClient(tVoice);
-		tVoice.m_uRetryAt = GetTickCount64() + AudioRetryDelay;
+		Retry();
 		return;
 	}
 
@@ -342,9 +349,7 @@ void CAudioDevice::Service(Voice_t& tVoice)
 		BYTE* pBuffer = nullptr;
 		if (FAILED(tVoice.m_pOutput->GetBuffer(uFrames, &pBuffer)))
 		{
-			m_aVoiceReady[uVoice].store(false);
-			ReleaseClient(tVoice);
-			tVoice.m_uRetryAt = GetTickCount64() + AudioRetryDelay;
+			Retry();
 			return;
 		}
 
@@ -358,22 +363,25 @@ void CAudioDevice::Service(Voice_t& tVoice)
 		}
 
 		Ramp(tVoice, pOut, uFrames);
-		tVoice.m_pOutput->ReleaseBuffer(uFrames, 0);
+		if (FAILED(tVoice.m_pOutput->ReleaseBuffer(uFrames, 0)))
+		{
+			Retry();
+			return;
+		}
 	}
 
 	if (!tVoice.m_bRunning)
 	{
 		if (FAILED(tVoice.m_pClient->Start()))
 		{
-			m_aVoiceReady[uVoice].store(false);
-			ReleaseClient(tVoice);
-			tVoice.m_uRetryAt = GetTickCount64() + AudioRetryDelay;
+			Retry();
 			return;
 		}
 		tVoice.m_bRunning = true;
 	}
 
-	m_aVoiceReady[uVoice].store(true);
+	std::lock_guard tLock(m_tMutex);
+	m_aVoiceReady[uVoice].store(tVoice.m_iSlot == VoiceSlot_t::Open);
 }
 
 void CAudioDevice::Ramp(Voice_t& tVoice, float* pOut, uint32_t uFrames)
@@ -382,12 +390,12 @@ void CAudioDevice::Ramp(Voice_t& tVoice, float* pOut, uint32_t uFrames)
 	if (tVoice.m_uSerial != tVoice.m_uApplied)
 	{
 		tVoice.m_uApplied = tVoice.m_uSerial;
-		tVoice.m_uStepsLeft = (std::max)(tVoice.m_uRamp, AudioMinRamp) * tVoice.m_uRate / 1000;
+		tVoice.m_uStepsLeft = uint64_t((std::max)(tVoice.m_uRamp, AudioMinRamp)) * tVoice.m_uRate / 1000;
 		tVoice.m_flStep = (tVoice.m_flTarget - tVoice.m_flGain) / float(tVoice.m_uStepsLeft);
 		tVoice.m_flGoal = tVoice.m_flTarget;
 	}
 
-	const uint32_t uCount = (std::min)(tVoice.m_uStepsLeft, uFrames);
+	const uint32_t uCount = uint32_t((std::min<uint64_t>)(tVoice.m_uStepsLeft, uFrames));
 	for (uint32_t i = 0; i < uCount; i++)
 	{
 		tVoice.m_flGain += tVoice.m_flStep;

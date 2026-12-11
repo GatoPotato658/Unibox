@@ -3,6 +3,7 @@
 #include "../Fonts/MaterialDesign/IconDefinitions.h"
 #include <ImGui/imgui_internal.h>
 #include <ImGui/imgui_stdlib.h>
+#include <cctype>
 #include <charconv>
 #include <deque>
 #include <functional>
@@ -2247,26 +2248,27 @@ namespace ImGui
 			std::deque<std::string> vValid = {};
 			{
 				std::string sSearch = sInput;
-				std::transform(sSearch.begin(), sSearch.end(), sSearch.begin(), ::tolower);
+				std::transform(sSearch.begin(), sSearch.end(), sSearch.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+				bool bPendingDivider = false;
 				for (auto& sEntry : vEntries)
 				{
 					if (IsDividerEntry(sEntry))
 					{
-						vValid.push_back(sEntry);
+						bPendingDivider = !vValid.empty();
 						continue;
 					}
 
 					std::string sEntryLower = sEntry;
-					std::transform(sEntryLower.begin(), sEntryLower.end(), sEntryLower.begin(), ::tolower);
+					std::transform(sEntryLower.begin(), sEntryLower.end(), sEntryLower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
 					if (sEntryLower.find(sSearch) != std::string::npos)
+					{
+						if (bPendingDivider)
+							vValid.emplace_back("##Divider");
 						vValid.push_back(sEntry);
+						bPendingDivider = false;
+					}
 				}
 			}
-
-			if (!vValid.empty() && IsDividerEntry(vValid.front().c_str()))
-				vValid.pop_front();
-			if (!vValid.empty() && IsDividerEntry(vValid.back().c_str()))
-				vValid.pop_back();
 			if (!vValid.empty())
 			{
 				if (U::KeyHandler.Pressed(VK_TAB))
@@ -2279,7 +2281,7 @@ namespace ImGui
 					}
 					if (iIndex == -1 && U::KeyHandler.Down(VK_SHIFT))
 						iIndex = 0;
-					while (true)
+					for (size_t n = 0; n < vValid.size(); n++)
 					{
 						iIndex += !U::KeyHandler.Down(VK_SHIFT) ? 1 : -1;
 						if (iIndex < 0)
@@ -2294,6 +2296,15 @@ namespace ImGui
 					}
 				}
 
+				const std::string* pEnterSelection = nullptr;
+				if (bEnter && !(iFlags & FSDropdownEnum::Custom))
+				{
+					auto it = std::find(vValid.begin(), vValid.end(), sPreview);
+					if (it == vValid.end() || IsDividerEntry(it->c_str()))
+						it = std::find_if(vValid.begin(), vValid.end(), [](const auto& sEntry) { return !IsDividerEntry(sEntry.c_str()); });
+					if (it != vValid.end())
+						pEnterSelection = &*it;
+				}
 				DebugDummy({ 0, H::Draw.Scale(2) });
 
 				bool bDivider = false;
@@ -2310,7 +2321,7 @@ namespace ImGui
 					else
 						bDivider = false;
 
-					if (bEnter && !(iFlags & FSDropdownEnum::Custom))
+					if (pEnterSelection == &sEntry)
 					{
 						tBinding.m_fCommit(sEntry); bReturn = true;
 						CloseCurrentPopup(); break;

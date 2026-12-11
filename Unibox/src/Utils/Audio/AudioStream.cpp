@@ -93,7 +93,10 @@ CAudioStream* CAudioStream::Open(const char* sUrl, AudioStreamError_t& iError, c
 		return nullptr;
 
 	if (pStream->Cancelled())
+	{
+		iError = AudioStreamError_t::Connect;
 		return nullptr;
+	}
 
 	const uint32_t uRate = pStream->m_uRate.load();
 	if (pStream->m_uWritten.load() < uRate / 10)
@@ -105,7 +108,10 @@ CAudioStream* CAudioStream::Open(const char* sUrl, AudioStreamError_t& iError, c
 	}
 
 	if (pStream->Cancelled())
+	{
+		iError = AudioStreamError_t::Connect;
 		return nullptr;
+	}
 
 	try
 	{
@@ -128,7 +134,6 @@ void CAudioStream::Release()
 
 	m_bClosing.store(true);
 	m_bEnded.store(true);
-	m_uRead.store(m_uWritten.load());
 
 	const size_t uVoice = m_uVoice.load();
 	if (uVoice != AudioNoVoice)

@@ -4,13 +4,13 @@
 
 Timer::Timer()
 {
-	m_flLast = SDK::PlatFloatTime();
+	m_dLast = SDK::PlatFloatTime();
 }
 
 bool Timer::Check(float flS) const
 {
-	float flCurrentTime = SDK::PlatFloatTime();
-	return flCurrentTime - m_flLast >= flS;
+	const double dCurrentTime = SDK::PlatFloatTime();
+	return dCurrentTime - m_dLast >= flS;
 }
 
 bool Timer::Run(float flS)
@@ -25,5 +25,5 @@ bool Timer::Run(float flS)
 
 void Timer::Update()
 {
-	m_flLast = SDK::PlatFloatTime();
+	m_dLast = SDK::PlatFloatTime();
 }

@@ -4,6 +4,7 @@
 #include "../../Binds/Binds.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <chrono>
 
@@ -17,71 +18,63 @@ static constexpr uint64_t RadioRetryDelay = 3000;
 static constexpr int RadioBufferReady = 15;
 static constexpr int RadioVoiceMaxPlayers = 64;
 
+struct RadioStation_t
+{
+	const char* m_sName;
+	const char* m_sUrl;
+};
+
+static constexpr auto aRadioStations = []
+{
+	std::array<RadioStation_t, RadioStationEnum::Count> aStations{};
+	aStations[RadioStationEnum::DnB] = { "Drum and bass", "https://sc2.dubplate.fm/radio/8030/dnb/uhifi" };
+	aStations[RadioStationEnum::Jungle] = { "Jungle", "https://energy1058.radioca.st/stream" };
+	aStations[RadioStationEnum::LiquidDnB] = { "Liquid DnB", "https://antares.dribbcast.com/proxy/dave1/stream/" };
+	aStations[RadioStationEnum::Hardcore] = { "Hardcore", "http://shoutcast1.hardcoreradio.nl/" };
+	aStations[RadioStationEnum::Techno] = { "Techno", "https://schranz.in/schranz" };
+	aStations[RadioStationEnum::ClassicRap] = { "Classic rap", "https://radio.thisisarealdomain.com/THE-CRIB" };
+	aStations[RadioStationEnum::Vaporwave] = { "Vaporwave", "https://radio.plaza.one/mp3" };
+	aStations[RadioStationEnum::NonStopFm] = { "NonStop FM", "https://stream.zeno.fm/hace1hc4vwzuv" };
+	aStations[RadioStationEnum::Tekk] = { "Tekk", "https://stream.zeno.fm/oj65ts503spvv" };
+	aStations[RadioStationEnum::Underground] = { "Underground", "https://54house.fm:9013/stream" };
+	aStations[RadioStationEnum::TheBeat] = { "The Beat 102.7", "https://audio.gtaradio.net/4/beat_95" };
+	aStations[RadioStationEnum::Frenchcore] = { "Frenchcore", "https://stream.technolovers.fm/frenchcore" };
+	aStations[RadioStationEnum::Gabber] = { "Gabber", "https://stream.technolovers.fm/gabber" };
+	aStations[RadioStationEnum::Hardstyle] = { "Q-dance", "https://playerservices.streamtheworld.com/api/livestream-redirect/Q_DANCE.mp3" };
+	aStations[RadioStationEnum::Harder] = { "Harder", "https://harder-high.rautemusik.fm/" };
+	aStations[RadioStationEnum::HappyHardcore] = { "Happy hardcore", "https://happyhardcore-high.rautemusik.fm/" };
+	aStations[RadioStationEnum::HardcorePower] = { "Hardcore Power", "https://hardcorepower.beheerstream.nl/8012/stream" };
+	aStations[RadioStationEnum::UkBass] = { "UK Bass", "https://www.ukbassradio.com/stream" };
+	aStations[RadioStationEnum::Phonk] = { "Phonk", "https://stream.laut.fm/phonk" };
+	aStations[RadioStationEnum::LoFi] = { "Lo-fi", "http://usa9.fastcast4u.com/proxy/jamz?mp=/1" };
+	return aStations;
+}();
+
+static_assert(std::all_of(aRadioStations.begin(), aRadioStations.end(), [](const RadioStation_t& tStation)
+{
+	return tStation.m_sName && tStation.m_sUrl;
+}));
+
 static const char* RadioStationUrl(size_t uStation)
 {
-	switch (uStation)
-	{
-	case RadioStationEnum::DnB: return "https://sc2.dubplate.fm/radio/8030/dnb/uhifi";
-	case RadioStationEnum::Jungle: return "https://energy1058.radioca.st/stream";
-	case RadioStationEnum::LiquidDnB: return "https://antares.dribbcast.com/proxy/dave1/stream/";
-	case RadioStationEnum::Hardcore: return "http://shoutcast1.hardcoreradio.nl/";
-	case RadioStationEnum::Techno: return "https://schranz.in/schranz";
-	case RadioStationEnum::ClassicRap: return "https://radio.thisisarealdomain.com/THE-CRIB";
-	case RadioStationEnum::Vaporwave: return "https://radio.plaza.one/mp3";
-	case RadioStationEnum::NonStopFm: return "https://stream.zeno.fm/hace1hc4vwzuv";
-	case RadioStationEnum::Tekk: return "https://stream.zeno.fm/oj65ts503spvv";
-	case RadioStationEnum::Underground: return "https://54house.fm:9013/stream";
-	case RadioStationEnum::TheBeat: return "https://audio.gtaradio.net/4/beat_95";
-	case RadioStationEnum::Frenchcore: return "https://stream.technolovers.fm/frenchcore";
-	case RadioStationEnum::Gabber: return "https://stream.technolovers.fm/gabber";
-	case RadioStationEnum::Hardstyle: return "https://playerservices.streamtheworld.com/api/livestream-redirect/Q_DANCE.mp3";
-	case RadioStationEnum::Harder: return "https://harder-high.rautemusik.fm/";
-	case RadioStationEnum::HappyHardcore: return "https://happyhardcore-high.rautemusik.fm/";
-	case RadioStationEnum::HardcorePower: return "https://hardcorepower.beheerstream.nl/8012/stream";
-	case RadioStationEnum::UkBass: return "https://www.ukbassradio.com/stream";
-	case RadioStationEnum::Phonk: return "https://stream.laut.fm/phonk";
-	case RadioStationEnum::LoFi: return "http://usa9.fastcast4u.com/proxy/jamz?mp=/1";
-	default: return nullptr;
-	}
+	return uStation < aRadioStations.size() ? aRadioStations[uStation].m_sUrl : nullptr;
 }
 
 const char* RadioStationName(size_t uStation)
 {
-	switch (uStation)
-	{
-	case RadioStationEnum::DnB: return "Drum and bass";
-	case RadioStationEnum::Jungle: return "Jungle";
-	case RadioStationEnum::LiquidDnB: return "Liquid DnB";
-	case RadioStationEnum::Hardcore: return "Hardcore";
-	case RadioStationEnum::Techno: return "Techno";
-	case RadioStationEnum::ClassicRap: return "Classic rap";
-	case RadioStationEnum::Vaporwave: return "Vaporwave";
-	case RadioStationEnum::NonStopFm: return "NonStop FM";
-	case RadioStationEnum::Tekk: return "Tekk";
-	case RadioStationEnum::Underground: return "Underground";
-	case RadioStationEnum::TheBeat: return "The Beat 102.7";
-	case RadioStationEnum::Frenchcore: return "Frenchcore";
-	case RadioStationEnum::Gabber: return "Gabber";
-	case RadioStationEnum::Hardstyle: return "Q-dance";
-	case RadioStationEnum::Harder: return "Harder";
-	case RadioStationEnum::HappyHardcore: return "Happy hardcore";
-	case RadioStationEnum::HardcorePower: return "Hardcore Power";
-	case RadioStationEnum::UkBass: return "UK Bass";
-	case RadioStationEnum::Phonk: return "Phonk";
-	case RadioStationEnum::LoFi: return "Lo-fi";
-	default: return "No station tuned";
-	}
+	return uStation < aRadioStations.size() ? aRadioStations[uStation].m_sName : "No station tuned";
 }
 
 const char* const* RadioStationNames()
 {
-	static const char* aNames[RadioStationEnum::Count] = {};
-	if (!aNames[0])
+	static constexpr auto aNames = []
 	{
-		for (size_t i = 0; i < RadioStationEnum::Count; i++)
-			aNames[i] = RadioStationName(i);
-	}
-	return aNames;
+		std::array<const char*, aRadioStations.size()> aResult{};
+		for (size_t i = 0; i < aResult.size(); i++)
+			aResult[i] = aRadioStations[i].m_sName;
+		return aResult;
+	}();
+	return aNames.data();
 }
 
 bool CRadio::Startup()

@@ -3,27 +3,40 @@
 #include "../Easings/Easings.h"
 #include "../Menu/Components.h"
 #include <ImGui/imgui_internal.h>
+#include <algorithm>
 
 #define EASE_IN Ease::OutCubic
 #define EASE_OUT Ease::OutCubic
 #define EASE_Y Ease::InOutCubic
 
+static void PruneExpired(std::deque<Notification_t>& vNotifications, double dTime)
+{
+	std::erase_if(vNotifications, [dTime](const Notification_t& tNotification)
+	{
+		return tNotification.m_flCreateTime + tNotification.m_flLifeTime + tNotification.m_flPanTime * 3 < dTime;
+	});
+}
+
 void CNotifications::Add(const std::string& sText, const char* sIcon, Color_t tColor, float flLifeTime, float flPanTime)
 {
-	float flTime = SDK::PlatFloatTime();
-	m_vNotifications.emplace_back(sText, sIcon, flTime, flLifeTime, flPanTime, tColor);
-	if (m_vNotifications.size() > Vars::Logging::MaxNotifications.Value)
+	const double dTime = SDK::PlatFloatTime();
+	PruneExpired(m_vNotifications, dTime);
+	m_vNotifications.emplace_back(sText, sIcon, dTime, flLifeTime, flPanTime, tColor);
+	const size_t uMaxNotifications = size_t(std::clamp(Vars::Logging::MaxNotifications.Value, 1, 10));
+	if (m_vNotifications.size() > uMaxNotifications)
 	{
-		for (int i = 0; i < m_vNotifications.size() - Vars::Logging::MaxNotifications.Value; i++)
+		for (size_t i = 0; i < m_vNotifications.size() - uMaxNotifications; i++)
 		{
 			auto& tNotification = m_vNotifications[i];
 			if (!tNotification.m_flLifeTime)
 				continue;
 
-			tNotification.m_flCreateTime = flTime - tNotification.m_flPanTime;
+			tNotification.m_flCreateTime = dTime - tNotification.m_flPanTime;
 			tNotification.m_flLifeTime = 0.f;
 		}
 	}
+	while (m_vNotifications.size() > uMaxNotifications * 2)
+		m_vNotifications.pop_front();
 }
 
 void CNotifications::Add(const std::string& sText, Color_t tColor, float flLifeTime, float flPanTime)
@@ -70,13 +83,8 @@ void CNotifications::Draw()
 {
 	using namespace ImGui;
 
-	for (auto it = m_vNotifications.begin(); it != m_vNotifications.end();)
-	{
-		if (it->m_flCreateTime + it->m_flLifeTime + it->m_flPanTime * 3 < SDK::PlatFloatTime())
-			it = m_vNotifications.erase(it);
-		else
-			++it;
-	}
+	const double dTime = SDK::PlatFloatTime();
+	PruneExpired(m_vNotifications, dTime);
 	if (m_vNotifications.empty())
 		return;
 
@@ -92,20 +100,19 @@ void CNotifications::Draw()
 		float x = ShouldReverseX() ? GetIO().DisplaySize.x - H::Draw.Scale(8) - w : H::Draw.Scale(8);
 
 		float flEaseX = 1.f, flEaseY = 1.f;
-		float flTime = SDK::PlatFloatTime();
-		float flCreate = tNotification.m_flCreateTime;
+		const double dCreate = tNotification.m_flCreateTime;
 		float flPan = tNotification.m_flPanTime;
 		float flLife = tNotification.m_flLifeTime + flPan * 2;
 		if (flPan)
 		{
-			if (float flDelta = flTime - flCreate; flDelta < flPan)
+			if (float flDelta = float(dTime - dCreate); flDelta < flPan)
 				flEaseX = EASE_IN(Math::RemapVal(flDelta, 0.f, flPan, 0.f, 1.f));
-			else if (float flDelta = flCreate + flLife - flTime; flDelta < flPan)
+			else if (float flDelta = float(dCreate + flLife - dTime); flDelta < flPan)
 				flEaseX = EASE_OUT(Math::RemapVal(flDelta, 0.f, flPan, 0.f, 1.f));
-			if (float flDelta = flCreate + flLife + flPan - flTime; flDelta < flPan)
+			if (float flDelta = float(dCreate + flLife + flPan - dTime); flDelta < flPan)
 				flEaseY = EASE_Y(Math::RemapVal(flDelta, 0.f, flPan, 0.f, 1.f));
 		}
-		flLife = Math::RemapVal(flCreate + flLife - flPan - flTime, 0.f, flLife, 0.f, 1.f);
+		flLife = Math::RemapVal(float(dCreate + flLife - flPan - dTime), 0.f, flLife, 0.f, 1.f);
 
 		x -= (w + H::Draw.Scale(8)) * (1.f - flEaseX) * X();
 

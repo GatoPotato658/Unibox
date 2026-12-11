@@ -3794,7 +3794,8 @@ void CMenu::AddDraggable(const char* sLabel, ConfigVar<DragBox_t>& tVar, bool bS
 	if (flAnim < 1.0f)
 		iFlags |= ImGuiWindowFlags_NoInputs;
 
-	if (Begin(sLabel, nullptr, iFlags))
+	const bool bBegun = Begin(sLabel, nullptr, iFlags);
+	if (bBegun)
 	{
 		ImVec2 vWindowPos = GetWindowPos();
 
@@ -3810,13 +3811,12 @@ void CMenu::AddDraggable(const char* sLabel, ConfigVar<DragBox_t>& tVar, bool bS
 		const ImVec2 vLabelSize = pFont->CalcTextSizeA(flFont, FLT_MAX, 0.f, sLabel);
 		GetWindowDrawList()->AddText(pFont, flFont, vWindowPos + ImVec2(floorf((vSize.x - vLabelSize.x) * 0.5f), floorf((vSize.y - vLabelSize.y) * 0.5f)), FadeColor(F::Render.Active), sLabel);
 
-		End();
-
-		if (flAnim < 1.0f)
-		{
-			if (ImGuiWindow* pWindow = FindWindowByName(sLabel))
-				TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
-		}
+	}
+	End();
+	if (bBegun && flAnim < 1.0f)
+	{
+		if (ImGuiWindow* pWindow = FindWindowByName(sLabel))
+			TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
 	}
 	PopStyleVar(3);
 	PopStyleColor();
@@ -3860,7 +3860,8 @@ void CMenu::AddResizableDraggable(const char* sLabel, ConfigVar<WindowBox_t>& tV
 	if (flAnim < 1.0f)
 		iFlags |= ImGuiWindowFlags_NoInputs;
 
-	if (Begin(sLabel, nullptr, iFlags))
+	const bool bBegun = Begin(sLabel, nullptr, iFlags);
+	if (bBegun)
 	{
 		ImVec2 vWindowPos = GetWindowPos();
 		ImVec2 vWinSize = GetWindowSize();
@@ -3876,13 +3877,12 @@ void CMenu::AddResizableDraggable(const char* sLabel, ConfigVar<WindowBox_t>& tV
 		const ImVec2 vLabelSize = FCalcTextSize(sLabel);
 		GetWindowDrawList()->AddText(vWindowPos + ImVec2(floorf((vWinSize.x - vLabelSize.x) * 0.5f), floorf((vWinSize.y - vLabelSize.y) * 0.5f)), FadeColor(F::Render.Active), sLabel);
 
-		End();
-
-		if (flAnim < 1.0f)
-		{
-			if (ImGuiWindow* pWindow = FindWindowByName(sLabel))
-				TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
-		}
+	}
+	End();
+	if (bBegun && flAnim < 1.0f)
+	{
+		if (ImGuiWindow* pWindow = FindWindowByName(sLabel))
+			TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
 	}
 	PopStyleVar(2);
 	PopStyleColor();
@@ -4051,7 +4051,8 @@ void CMenu::DrawBinds()
 	if (flAnim < 1.0f)
 		iWindowFlags |= ImGuiWindowFlags_NoInputs;
 
-	if (Begin("Binds", nullptr, iWindowFlags))
+	const bool bBegun = Begin("Binds", nullptr, iWindowFlags);
+	if (bBegun)
 	{
 		const ImVec2 vWindowPos = GetWindowPos();
 
@@ -4123,13 +4124,12 @@ void CMenu::DrawBinds()
 			i++;
 		}
 
-		End();
-
-		if (flAnim < 1.0f)
-		{
-			if (ImGuiWindow* pWindow = FindWindowByName("Binds"))
-				TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
-		}
+	}
+	End();
+	if (bBegun && flAnim < 1.0f)
+	{
+		if (ImGuiWindow* pWindow = FindWindowByName("Binds"))
+			TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
 	}
 	PopStyleVar();
 }

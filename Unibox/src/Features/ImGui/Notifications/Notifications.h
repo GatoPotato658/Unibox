@@ -5,7 +5,7 @@ struct Notification_t
 {
 	std::string m_sText = "";
 	const char* m_sIcon = nullptr;
-	float m_flCreateTime = 0.f;
+	double m_flCreateTime = 0.0;
 	float m_flLifeTime = 0.f;
 	float m_flPanTime = 0.f;
 

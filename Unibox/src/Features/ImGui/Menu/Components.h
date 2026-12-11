@@ -292,33 +292,34 @@ namespace ImGui
 
 	inline bool FMDropdown(const char* sLabel, std::vector<std::pair<std::string, ChamsMaterial_t>>* pVar, int iFlags = FDropdownEnum::None, int iSizeOffset = 0, bool* pHovered = nullptr)
 	{
-		std::vector<Material_t> vMaterials;
-		for (auto& tMaterial : F::Materials.m_mMaterials | std::views::values)
+		std::vector<const Material_t*> vMaterials;
+		vMaterials.reserve(F::Materials.m_mMaterials.size());
+		for (const auto& tMaterial : F::Materials.m_mMaterials | std::views::values)
 		{
 			if (FNV1A::Hash32(tMaterial.m_sName.c_str()) != FNV1A::Hash32Const("None"))
-				vMaterials.push_back(tMaterial);
+				vMaterials.push_back(&tMaterial);
 		}
 
-		std::sort(vMaterials.begin(), vMaterials.end(), [&](const auto& a, const auto& b) -> bool
+		std::sort(vMaterials.begin(), vMaterials.end(), [&](const Material_t* a, const Material_t* b) -> bool
 		{
-			if (a.m_iEffect || b.m_iEffect)
-				return a.m_iEffect != b.m_iEffect && (!a.m_iEffect || (b.m_iEffect && a.m_iEffect < b.m_iEffect));
+			if (a->m_iEffect || b->m_iEffect)
+				return a->m_iEffect != b->m_iEffect && (!a->m_iEffect || (b->m_iEffect && a->m_iEffect < b->m_iEffect));
 
 			// keep locked materials higher
-			if (a.m_bLocked && !b.m_bLocked)
+			if (a->m_bLocked && !b->m_bLocked)
 				return true;
-			if (!a.m_bLocked && b.m_bLocked)
+			if (!a->m_bLocked && b->m_bLocked)
 				return false;
 
-			return a.m_sName < b.m_sName;
+			return a->m_sName < b->m_sName;
 		});
 
 		std::vector<std::string> vEntries = { "Original" };
 		std::vector<int> vEffects = { 0 };
-		for (auto& pair : vMaterials)
+		for (const Material_t* pMaterial : vMaterials)
 		{
-			vEntries.push_back(pair.m_sName.c_str());
-			vEffects.push_back(pair.m_iEffect);
+			vEntries.push_back(pMaterial->m_sName.c_str());
+			vEffects.push_back(pMaterial->m_iEffect);
 		}
 
 		bool bReturn = false;

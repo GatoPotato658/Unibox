@@ -48,7 +48,7 @@ private:
 		float m_flGain = 0.f;
 		float m_flGoal = 0.f;
 		float m_flStep = 0.f;
-		uint32_t m_uStepsLeft = 0;
+		uint64_t m_uStepsLeft = 0;
 	};
 
 	size_t OpenLocked(uint32_t uSampleRate, AudioRenderFunction fRender, void* pUser, float flVolume);

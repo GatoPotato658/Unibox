@@ -21,7 +21,6 @@ namespace Log
 			std::filesystem::path directory;
 			std::filesystem::path filePath;
 			FILE* file = nullptr;
-			bool initialized = false;
 			bool sessionWritten = false;
 		};
 
@@ -79,7 +78,6 @@ namespace Log
 			}
 
 			tState.file = _wfsopen(tState.filePath.c_str(), L"a", _SH_DENYNO);
-			tState.initialized = true;
 		}
 
 		void WriteSessionBannerLocked(State& tState)
@@ -180,7 +178,6 @@ namespace Log
 			tState.file = _wfsopen(tState.filePath.c_str(), L"w", _SH_DENYNO);
 			if (!tState.file)
 				return false;
-			tState.initialized = true;
 			tState.sessionWritten = false;
 			WriteSessionBannerLocked(tState);
 			return true;
@@ -234,7 +231,7 @@ namespace Log
 
 			auto& tState = GetState();
 			std::lock_guard tLock(tState.mutex);
-			if (!tState.initialized)
+			if (!tState.file)
 			{
 				OpenLogFileLocked(tState, true);
 				WriteSessionBannerLocked(tState);

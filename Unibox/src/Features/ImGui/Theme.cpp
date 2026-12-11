@@ -6,7 +6,7 @@
 #include "Fonts/MaterialDesign/IconDefinitions.h"
 #include "Fonts/MaterialDesign/MaterialIcons.h"
 #include <algorithm>
-#include <windows.h>
+#include <cmath>
 
 static ImVec4 Tint(const ImVec4& tColor, float flAlpha)
 {
@@ -87,53 +87,36 @@ void CMenuTheme::LoadColors(const ThemeInput_t& tInput)
 static void MergeFallback(ImFontAtlas* pAtlas, float flSize)
 {
 	static const char* s_vFallbacks[] = { R"(C:\Windows\Fonts\segoeui.ttf)", R"(C:\Windows\Fonts\arial.ttf)", R"(C:\Windows\Fonts\tahoma.ttf)" };
-	for (const char* sPath : s_vFallbacks)
-	{
-		if (GetFileAttributesA(sPath) == INVALID_FILE_ATTRIBUTES)
-			continue;
-
-		ImFontConfig tConfig;
-		tConfig.MergeMode = true;
-		tConfig.OversampleH = 2;
-		tConfig.Flags |= ImFontFlags_NoLoadError;
-		pAtlas->AddFontFromFileTTF(sPath, flSize, &tConfig);
-		return;
-	}
-}
-
-static ImFont* AddRubik(ImFontAtlas* pAtlas, const unsigned int* pData, unsigned int uSize, float flSize)
-{
 	ImFontConfig tConfig;
-	tConfig.OversampleH = 2;
-	tConfig.FontDataOwnedByAtlas = false;
-	ImFont* pFont = pAtlas->AddFontFromMemoryTTF(const_cast<unsigned int*>(pData), int(uSize), flSize, &tConfig);
-	MergeFallback(pAtlas, flSize);
-	return pFont;
-}
-
-static ImFont* AddCustom(ImFontAtlas* pAtlas, const std::string& sPath, float flSize)
-{
-	const DWORD dwAttributes = GetFileAttributesA(sPath.c_str());
-	if (dwAttributes == INVALID_FILE_ATTRIBUTES || dwAttributes & FILE_ATTRIBUTE_DIRECTORY)
-		return nullptr;
-
-	ImFontConfig tConfig;
+	tConfig.MergeMode = true;
 	tConfig.OversampleH = 2;
 	tConfig.Flags |= ImFontFlags_NoLoadError;
-	ImFont* pFont = pAtlas->AddFontFromFileTTF(sPath.c_str(), flSize, &tConfig);
-	if (pFont)
-		MergeFallback(pAtlas, flSize);
-	return pFont;
+	for (const char* sPath : s_vFallbacks)
+	{
+		if (pAtlas->AddFontFromFileTTF(sPath, flSize, &tConfig))
+			return;
+	}
 }
 
 static ImFont* AddMenuFont(ImFontAtlas* pAtlas, const std::string& sCustomFont, const unsigned int* pData, unsigned int uSize, float flSize)
 {
+	ImFontConfig tConfig;
+	tConfig.OversampleH = 2;
+	ImFont* pFont = nullptr;
 	if (!sCustomFont.empty())
 	{
-		if (ImFont* pFont = AddCustom(pAtlas, sCustomFont, flSize))
-			return pFont;
+		tConfig.Flags |= ImFontFlags_NoLoadError;
+		pFont = pAtlas->AddFontFromFileTTF(sCustomFont.c_str(), flSize, &tConfig);
 	}
-	return AddRubik(pAtlas, pData, uSize, flSize);
+	if (!pFont)
+	{
+		tConfig.Flags &= ~ImFontFlags_NoLoadError;
+		tConfig.FontDataOwnedByAtlas = false;
+		pFont = pAtlas->AddFontFromMemoryTTF(const_cast<unsigned int*>(pData), int(uSize), flSize, &tConfig);
+	}
+	if (pFont)
+		MergeFallback(pAtlas, flSize);
+	return pFont;
 }
 
 void CMenuTheme::LoadFonts(ImFontAtlas* pAtlas, float flScale, const std::string& sCustomFont)
