@@ -420,7 +420,7 @@ void CGroups::Store(CTFPlayer* pLocal)
 		std::scoped_lock tBindsLock(F::Binds.m_mMutex);
 		auto tGroupsLock = LockEditable();
 		pRuntime->m_vGroups = m_vGroups;
-		pRuntime->m_iActiveGroups = static_cast<unsigned int>(Vars::Overlay::ActiveGroups.Value);
+		pRuntime->m_iActiveGroups = static_cast<unsigned int>(Vars::ESP::ActiveGroups.Value);
 	}
 	if (!pLocal || !GroupsActive(*pRuntime))
 	{
@@ -440,15 +440,15 @@ void CGroups::Store(CTFPlayer* pLocal)
 
 		const auto& tGroup = pRuntime->m_vGroups[i];
 		aGroups[iActiveCount++] = &tGroup;
-		if (tGroup.m_tOverlay.Draw || tGroup.m_bOffscreenArrows
+		if (tGroup.m_tESP.Draw || tGroup.m_bOffscreenArrows
 			|| (tGroup.m_iTrajectory & TrajectoryEnum::Enabled)
 			|| (tGroup.m_iSightlines & SightlinesEnum::Enabled))
 			bAnyEntityVisuals = true;
-		if (tGroup.m_tModelStyle(false) || tGroup.m_tGlow()
-			|| ((tGroup.m_iRecords & RecordsEnum::Enabled) && (tGroup.m_tRecordsStyle(false) || tGroup.m_tRecordsGlow())))
+		if (tGroup.m_tChams(false) || tGroup.m_tGlow()
+			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow())))
 			bAnyModelVisuals = true;
-		if (tGroup.m_tModelStyle() || tGroup.m_tGlow()
-			|| ((tGroup.m_iRecords & RecordsEnum::Enabled) && (tGroup.m_tRecordsStyle(false) || tGroup.m_tRecordsGlow())))
+		if (tGroup.m_tChams() || tGroup.m_tGlow()
+			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow())))
 			bAnyModelConsumers = true;
 	}
 	bAnyModelVisuals &= bAnyModelConsumers;
@@ -595,9 +595,9 @@ bool CGroups::GroupsActive(const RuntimeGroups_t& tGroups) const
 			continue;
 
 		const auto& tGroup = tGroups.m_vGroups[i];
-		if (tGroup.m_tOverlay.Draw || tGroup.m_tModelStyle(false) || tGroup.m_tGlow()
+		if (tGroup.m_tESP.Draw || tGroup.m_tChams(false) || tGroup.m_tGlow()
 			|| tGroup.m_bOffscreenArrows || tGroup.m_bPickupTimer
-			|| ((tGroup.m_iRecords & RecordsEnum::Enabled) && (tGroup.m_tRecordsStyle(false) || tGroup.m_tRecordsGlow()))
+			|| ((tGroup.m_iBacktrack & BacktrackEnum::Enabled) && (tGroup.m_tBacktrackChams(false) || tGroup.m_tBacktrackGlow()))
 			|| (tGroup.m_iTrajectory & TrajectoryEnum::Enabled)
 			|| (tGroup.m_iSightlines & SightlinesEnum::Enabled))
 			return true;
@@ -619,7 +619,7 @@ void CGroups::UpdateValues()
 		&& std::equal(m_vGroups.begin(), m_vGroups.end(), m_vGroupNames.begin(),
 			[](const Group_t& tGroup, const std::string& sName) { return tGroup.m_sName == sName; }))
 		return;
-	auto& vValues = Vars::Overlay::ActiveGroups.m_vValues;
+	auto& vValues = Vars::ESP::ActiveGroups.m_vValues;
 	vValues.clear();
 	m_vGroupNames.clear();
 	m_vGroupNames.reserve(MAX_GROUPS);

@@ -3,7 +3,7 @@
 #ifndef TEXTMODE
 
 #include "../../Binds/Binds.h"
-#include "../Overlay/Overlay.h"
+#include "../ESP/ESP.h"
 #include "../../ImGui/Menu/BindWidgets.h"
 #include "../../NavBot/Map.h"
 

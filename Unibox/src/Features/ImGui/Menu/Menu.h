@@ -19,7 +19,7 @@ class CMenu
 private:
 	void DrawMenu();
 
-	void MenuOverlay();
+	void MenuESP();
 	void MenuAnticheat(int iTab);
 	void MenuLogs(int iTab);
 	void MenuSkins(int iTab);

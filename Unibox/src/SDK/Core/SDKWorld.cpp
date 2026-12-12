@@ -1,6 +1,6 @@
 #include "../SDK.h"
 
-#include "../../Features/Aim/AimProjectile/ProjProfiler.h"
+#include "../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 
 bool SDK::W2S(const Vec3& vOrigin, Vec3& vScreen, bool bAlways)
 {

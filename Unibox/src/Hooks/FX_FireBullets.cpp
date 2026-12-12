@@ -1,9 +1,9 @@
 #include "../SDK/SDK.h"
 
-#include "../Features/Records/Records.h"
+#include "../Features/Backtrack/Backtrack.h"
 #include "../Features/CheatDetection/CheatDetection.h"
-#include "../Features/SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
-#include "../Features/PoseSolver/PoseSolver.h"
+#include "../Features/NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
+#include "../Features/Resolver/Resolver.h"
 #include <bit>
 
 
@@ -17,11 +17,11 @@ MAKE_HOOK(FX_FireBullets, S::FX_FireBullets(), void,
 
 	if (iPlayer != I::EngineClient->GetLocalPlayer())
 	{
-		F::Records.ReportShot(iPlayer);
+		F::Backtrack.ReportShot(iPlayer);
 		F::CheatDetection.OnFireBullets(iPlayer);
 	}
-	else if (Vars::Aim::General::SpreadFix.Value && !F::SpreadFixHitscan.UsesClientSeed() && dwRetAddr == dwDesired)
-		iSeed = F::SpreadFixHitscan.m_iSeed;
+	else if (Vars::Aimbot::General::NoSpread.Value && !F::NoSpreadHitscan.UsesClientSeed() && dwRetAddr == dwDesired)
+		iSeed = F::NoSpreadHitscan.m_iSeed;
 
 	return CALL_ORIGINAL(pWpn, iPlayer, vecOrigin, vecAngles, iWeapon, iMode, iSeed, flSpread, flDamage, bCritical);
 }
@@ -33,7 +33,7 @@ MAKE_HOOK(FX_FireBullets_Server, S::FX_FireBullets_Server(), void,
 {
 	DEBUG_RETURN(FX_FireBullets_Server, pWpn, iPlayer, vecOrigin, vecAngles, iWeapon, iMode, iSeed, flSpread, flDamage, bCritical);
 
-	if (Vars::Aim::General::SpreadFix.Value)
+	if (Vars::Aimbot::General::NoSpread.Value)
 		SDK::Output("FX_FireBullets", std::format("{}", iSeed).c_str(), { 0, 255, 0 });
 	return CALL_ORIGINAL(pWpn, iPlayer, vecOrigin, vecAngles, iWeapon, iMode, iSeed, flSpread, flDamage, bCritical);
 }

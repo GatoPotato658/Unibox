@@ -1,20 +1,20 @@
 #include "../SDK/SDK.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/Visuals/Overlay/Overlay.h"
+#include "../Features/Visuals/ESP/ESP.h"
 #include "../Features/Visuals/OffscreenArrows/OffscreenArrows.h"
 #include "../Features/Visuals/CameraWindow/CameraWindow.h"
 #include "../Features/Visuals/Visuals.h"
 #include "../Features/Visuals/Hitmarker/Hitmarker.h"
-#include "../Features/Records/Records.h"
-#include "../Features/Aim/Aim.h"
-#include "../Features/PManip/Desync/Desync.h"
+#include "../Features/Backtrack/Backtrack.h"
+#include "../Features/Aimbot/Aimbot.h"
+#include "../Features/PacketManip/AntiAim/AntiAim.h"
 #include "../Features/NavBot/NavRender.h"
 #include "../Features/Misc/AutoQueue/AutoQueue.h"
 #include "../Features/Misc/AutoTranslate/AutoTranslate.h"
 #include "../Features/Visuals/Materials/Materials.h"
 #include "../Features/Debug/Debug.h"
-#include "../Features/Aim/AimProjectile/ProjProfiler.h"
+#include "../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 #ifndef TEXTMODE
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
 #endif
@@ -51,10 +51,10 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 		{
 			CTFPlayer* pCacheFor = SDK::TakingScreenshot() ? nullptr : pLocal;
 			{
-				PERF_SCOPE("Overlay.CacheDrawInfo");
-				F::Overlay.CacheDrawInfo(pCacheFor);
+				PERF_SCOPE("ESP.CacheDrawInfo");
+				F::ESP.CacheDrawInfo(pCacheFor);
 			}
-			{ PERF_SCOPE("Aim.CacheDrawInfo"); F::Aim.CacheDrawInfo(pCacheFor); }
+			{ PERF_SCOPE("Aimbot.CacheDrawInfo"); F::Aimbot.CacheDrawInfo(pCacheFor); }
 			{ PERF_SCOPE("Visuals.CacheBestAimPos"); F::Visuals.CacheBestAimPos(pCacheFor); }
 			{ PERF_SCOPE("Hitmarker.CacheDrawInfo"); F::Hitmarker.CacheDrawInfo(pCacheFor); }
 		}
@@ -70,7 +70,7 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 			H::Draw.Start(true);
 			if (pLocal)
 			{
-				{ PERF_SCOPE("Desync.Draw"); F::Desync.Draw(pLocal); }
+				{ PERF_SCOPE("AntiAim.Draw"); F::AntiAim.Draw(pLocal); }
 				{ PERF_SCOPE("Visuals.DrawPickupTimers"); F::Visuals.DrawPickupTimers(); }
 				{ PERF_SCOPE("OffscreenArrows.Draw"); F::OffscreenArrows.Draw(pLocal); }
 

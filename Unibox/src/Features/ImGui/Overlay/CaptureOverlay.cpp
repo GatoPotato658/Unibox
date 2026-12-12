@@ -192,8 +192,8 @@ void CCaptureOverlay::NotifyUnavailable(const char* sReason)
 	if (m_bNotified)
 		return;
 	m_bNotified = true;
-	const std::string sMessage = std::format("Privacy mode off: {}. Windowed mode is required for capture exclusion.", sReason);
-	SDK::Output("Privacy", sMessage.c_str(), { 255, 190, 120, 255 }, OUTPUT_CONSOLE | OUTPUT_DEBUG | OUTPUT_CHAT);
+	const std::string sMessage = std::format("Anti-OBS off: {}. Windowed mode is required for capture exclusion.", sReason);
+	SDK::Output("Anti-OBS", sMessage.c_str(), { 255, 190, 120, 255 }, OUTPUT_CONSOLE | OUTPUT_DEBUG | OUTPUT_CHAT);
 }
 
 void CCaptureOverlay::SetVisible(bool bVisible)

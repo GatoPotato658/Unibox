@@ -1,7 +1,7 @@
 #include "NavBotJobs.h"
 #include "../Objectives.h"
 #include "../TFConstants.h"
-#include "../../Aim/AimGlobal/AimGlobal.h"
+#include "../../Aimbot/AimbotGlobal/AimbotGlobal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -112,11 +112,11 @@ static int GetAutoEngieFlag(CBaseObject* pBuilding)
 	switch (pBuilding->GetClassID())
 	{
 	case ETFClassID::CObjectSentrygun:
-		return Vars::Aim::AutoEngie::AutoRepairEnum::Sentry;
+		return Vars::Aimbot::AutoEngie::AutoRepairEnum::Sentry;
 	case ETFClassID::CObjectDispenser:
-		return Vars::Aim::AutoEngie::AutoRepairEnum::Dispenser;
+		return Vars::Aimbot::AutoEngie::AutoRepairEnum::Dispenser;
 	case ETFClassID::CObjectTeleporter:
-		return Vars::Aim::AutoEngie::AutoRepairEnum::Teleporter;
+		return Vars::Aimbot::AutoEngie::AutoRepairEnum::Teleporter;
 	default:
 		return 0;
 	}
@@ -130,11 +130,11 @@ static int GetUpgradeTargetLevel(CBaseObject* pBuilding)
 	switch (pBuilding->GetClassID())
 	{
 	case ETFClassID::CObjectSentrygun:
-		return Vars::Aim::AutoEngie::AutoUpgradeSentryLVL.Value;
+		return Vars::Aimbot::AutoEngie::AutoUpgradeSentryLVL.Value;
 	case ETFClassID::CObjectDispenser:
-		return Vars::Aim::AutoEngie::AutoUpgradeDispenserLVL.Value;
+		return Vars::Aimbot::AutoEngie::AutoUpgradeDispenserLVL.Value;
 	case ETFClassID::CObjectTeleporter:
-		return Vars::Aim::AutoEngie::AutoUpgradeTeleporterLVL.Value;
+		return Vars::Aimbot::AutoEngie::AutoUpgradeTeleporterLVL.Value;
 	default:
 		return 0;
 	}
@@ -245,10 +245,10 @@ static void AimAtPoint(CUserCmd* pCmd, CTFPlayer* pLocal, int iEntIdx, const Vec
 		return;
 
 	const Vec3 vAngle = Math::CalcAngle(pLocal->GetEyePosition(), vTarget);
-	if (Vars::Aim::General::AimType.Value == Vars::Aim::General::AimTypeEnum::Natural)
+	if (Vars::Aimbot::General::AimType.Value == Vars::Aimbot::General::AimTypeEnum::LegitForBots)
 	{
-		F::BotUtils.AimNatural(pLocal, pCmd, iEntIdx, vAngle);
-		if (bFire && F::BotUtils.IsNaturalAimReady(iEntIdx))
+		F::BotUtils.AimLegit(pLocal, pCmd, iEntIdx, vAngle);
+		if (bFire && F::BotUtils.IsLegitAimReady(iEntIdx))
 			pCmd->buttons |= IN_ATTACK;
 		return;
 	}
@@ -285,7 +285,7 @@ bool CNavBotEngineer::BuildingNeedsToBeSmacked(CBaseObject* pBuilding)
 	if (!iFlag)
 		return false;
 
-	if (Vars::Aim::AutoEngie::AutoRepair.Value & iFlag)
+	if (Vars::Aimbot::AutoEngie::AutoRepair.Value & iFlag)
 	{
 		if (pBuilding->m_iHealth() < pBuilding->m_iMaxHealth())
 			return true;
@@ -300,7 +300,7 @@ bool CNavBotEngineer::BuildingNeedsToBeSmacked(CBaseObject* pBuilding)
 	}
 
 	if (!pBuilding->m_bMiniBuilding()
-		&& (Vars::Aim::AutoEngie::AutoUpgrade.Value & iFlag)
+		&& (Vars::Aimbot::AutoEngie::AutoUpgrade.Value & iFlag)
 		&& pBuilding->m_iUpgradeLevel() < GetUpgradeTargetLevel(pBuilding))
 		return true;
 
@@ -646,7 +646,7 @@ bool CNavBotEngineer::RescueBuilding(CUserCmd* pCmd, CTFPlayer* pLocal, CBaseObj
 	if (G::AmmoInSlot[SLOT_PRIMARY].m_iClip <= 0)
 		return false;
 
-	if (!(Vars::Aim::AutoEngie::AutoRepair.Value & GetAutoEngieFlag(pBuilding)))
+	if (!(Vars::Aimbot::AutoEngie::AutoRepair.Value & GetAutoEngieFlag(pBuilding)))
 		return false;
 
 	if (pBuilding->m_iHealth() >= pBuilding->m_iMaxHealth())
@@ -796,9 +796,9 @@ int CNavBotEngineer::GetHelpNeed(CBaseObject* pBuilding)
 		iNeed |= HelpNeed_Construct;
 	if (pBuilding->m_bHasSapper())
 		iNeed |= HelpNeed_Sapper;
-	if (pBuilding->m_iHealth() < pBuilding->m_iMaxHealth() && Vars::Aim::AutoEngie::AutoRepair.Value & iKind)
+	if (pBuilding->m_iHealth() < pBuilding->m_iMaxHealth() && Vars::Aimbot::AutoEngie::AutoRepair.Value & iKind)
 		iNeed |= HelpNeed_Repair;
-	if (pBuilding->IsSentrygun() && Vars::Aim::AutoEngie::AutoRepair.Value & iKind)
+	if (pBuilding->IsSentrygun() && Vars::Aimbot::AutoEngie::AutoRepair.Value & iKind)
 	{
 		int iShells, iMaxShells, iRockets, iMaxRockets;
 		pBuilding->As<CObjectSentrygun>()->GetAmmoCount(iShells, iMaxShells, iRockets, iMaxRockets);
@@ -808,7 +808,7 @@ int CNavBotEngineer::GetHelpNeed(CBaseObject* pBuilding)
 
 	if (!pBuilding->m_bBuilding() && !pBuilding->m_bMiniBuilding()
 		&& pBuilding->m_iUpgradeLevel() < GetUpgradeTargetLevel(pBuilding)
-		&& Vars::Aim::AutoEngie::AutoUpgrade.Value & iKind)
+		&& Vars::Aimbot::AutoEngie::AutoUpgrade.Value & iKind)
 		iNeed |= HelpNeed_Upgrade;
 	return iNeed;
 }
@@ -853,7 +853,7 @@ bool CNavBotEngineer::CanHelpFriendlies(CTFPlayer* pLocal, ClosestEnemy_t& tClos
 	if (G::SavedDefIndexes[SLOT_MELEE] == Engi_t_TheGunslinger || pLocal->m_bCarryingObject())
 		return false;
 
-	if (!Vars::Aim::AutoEngie::AutoRepair.Value && !Vars::Aim::AutoEngie::AutoUpgrade.Value)
+	if (!Vars::Aimbot::AutoEngie::AutoRepair.Value && !Vars::Aimbot::AutoEngie::AutoUpgrade.Value)
 		return false;
 
 	if (!IsOwnSetupComplete(pLocal))
@@ -1795,7 +1795,7 @@ bool CNavBotEngineer::RunDefense(CUserCmd* pCmd, CTFPlayer* pLocal, ClosestEnemy
 		if (F::NavEngine.IsVectorVisibleNavigation(pLocal->GetEyePosition(), pThreat->GetCenter()))
 			AimAtPoint(pCmd, pLocal, pThreat->entindex(), pThreat->GetCenter(), true);
 		else
-			F::BotUtils.LookNatural(pLocal, pCmd, pThreat->GetCenter(), false, true);
+			F::BotUtils.LookLegit(pLocal, pCmd, pThreat->GetCenter(), false, true);
 		return true;
 	}
 

@@ -2,9 +2,9 @@
 #include "../Utils/Profiler/Profiler.h"
 
 #include "../Features/Ticks/Ticks.h"
-#include "../Features/Records/Records.h"
+#include "../Features/Backtrack/Backtrack.h"
 #include "../Features/Misc/Misc.h"
-#include "../Features/ACcompat/ACcompat.h"
+#include "../Features/AntiCheatCompatibility/AntiCheatCompatibility.h"
 
 
 MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
@@ -28,9 +28,9 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 			switch (FNV1A::Hash32(localCvar->Name))
 			{
 			case FNV1A::Hash32Const("cl_interp"):
-				if (F::Records.m_flSentInterp != -1.f)
-					strncpy_s(localCvar->Value, std::to_string(F::Records.m_flSentInterp).c_str(), MAX_OSPATH);
-				if (F::ACcompat.Active())
+				if (F::Backtrack.m_flSentInterp != -1.f)
+					strncpy_s(localCvar->Value, std::to_string(F::Backtrack.m_flSentInterp).c_str(), MAX_OSPATH);
+				if (F::AntiCheatCompatibility.Active())
 				{ try {
 					float flValue = std::stof(localCvar->Value);
 					flValue = std::clamp(flValue, 0.015152f, 0.1f);
@@ -40,7 +40,7 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 			case FNV1A::Hash32Const("cl_cmdrate"):
 				if (F::Misc.m_iWishCmdrate != -1)
 					strncpy_s(localCvar->Value, std::to_string(F::Misc.m_iWishCmdrate).c_str(), MAX_OSPATH);
-				if (F::ACcompat.Active())
+				if (F::AntiCheatCompatibility.Active())
 				{ try {
 					int iValue = std::stoi(localCvar->Value);
 					iValue = std::clamp(iValue, 10, 66);
@@ -48,7 +48,7 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 				} catch (...) {}; }
 				break;
 			case FNV1A::Hash32Const("cl_updaterate"):
-				if (F::ACcompat.Active())
+				if (F::AntiCheatCompatibility.Active())
 				{ try {
 					int iValue = std::stoi(localCvar->Value);
 					iValue = std::clamp(iValue, 10, 66);
@@ -60,10 +60,10 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 				strncpy_s(localCvar->Value, "1", MAX_OSPATH);
 				break;
 			case FNV1A::Hash32Const("name"):
-				if (F::ACcompat.Active())
+				if (F::AntiCheatCompatibility.Active())
 				{
 					std::string sName = localCvar->Value;
-					CACcompat::SanitizeString(sName);
+					CAntiCheatCompatibility::SanitizeString(sName);
 					strncpy_s(localCvar->Value, sName.c_str(), MAX_OSPATH);
 				}
 				break;
@@ -73,7 +73,7 @@ MAKE_HOOK(CNetChannel_SendNetMsg, S::CNetChannel_SendNetMsg(), bool,
 	}
 	case clc_RespondCvarValue:
 	{
-		F::ACcompat.RespondCvarValue(msg);
+		F::AntiCheatCompatibility.RespondCvarValue(msg);
 		break;
 	}
 	case clc_VoiceData:

@@ -6,7 +6,7 @@ MAKE_HOOK(CTFPlayerInventory_VerifyChangedLoadoutsAreValid, S::CTFPlayerInventor
 {
 	DEBUG_RETURN(CTFPlayerInventory_VerifyChangedLoadoutsAreValid, rcx);
 
-	if (!Vars::Misc::Overrides::EquipRegionUnlock.Value)
+	if (!Vars::Misc::Exploits::EquipRegionUnlock.Value)
 		CALL_ORIGINAL(rcx);
 }
 
@@ -15,7 +15,7 @@ MAKE_HOOK(GenerateEquipRegionConflictMask, S::GenerateEquipRegionConflictMask(),
 {
 	DEBUG_RETURN(GenerateEquipRegionConflictMask, iClass, iUpToSlot, iIgnoreSlot);
 
-	if (Vars::Misc::Overrides::EquipRegionUnlock.Value)
+	if (Vars::Misc::Exploits::EquipRegionUnlock.Value)
 		return 0;
 
 	return CALL_ORIGINAL(iClass, iUpToSlot, iIgnoreSlot);
@@ -29,7 +29,7 @@ MAKE_HOOK(CTFInventoryManager_GetItemInLoadoutForClass, S::CTFInventoryManager_G
 	const auto dwRetAddr = uintptr_t(_ReturnAddress());
 	const auto dwDesired = S::CEquipSlotItemSelectionPanel_UpdateModelPanelsForSelection_GetItemInLoadoutForClass_Call();
 
-	if (dwRetAddr == dwDesired && Vars::Misc::Overrides::EquipRegionUnlock.Value)
+	if (dwRetAddr == dwDesired && Vars::Misc::Exploits::EquipRegionUnlock.Value)
 		return nullptr;
 
 	return CALL_ORIGINAL(rcx, iClass, iSlot, pID);

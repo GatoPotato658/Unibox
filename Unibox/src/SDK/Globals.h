@@ -239,9 +239,9 @@ namespace G
 	inline bool SilentAngles = false;
 	inline bool PSilentAngles = false;
 
-	inline bool Desync = false;
+	inline bool AntiAim = false;
 	inline bool Choking = false;
-	inline bool AimSteering = false;
+	inline bool AimbotSteering = false;
 
 	inline bool UpdatingAnims = false;
 	inline void* IgnoreDisguiseShared = nullptr;

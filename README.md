@@ -78,7 +78,7 @@
   -->
 - **Misc**
   - Radio: listen to music while playing
-  - Records to crosshair (Performs `tick_count` manipulations on manual shots allowing to hit saved player records)
+  - Backtrack to crosshair (Performs `tick_count` manipulations on manual shots allowing to hit backtrack records)
   - Auto engineer building repair/upgrade
   - Auto class select
   - Auto disguise (disguises as a random class if not disguised already)
@@ -89,7 +89,7 @@
   - Random class (interval and exclusion list) and autojoin class
   - Kill say and chat spam extras (team chat, randomize, auto reply, vote kick reply)
   - Micspam, noise spam and callvote spam
-  - Desync: anti-overlap and taunt spin
+  - Anti-aim: anti-overlap and taunt spin
   - Auto queue extras: auto casual join, auto competitive queue, BootCamp queue, only uncompleted MannUp missions, auto abandon if no navmesh, queue delay, profile stalker, auto dump profiles
   - MvM extras: auto abandon Mann Up, Buybot auto class, chat commands (allowed users/tag)
   - Skin changer (warpaint paint kit, unsupported warpaints, australium, festive, killstreak, sheen, weapon unusual effects)
@@ -99,18 +99,18 @@
     - Auto re-queue (if kicked, players less/greater than <...>)
     - MannUp queue
   - Cathook's autoitem system (Automatically equip weapons, hats, noisemakers. Currently glitchy on textmode builds)
-  - `-insecure` allow (Allows joining VAC protected servers while launched with `-insecure`.)
-  - Added weapon shooting sound override (Switches weapons back and forth every attack avoiding shoot sound. Soldier only)
+  - `-insecure` bypass (Bypasses client-side checks allowing to join VAC protected servers.)
+  - Added weapon shooting sound break exploit (Switches weapons back and forth every attack avoiding shoot sound. Soldier only)
   - MvM:
     - Buybot: Performs MVM upgrade station exploit which can result in huge amounts of cash (You have to be playing medic with a vaccinator and walk to the upgrade station while the `Buybot` automatically buys and refunds an upgrade giving you additional cash). Stops at a specified cash count.
     - Auto ready up
   - Ping reducer now uses target ping value instead of `cl_cmdrate`
-  - Added option for AutoDet to wait for sufficient damage before detonating (Not recommended to use it as it's far from being perfect)
-  - Aim:
+  - Added option for auto detonation to wait for sufficient damage before detonating (Not recommended to use it as it's far from being perfect)
+  - Aimbot:
     - 360 aim FOV and allow aiming with active ui
     - Smooth curve (assist strength changes dynamically depending on this option and a curve percentage var)
     - Smooth+velocity aim type (same smooth aim type but also takes into account target's velocity for smooth curve)
-    - Natural aim type with human reaction, tracking, fire timing, and natural look at path
+    - legitforbots aim type with human reaction, tracking, fire timing, and legit look at path
     - Separate target selection for hitscan, projectile and melee
     - Grappling hook aim
     - Auto short circuit minimum metal amount
@@ -141,15 +141,15 @@
     - `cat_achievement_lock_item`: Locks item achievements
     - `cat_achievement_lock_weapon`: Same as `cat_achievement_lock_item`
 - **Visual**
-  - ImGui-rendered Overlay (boxes: solid/outline/rounded/corner, bars, etc.) instead of the engine-painted (`vgui`/surface) overlay
-  - ImGui-based UI elements: menu, notifications, indicator panels, spectator list, ticks/crits indicators
-  - Privacy mode: draws the ImGui overlay in a separate layered, click-through window excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`), so OBS/Discord/screenshots don't see the overlay visuals
+  - ImGui-rendered ESP (boxes: solid/outline/rounded/corner, bars, etc.) instead of the engine-painted (`vgui`/surface) ESP
+  - ImGui-based UI elements: menu, notifications, indicator panels, spectator list, ticks/crithack indicators
+  - Anti-OBS: draws the ImGui overlay in a separate layered, click-through window excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`), so OBS/Discord/screenshots don't see the cheat visuals
   - Added option to turn on weapon killstreak count
   - Added option to reverse invisible condition in groups (`Invisible -> Not invisible`)
-  - Overlay, glow and model styles:
+  - Esp, glow and chams:
     - Min and max draw/render distance
     - Distance to alpha (Transparency changes depending on current distance and minmax values of render distance)
-  - Crits, Ticks and Spectator List indicator changes
+  - Crithack, Ticks and Spectator List indicator changes
   - Show triggers (hurt, ignite, push, regenerate, respawn room, capture area, catapult, apply impulse) with separate colors, trigger angle and surface center
   - Best path and best aim pos drawing
   - Auto zombie thirdperson

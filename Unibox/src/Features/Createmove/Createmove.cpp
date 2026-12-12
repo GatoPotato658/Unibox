@@ -1,24 +1,24 @@
 #include "Createmove.h"
 #include "../../Utils/Profiler/Profiler.h"
 
-#include "../Aim/Aim.h"
-#include "../Aim/AutoDet/AutoDet.h"
-#include "../Records/Records.h"
-#include "../Crits/Crits.h"
+#include "../Aimbot/Aimbot.h"
+#include "../Aimbot/AutoDetonate/AutoDetonate.h"
+#include "../Backtrack/Backtrack.h"
+#include "../CritHack/CritHack.h"
 #include "../EnginePrediction/EnginePrediction.h"
 #include "../Misc/Misc.h"
-#include "../SpreadFix/SpreadFix.h"
-#include "../SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
-#include "../PManip/PManip.h"
-#include "../PoseSolver/PoseSolver.h"
+#include "../NoSpread/NoSpread.h"
+#include "../NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
+#include "../PacketManip/PacketManip.h"
+#include "../Resolver/Resolver.h"
 #include "../Ticks/Ticks.h"
 #include "../Visuals/Visuals.h"
 #ifndef TEXTMODE
 #include "../Visuals/SkinChanger/SkinChanger.h"
 #endif
-#include "../Visuals/AngleOffset/AngleOffset.h"
+#include "../Visuals/FakeAngle/FakeAngle.h"
 #include "../Spectate/Spectate.h"
-#include "../ACcompat/ACcompat.h"
+#include "../AntiCheatCompatibility/AntiCheatCompatibility.h"
 #include "../NavBot/Objectives.h"
 #include "../NavBot/NavBotCore.h"
 #include "../NavBot/NavEngine.h"
@@ -84,12 +84,12 @@ void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 	{ PERF_SCOPE("Objectives.Update"); F::GameObjectiveController.Update(); }
 	{ PERF_SCOPE("BotUtils.Run"); F::BotUtils.Run(pLocal, pWeapon, pCmd); }
 	{ PERF_SCOPE("AutoVote.Run"); F::AutoVote.Run(pLocal); }
-	{ PERF_SCOPE("Records.CreateMove"); F::Records.CreateMove(pLocal, pWeapon, pCmd); }
+	{ PERF_SCOPE("Backtrack.CreateMove"); F::Backtrack.CreateMove(pLocal, pWeapon, pCmd); }
 
 	{ PERF_SCOPE("Ticks.Start"); F::Ticks.Start(pLocal, pCmd); }
 	{
-		PERF_SCOPE("Aim.Run");
-		F::Aim.Run(pLocal, pWeapon, pCmd);
+		PERF_SCOPE("Aimbot.Run");
+		F::Aimbot.Run(pLocal, pWeapon, pCmd);
 	}
 	{ PERF_SCOPE("Ticks.End"); F::Ticks.End(pLocal, pCmd); }
 	{
@@ -100,16 +100,16 @@ void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 		{ PERF_SCOPE("VSHController.RunBoss"); F::VSHController.RunBoss(pLocal, pCmd); }
 		{ PERF_SCOPE("ZIController.CreateMove"); F::ZIController.CreateMove(pLocal, pCmd); }
 		{ PERF_SCOPE("BotUtils.HandleSmartJump"); F::BotUtils.HandleSmartJump(pLocal, pCmd); }
-		{ PERF_SCOPE("Crits.Run"); F::Crits.Run(pLocal, pWeapon, pCmd); }
-		{ PERF_SCOPE("Crits.CacheDrawInfo"); F::Crits.CacheDrawInfo(pLocal); }
-		{ PERF_SCOPE("SpreadFix.Run"); F::SpreadFix.Run(pLocal, pWeapon, pCmd); }
-		{ PERF_SCOPE("AutoDet.Capture"); F::AutoDet.Capture(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("CritHack.Run"); F::CritHack.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("CritHack.CacheDrawInfo"); F::CritHack.CacheDrawInfo(pLocal); }
+		{ PERF_SCOPE("NoSpread.Run"); F::NoSpread.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("AutoDetonate.Capture"); F::AutoDetonate.Capture(pLocal, pWeapon, pCmd); }
 		{ PERF_SCOPE("Misc.Post"); F::Misc.RunPost(pLocal, pCmd); }
 		{ PERF_SCOPE("Misc.AutoFaNJump"); F::Misc.AutoFaNJump(pLocal, pWeapon, pCmd); }
-		{ PERF_SCOPE("PManip.Run"); F::PManip.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("PacketManip.Run"); F::PacketManip.Run(pLocal, pWeapon, pCmd); }
 		{ PERF_SCOPE("Ticks.CreateMove"); F::Ticks.CreateMove(pLocal, pWeapon, pCmd); }
-		{ PERF_SCOPE("Desync.Run"); F::Desync.Run(pLocal, pWeapon, pCmd); }
-		{ PERF_SCOPE("ACcompat.CreateMove"); F::ACcompat.CreateMove(pCmd); }
+		{ PERF_SCOPE("AntiAim.Run"); F::AntiAim.Run(pLocal, pWeapon, pCmd); }
+		{ PERF_SCOPE("Compatibility.CreateMove"); F::AntiCheatCompatibility.CreateMove(pCmd); }
 #ifndef TEXTMODE
 		{ PERF_SCOPE("SkinChanger.FakeTauntMove"); F::SkinChanger.FakeTauntMove(pLocal, pCmd); }
 #endif
@@ -120,7 +120,7 @@ void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 #endif
 	}
 	{ PERF_SCOPE("EnginePrediction.End"); F::EnginePrediction.End(pLocal, pCmd); }
-		{ PERF_SCOPE("PoseSolver.CreateMove"); F::PoseSolver.CreateMove(); }
-		{ PERF_SCOPE("SpreadFixHitscan.AskForPlayerPerf"); F::SpreadFixHitscan.AskForPlayerPerf(); }
+		{ PERF_SCOPE("Resolver.CreateMove"); F::Resolver.CreateMove(); }
+		{ PERF_SCOPE("NoSpreadHitscan.AskForPlayerPerf"); F::NoSpreadHitscan.AskForPlayerPerf(); }
 	G::Choking = !G::SendPacket, G::LastUserCmd = pCmd;
 }

@@ -1,7 +1,7 @@
 #include "../SDK/SDK.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/Visuals/ModelStyle/ModelStyle.h"
+#include "../Features/Visuals/Chams/Chams.h"
 #include "../Features/Visuals/Glow/Glow.h"
 #include "../Features/Visuals/CameraWindow/CameraWindow.h"
 #include "../Features/Visuals/Visuals.h"
@@ -38,7 +38,7 @@ MAKE_HOOK(CClientModeShared_DoPostScreenSpaceEffects, U::Memory.GetVirtual(I::Cl
 		return CALL_ORIGINAL(rcx, pSetup);
 	}
 
-	{ PERF_SCOPE("ModelStyle.RenderMain"); F::ModelStyle.RenderMain(); }
+	{ PERF_SCOPE("Chams.RenderMain"); F::Chams.RenderMain(); }
 	{ PERF_SCOPE("Glow.RenderFirst"); F::Glow.RenderFirst(); }
 	PERF_ENGINE_SCOPE("Engine.PostScreenEffects");
 	return CALL_ORIGINAL(rcx, pSetup);

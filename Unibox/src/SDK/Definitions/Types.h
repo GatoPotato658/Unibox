@@ -1095,14 +1095,14 @@ struct Gradient_t
 	}
 };
 
-inline constexpr const char* StyleEffectNames[] = {
+inline constexpr const char* ChamsEffectNames[] = {
 	"Source", "Flat", "Shaded", "Metallic", "Pearlescent", "Glass", "Holographic", "Iridescent", "Chrome", "Gradient", "Wireframe", "Crystal", "Emissive", "Plasma", "Nebula", "Carbon", "Brushed", "Hex", "Digital",
 	"Lava", "Bubble", "Neon", "Network", "Soap", "Aurora", "Aquarium", "Daydream", "Fresnel", "Galaxy", "Matrix", "Fire", "Frost", "Toon", "Cells", "Circuit", "Electric", "Spectrum", "Marble", "Thermal", "Camo"
 };
-inline constexpr int StyleEffectCount = int(std::size(StyleEffectNames)) - 1;
-inline constexpr const char* StyleShaderPrefix = "D3D ";
+inline constexpr int ChamsEffectCount = int(std::size(ChamsEffectNames)) - 1;
+inline constexpr const char* ChamsShaderPrefix = "D3D ";
 
-struct StyleLayer_t
+struct ChamsMaterial_t
 {
 	Color_t tColor = Color_t();
 	float flStart = 0.f;
@@ -1128,7 +1128,7 @@ struct StyleLayer_t
 		};
 		flStart = fClamp(flStart, 0.f, 0.f, 1048576.f);
 		flEnd = fClamp(flEnd, 8192.f, flStart, 1048576.f);
-		iEffect = std::clamp(iEffect, 0, StyleEffectCount);
+		iEffect = std::clamp(iEffect, 0, ChamsEffectCount);
 		flRoughness = fClamp(flRoughness, 0.35f, 0.f, 1.f);
 		flReflectivity = fClamp(flReflectivity, 0.65f, 0.f, 1.f);
 		flScale = fClamp(flScale, 1.f, 0.05f, 16.f);
@@ -1138,26 +1138,26 @@ struct StyleLayer_t
 		iBlend = std::clamp(iBlend, 0, 3);
 	}
 
-	inline bool operator==(const StyleLayer_t& t) const = default;
-	inline bool operator!=(const StyleLayer_t& t) const = default;
+	inline bool operator==(const ChamsMaterial_t& t) const = default;
+	inline bool operator!=(const ChamsMaterial_t& t) const = default;
 };
 
-struct ModelStyle_t
+struct Chams_t
 {
 private:
-	static inline const std::vector<std::pair<std::string, StyleLayer_t>> s_vNone = std::vector<std::pair<std::string, StyleLayer_t>>{ { "None", StyleLayer_t() } };
-	static inline const std::vector<std::pair<std::string, StyleLayer_t>> s_vOriginal = std::vector<std::pair<std::string, StyleLayer_t>>{ { "Original", StyleLayer_t() } };
+	static inline const std::vector<std::pair<std::string, ChamsMaterial_t>> s_vNone = std::vector<std::pair<std::string, ChamsMaterial_t>>{ { "None", ChamsMaterial_t() } };
+	static inline const std::vector<std::pair<std::string, ChamsMaterial_t>> s_vOriginal = std::vector<std::pair<std::string, ChamsMaterial_t>>{ { "Original", ChamsMaterial_t() } };
 
 public:
-	std::vector<std::pair<std::string, StyleLayer_t>> Visible = { { "Original", StyleLayer_t() } };
-	std::vector<std::pair<std::string, StyleLayer_t>> Occluded = {};
+	std::vector<std::pair<std::string, ChamsMaterial_t>> Visible = { { "Original", ChamsMaterial_t() } };
+	std::vector<std::pair<std::string, ChamsMaterial_t>> Occluded = {};
 
-	inline bool operator==(const ModelStyle_t& t) const
+	inline bool operator==(const Chams_t& t) const
 	{
 		return Visible == t.Visible && Occluded == t.Occluded;
 	}
 
-	inline bool operator!=(const ModelStyle_t& t) const
+	inline bool operator!=(const Chams_t& t) const
 	{
 		return Visible != t.Visible || Occluded != t.Occluded;
 	}
@@ -1167,18 +1167,18 @@ public:
 		return (bDefault ? Visible != s_vOriginal : !Visible.empty()) || !Occluded.empty();
 	}
 
-	const std::vector<std::pair<std::string, StyleLayer_t>>& GetVisible() const
+	const std::vector<std::pair<std::string, ChamsMaterial_t>>& GetVisible() const
 	{
 		return !Visible.empty() ? Visible : s_vNone;
 	}
 
-	const std::vector<std::pair<std::string, StyleLayer_t>>& GetOccluded() const
+	const std::vector<std::pair<std::string, ChamsMaterial_t>>& GetOccluded() const
 	{
 		return !Occluded.empty() ? Occluded : s_vNone;
 	}
 };
 
-enum class EOverlayPosition
+enum class EESPPosition
 {
 	Top,
 	Right,
@@ -1189,54 +1189,54 @@ enum class EOverlayPosition
 	OnBar
 };
 
-struct OverlayPositions_t
+struct ESPPositions_t
 {
-	int Name = int(EOverlayPosition::Top);
-	int Distance = int(EOverlayPosition::Bottom);
-	int HealthBar = int(EOverlayPosition::Left);
-	int HealthText = int(EOverlayPosition::OnBar);
-	int UberBar = int(EOverlayPosition::Bottom);
-	int UberText = int(EOverlayPosition::BottomRight);
-	int ClassIcon = int(EOverlayPosition::Top);
-	int ClassText = int(EOverlayPosition::Right);
-	int WeaponIcon = int(EOverlayPosition::Bottom);
-	int WeaponText = int(EOverlayPosition::Bottom);
-	int Priority = int(EOverlayPosition::Top);
-	int Labels = int(EOverlayPosition::Right);
-	int Buffs = int(EOverlayPosition::Right);
-	int Debuffs = int(EOverlayPosition::Right);
-	int Flags = int(EOverlayPosition::Right);
-	int LagComp = int(EOverlayPosition::Right);
-	int Ping = int(EOverlayPosition::Right);
-	int KDR = int(EOverlayPosition::Right);
-	int Mafia = int(EOverlayPosition::Right);
-	int Owner = int(EOverlayPosition::Top);
-	int Level = int(EOverlayPosition::Right);
-	int AmmoBar = int(EOverlayPosition::Bottom);
-	int AmmoText = int(EOverlayPosition::BottomRight);
-	int IntelReturn = int(EOverlayPosition::Right);
+	int Name = int(EESPPosition::Top);
+	int Distance = int(EESPPosition::Bottom);
+	int HealthBar = int(EESPPosition::Left);
+	int HealthText = int(EESPPosition::OnBar);
+	int UberBar = int(EESPPosition::Bottom);
+	int UberText = int(EESPPosition::BottomRight);
+	int ClassIcon = int(EESPPosition::Top);
+	int ClassText = int(EESPPosition::Right);
+	int WeaponIcon = int(EESPPosition::Bottom);
+	int WeaponText = int(EESPPosition::Bottom);
+	int Priority = int(EESPPosition::Top);
+	int Labels = int(EESPPosition::Right);
+	int Buffs = int(EESPPosition::Right);
+	int Debuffs = int(EESPPosition::Right);
+	int Flags = int(EESPPosition::Right);
+	int LagComp = int(EESPPosition::Right);
+	int Ping = int(EESPPosition::Right);
+	int KDR = int(EESPPosition::Right);
+	int Mafia = int(EESPPosition::Right);
+	int Owner = int(EESPPosition::Top);
+	int Level = int(EESPPosition::Right);
+	int AmmoBar = int(EESPPosition::Bottom);
+	int AmmoText = int(EESPPosition::BottomRight);
+	int IntelReturn = int(EESPPosition::Right);
 
 	inline void Sanitize()
 	{
-		constexpr OverlayPositions_t tDefault = {};
+		constexpr ESPPositions_t tDefault = {};
 		auto fText = [](int& i, int iDefault)
 		{
-			if (i < int(EOverlayPosition::Top) || i > int(EOverlayPosition::BottomLeft))
+			if (i < int(EESPPosition::Top) || i > int(EESPPosition::BottomLeft))
 				i = iDefault;
 		};
 		auto fAttachText = [](int& i, int iDefault)
 		{
-			if (i < int(EOverlayPosition::Top) || i > int(EOverlayPosition::OnBar))
+			if (i < int(EESPPosition::Top) || i > int(EESPPosition::OnBar))
 				i = iDefault;
 		};
 		auto fBar = [](int& i, int iDefault)
 		{
-			if (i < int(EOverlayPosition::Top) || i > int(EOverlayPosition::Left))
+			if (i < int(EESPPosition::Top) || i > int(EESPPosition::Left))
 				i = iDefault;
 		};
 		auto fIcon = [](int& i, int iDefault)
 		{
-			if (i != int(EOverlayPosition::Top) && i != int(EOverlayPosition::Bottom))
+			if (i != int(EESPPosition::Top) && i != int(EESPPosition::Bottom))
 				i = iDefault;
 		};
 
@@ -1251,15 +1251,15 @@ struct OverlayPositions_t
 		fIcon(ClassIcon, tDefault.ClassIcon); fIcon(WeaponIcon, tDefault.WeaponIcon);
 	}
 
-	inline bool operator==(const OverlayPositions_t& t) const = default;
+	inline bool operator==(const ESPPositions_t& t) const = default;
 
-	inline bool operator!=(const OverlayPositions_t& t) const
+	inline bool operator!=(const ESPPositions_t& t) const
 	{
 		return !(*this == t);
 	}
 };
 
-struct OverlayColors_t
+struct ESPColors_t
 {
 	Color_t Name = { 255, 255, 255, 0 };
 	Color_t NameBackground = { 255, 255, 255, 0 };
@@ -1297,11 +1297,11 @@ struct OverlayColors_t
 	Color_t IntelReturn = { 255, 255, 255, 0 };
 	bool HealthBarGradient = false;
 
-	inline bool operator==(const OverlayColors_t& t) const = default;
-	inline bool operator!=(const OverlayColors_t& t) const = default;
+	inline bool operator==(const ESPColors_t& t) const = default;
+	inline bool operator!=(const ESPColors_t& t) const = default;
 };
 
-struct Overlay_t
+struct ESP_t
 {
 	int		Draw = 0b0;
 	int		BoxStyle = 0;
@@ -1311,15 +1311,15 @@ struct Overlay_t
 	float	End = 8192.f;
 	bool	SmoothAlpha = true;
 
-	OverlayPositions_t Positions = {};
-	OverlayColors_t Colors = {};
+	ESPPositions_t Positions = {};
+	ESPColors_t Colors = {};
 
-	inline bool operator==(const Overlay_t& t) const
+	inline bool operator==(const ESP_t& t) const
 	{
 		return Draw == t.Draw && BoxStyle == t.BoxStyle && BackgroundOpacity == t.BackgroundOpacity && Start == t.Start && End == t.End && SmoothAlpha == t.SmoothAlpha && Positions == t.Positions && Colors == t.Colors;
 	}
 
-	inline bool operator!=(const Overlay_t& t) const
+	inline bool operator!=(const ESP_t& t) const
 	{
 		return Draw != t.Draw || BoxStyle != t.BoxStyle || BackgroundOpacity != t.BackgroundOpacity || Start != t.Start || End != t.End || SmoothAlpha != t.SmoothAlpha || Positions != t.Positions || Colors != t.Colors;
 	}

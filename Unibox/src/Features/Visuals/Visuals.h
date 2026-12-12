@@ -2,12 +2,12 @@
 #include "../../SDK/SDK.h"
 #include "../ImGui/IndicatorCache.h"
 
-#include "ModelStyle/ModelStyle.h"
+#include "Chams/Chams.h"
 
 struct ImDrawList;
 
-void RenderRecordsModel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags);
-void RenderRecordsStyle(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags, const std::vector<CModelStyle::ActiveLayer_t>& vVisible, const std::vector<CModelStyle::ActiveLayer_t>& vOccluded, IMatRenderContext* pRenderContext, int iStencilRef, int iPhase, std::vector<CModelStyle::PendingD3DOccluded_t>* pPendingOccluded, bool* pNeedsPhase2Fallback);
+void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags);
+void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags, const std::vector<CChams::ActiveLayer_t>& vVisible, const std::vector<CChams::ActiveLayer_t>& vOccluded, IMatRenderContext* pRenderContext, int iStencilRef, int iPhase, std::vector<CChams::PendingD3DOccluded_t>* pPendingOccluded, bool* pNeedsPhase2Fallback);
 
 struct Projectile_t
 {

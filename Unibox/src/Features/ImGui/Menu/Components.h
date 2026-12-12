@@ -8,7 +8,7 @@ namespace ImGui
 	struct MaterialPreset_t
 	{
 		const char* m_sName;
-		StyleLayer_t m_tMaterial;
+		ChamsMaterial_t m_tMaterial;
 	};
 
 	inline const auto& MaterialPresets()
@@ -42,24 +42,24 @@ namespace ImGui
 		return vPresets;
 	}
 
-	inline StyleLayer_t ShaderLayer(int iEffect)
+	inline ChamsMaterial_t ShaderLayer(int iEffect)
 	{
 		for (const auto& tPreset : MaterialPresets())
 		{
 			if (tPreset.m_tMaterial.iEffect == iEffect)
 				return tPreset.m_tMaterial;
 		}
-		StyleLayer_t tMaterial;
+		ChamsMaterial_t tMaterial;
 		tMaterial.iEffect = iEffect;
 		return tMaterial;
 	}
 
 	inline std::string MaterialLabel(const std::string& sName)
 	{
-		return sName.starts_with(StyleShaderPrefix) ? sName.substr(std::strlen(StyleShaderPrefix)) : sName;
+		return sName.starts_with(ChamsShaderPrefix) ? sName.substr(std::strlen(ChamsShaderPrefix)) : sName;
 	}
 
-	inline void FMaterialPresets(StyleLayer_t* pVar)
+	inline void FMaterialPresets(ChamsMaterial_t* pVar)
 	{
 		const auto& vPresets = MaterialPresets();
 		int iSelected = -1;
@@ -104,7 +104,7 @@ namespace ImGui
 		FTooltip("Apply a complete material style. Keeps this layer's engine fallback and distance settings. Swatches show the color palette, not a render preview.", tRow.m_bHovered);
 	}
 
-	inline void FMaterialWindow(const char* sLabel, StyleLayer_t* pVar)
+	inline void FMaterialWindow(const char* sLabel, ChamsMaterial_t* pVar)
 	{
 		PushID(sLabel);
 		auto vOriginalPos = GetCursorPos();
@@ -129,7 +129,7 @@ namespace ImGui
 			auto fLabel = [uID](const char* sName) { return std::format("{}##{}", sName, uID); };
 
 			enum EffectControl_t { Roughness = 1 << 0, Reflectivity = 1 << 1, Pattern = 1 << 2, Animated = 1 << 3, Rim = 1 << 4, Secondary = 1 << 5 };
-			static constexpr std::array<int, StyleEffectCount + 1> vControls = {
+			static constexpr std::array<int, ChamsEffectCount + 1> vControls = {
 				0,
 				0,
 				Reflectivity | Rim | Secondary | Roughness,
@@ -173,7 +173,7 @@ namespace ImGui
 			};
 
 			bool bHovered = false;
-			FDropdown("Effect", &pVar->iEffect, std::vector<const char*>(std::begin(StyleEffectNames), std::end(StyleEffectNames)), {}, FDropdownEnum::None, 0, "Source", &bHovered);
+			FDropdown("Effect", &pVar->iEffect, std::vector<const char*>(std::begin(ChamsEffectNames), std::end(ChamsEffectNames)), {}, FDropdownEnum::None, 0, "Source", &bHovered);
 			FTooltip("Source uses the selected engine material. Custom effects are independent of its name; this engine material remains the fallback when custom rendering is unavailable. Select other material names to add independent effect layers.", bHovered);
 			FMaterialPresets(pVar);
 
@@ -290,7 +290,7 @@ namespace ImGui
 		PopID();
 	}
 
-	inline bool FMDropdown(const char* sLabel, std::vector<std::pair<std::string, StyleLayer_t>>* pVar, int iFlags = FDropdownEnum::None, int iSizeOffset = 0, bool* pHovered = nullptr)
+	inline bool FMDropdown(const char* sLabel, std::vector<std::pair<std::string, ChamsMaterial_t>>* pVar, int iFlags = FDropdownEnum::None, int iSizeOffset = 0, bool* pHovered = nullptr)
 	{
 		std::vector<const Material_t*> vMaterials;
 		vMaterials.reserve(F::Materials.m_mMaterials.size());
@@ -327,7 +327,7 @@ namespace ImGui
 		if (Transparent || Disabled)
 			PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
 
-		std::unordered_map<std::string, std::vector<std::pair<std::string, StyleLayer_t>>::iterator> mIts = {};
+		std::unordered_map<std::string, std::vector<std::pair<std::string, ChamsMaterial_t>>::iterator> mIts = {};
 		for (auto it = pVar->begin(); it != pVar->end(); it++)
 			mIts[it->first] = it;
 
@@ -396,7 +396,7 @@ namespace ImGui
 				else
 				{
 					auto pMaterial = F::Materials.GetMaterial(FNV1A::Hash32(sModified.c_str()));
-					pVar->emplace_back(sModified, pMaterial && pMaterial->m_iEffect ? ShaderLayer(pMaterial->m_iEffect) : StyleLayer_t());
+					pVar->emplace_back(sModified, pMaterial && pMaterial->m_iEffect ? ShaderLayer(pMaterial->m_iEffect) : ChamsMaterial_t());
 				}
 				bReturn = true;
 				vSelected.clear();
@@ -420,5 +420,5 @@ namespace ImGui
 
 namespace ImGui
 {
-	WRAPPER(FMDropdown, VA_LIST(std::vector<std::pair<std::string, StyleLayer_t>>), VA_LIST(int iFlags = 0, int iSizeOffset = 0), VA_LIST(&tVal, iFlags, iSizeOffset))
+	WRAPPER(FMDropdown, VA_LIST(std::vector<std::pair<std::string, ChamsMaterial_t>>), VA_LIST(int iFlags = 0, int iSizeOffset = 0), VA_LIST(&tVal, iFlags, iSizeOffset))
 }

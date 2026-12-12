@@ -2,8 +2,8 @@
 
 #include "../Players/PlayerUtils.h"
 #include "../Output/Output.h"
-#include "../SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
-#include "../ACcompat/ACcompat.h"
+#include "../NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
+#include "../AntiCheatCompatibility/AntiCheatCompatibility.h"
 
 static constexpr float FLAG_SCORE = 100.f;
 static constexpr float SCORE_DECAY = 1.f;
@@ -262,7 +262,7 @@ void CCheatDetection::Probe()
 {
 	const double dNow = SDK::PlatFloatTime();
 	if (dNow < m_dNextProbe || m_bPerfInFlight
-		|| F::SpreadFixHitscan.IsWaitingForPlayerPerf() || F::ACcompat.Active())
+		|| F::NoSpreadHitscan.IsWaitingForPlayerPerf() || F::AntiCheatCompatibility.Active())
 		return;
 
 	for (int i = 1; i < MAX_PLAYERS_ARRAY_SAFE; i++)

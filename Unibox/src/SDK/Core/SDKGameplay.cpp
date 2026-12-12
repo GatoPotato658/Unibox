@@ -2,7 +2,7 @@
 
 #include "../../Features/EnginePrediction/EnginePrediction.h"
 #include "../../Features/Ticks/Ticks.h"
-#include "../../Features/Aim/AimProjectile/ProjProfiler.h"
+#include "../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 
 #pragma warning (disable : 6385)
 

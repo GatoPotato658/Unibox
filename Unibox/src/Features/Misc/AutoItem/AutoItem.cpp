@@ -1,5 +1,5 @@
 #include "AutoItem.h"
-#include "../../../ByteFixes/ByteFixes.h"
+#include "../../../BytePatches/BytePatches.h"
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/classification.hpp>
 #include <optional>
@@ -67,14 +67,14 @@ bool CAutoItem::Craft(CTFPlayerInventory* pLocalInventory, std::vector<item_defi
 	// Select "Custom" Recipe
 	panel.m_iCurrentlySelectedRecipe = -2;
 
-	static ByteFix fix("client.dll", "C6 44 24 ? ? 41 B0 ? 48 8D 15 ? ? ? ? 49 8B CD", 0x0, "EB 6E");
-	if (!fix.Initialize())
+	static BytePatch patch("client.dll", "C6 44 24 ? ? 41 B0 ? 48 8D 15 ? ? ? ? 49 8B CD", 0x0, "EB 6E");
+	if (!patch.Initialize())
 		return false;
-	struct FixGuard
+	struct PatchGuard
 	{
-		ByteFix& tFix;
-		~FixGuard() { tFix.Unload(); }
-	} tGuard{ fix };
+		BytePatch& tPatch;
+		~PatchGuard() { tPatch.Unload(); }
+	} tGuard{ patch };
 
 	S::CCraftingPanel_Craft.Call<void>(&panel);
 	return true;

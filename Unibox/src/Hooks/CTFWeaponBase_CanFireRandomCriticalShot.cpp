@@ -1,6 +1,6 @@
 #include "../SDK/SDK.h"
 
-#include "../Features/Crits/Crits.h"
+#include "../Features/CritHack/CritHack.h"
 
 
 MAKE_HOOK(CTFWeaponBase_CanFireRandomCriticalShot, S::CTFWeaponBase_CanFireRandomCriticalShot(), bool,
@@ -8,8 +8,8 @@ MAKE_HOOK(CTFWeaponBase_CanFireRandomCriticalShot, S::CTFWeaponBase_CanFireRando
 {	// not present on the client so it will always be a crit behind otherwise
 	DEBUG_RETURN(CTFWeaponBase_CanFireRandomCriticalShot, rcx, flCritChance);
 
-	int nRandomRangedCritDamage = F::Crits.GetCritDamage();
-	int nTotalDamage = F::Crits.GetRangedDamage();
+	int nRandomRangedCritDamage = F::CritHack.GetCritDamage();
+	int nTotalDamage = F::CritHack.GetRangedDamage();
 	if (!nTotalDamage)
 		return true;
 

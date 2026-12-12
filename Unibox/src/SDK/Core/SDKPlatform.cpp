@@ -431,12 +431,12 @@ bool SDK::TakingScreenshot()
 	return I::EngineClient && I::EngineClient->IsTakingScreenshot();
 }
 
-bool SDK::PrivacyMode()
+bool SDK::AntiObs()
 {
-	return Vars::Visuals::Privacy::Enabled.Value;
+	return Vars::Visuals::AntiObs::Enabled.Value;
 }
 
 bool SDK::CleanScreenshot()
 {
-	return PrivacyMode() || TakingScreenshot();
+	return AntiObs() || TakingScreenshot();
 }

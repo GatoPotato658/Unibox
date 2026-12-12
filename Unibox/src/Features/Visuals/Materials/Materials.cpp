@@ -2,7 +2,7 @@
 #include "../../../Utils/Profiler/Profiler.h"
 
 #include "../Glow/Glow.h"
-#include "../ModelStyle/D3DMaterials.h"
+#include "../Chams/D3DMaterials.h"
 #include "../CameraWindow/CameraWindow.h"
 #include "../../Configs/Configs.h"
 #include "../../Binds/Binds.h"
@@ -370,9 +370,9 @@ void CMaterials::LoadMaterials()
 			  "\n}",
 		true);
 
-	for (int iEffect = 1; iEffect <= StyleEffectCount; iEffect++)
+	for (int iEffect = 1; iEffect <= ChamsEffectCount; iEffect++)
 	{
-		const std::string sName = std::format("{}{}", StyleShaderPrefix, StyleEffectNames[iEffect]);
+		const std::string sName = std::format("{}{}", ChamsShaderPrefix, ChamsEffectNames[iEffect]);
 		StoreStruct(sName,
 			"\"UnlitGeneric\""
 			"\n{"
@@ -710,7 +710,7 @@ void CMaterials::RemoveMaterial(const char* sName)
 		Remove(m_mMaterials[uHash].m_pMaterial);
 		m_mMaterials.erase(uHash);
 
-		auto fRemoveFromVal = [&](std::vector<std::pair<std::string, StyleLayer_t>>& val)
+		auto fRemoveFromVal = [&](std::vector<std::pair<std::string, ChamsMaterial_t>>& val)
 		{
 			for (auto it = val.begin(); it != val.end();)
 			{
@@ -724,10 +724,10 @@ void CMaterials::RemoveMaterial(const char* sName)
 			auto tGroupsLock = F::Groups.LockEditable();
 			for (auto& tGroup : F::Groups.m_vGroups)
 			{
-				fRemoveFromVal(tGroup.m_tModelStyle.Visible);
-				fRemoveFromVal(tGroup.m_tModelStyle.Occluded);
-				fRemoveFromVal(tGroup.m_tRecordsStyle.Visible);
-				fRemoveFromVal(tGroup.m_tRecordsStyle.Occluded);
+				fRemoveFromVal(tGroup.m_tChams.Visible);
+				fRemoveFromVal(tGroup.m_tChams.Occluded);
+				fRemoveFromVal(tGroup.m_tBacktrackChams.Visible);
+				fRemoveFromVal(tGroup.m_tBacktrackChams.Occluded);
 			}
 		}
 	}

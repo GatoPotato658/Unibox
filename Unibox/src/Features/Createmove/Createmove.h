@@ -16,7 +16,7 @@ private:
 		bool m_bAttack2;
 		bool m_bSendingPacket;
 	};
-	void ACcompat(CUserCmd* pCmd);
+	void AntiCheatCompatibility(CUserCmd* pCmd);
 public:
 	void Run(int nSequenceNum, float flInputSampleFrametime);
 };

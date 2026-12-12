@@ -254,8 +254,8 @@ bool CNavEngine::NavTo(const Vector& vDestination, PriorityListEnum::PriorityLis
 		m_sLastFailureReason = sReason;
 		return false;
 	};
-	if (F::Ticks.m_bBurst || F::Ticks.m_bShiftAttack)
-		return Fail("Tick shifting");
+	if (F::Ticks.m_bWarp || F::Ticks.m_bDoubletap)
+		return Fail("Warping/Doubletapping");
 	if (!pLocal->IsAlive())
 		return Fail("Not alive");
 	if (NavRuntime::IsMovementLocked(pLocal))
@@ -864,7 +864,7 @@ bool CNavEngine::BlockHullFailure(const std::deque<Crumb_t>& vCrumbs, size_t iFa
 
 void CNavEngine::KeepCrumbsOffWalls(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs, int iBudget)
 {
-	if (!Vars::Misc::Movement::NavEngine::HullCheck.Value || !pLocal || vCrumbs.size() < 2 || F::Ticks.m_bBurst || F::Ticks.m_bShiftAttack)
+	if (!Vars::Misc::Movement::NavEngine::HullCheck.Value || !pLocal || vCrumbs.size() < 2 || F::Ticks.m_bWarp || F::Ticks.m_bDoubletap)
 		return;
 
 	constexpr size_t nWindow = 16;
@@ -2164,7 +2164,7 @@ void CNavEngine::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 		if (!NavTo(m_vLastDestination, m_eCurrentPriority, m_bRepathOnFail, m_bIgnoreTraces))
 		{
 			m_bRepathRequested = m_sLastFailureReason == "Path worker unavailable" || m_sLastFailureReason == "Not ready"
-				|| m_sLastFailureReason == "Tick shifting";
+				|| m_sLastFailureReason == "Warping/Doubletapping";
 			if (m_bRepathRequested)
 				m_iNextRepathTick = TICKCOUNT_TIMESTAMP(0.25f);
 		}
@@ -2200,7 +2200,7 @@ void CNavEngine::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 	else
 		RecoverOffMesh(pLocal, pArea, vLocalOrigin);
 
-	if (Vars::Misc::Movement::NavEngine::VischeckEnabled.Value && !F::Ticks.m_bBurst && !F::Ticks.m_bShiftAttack)
+	if (Vars::Misc::Movement::NavEngine::VischeckEnabled.Value && !F::Ticks.m_bWarp && !F::Ticks.m_bDoubletap)
 		VischeckPath();
 
 	KeepCrumbsOffWalls(pLocal, m_vCrumbs, 2);
@@ -2297,7 +2297,7 @@ void CNavEngine::DoLookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, const Vector& v
 		m_vLastLookTarget = {};
 		return;
 	}
-	if (F::BotUtils.IsNaturalAimActive())
+	if (F::BotUtils.IsLegitAimActive())
 	{
 		m_vLastLookTarget = {};
 		return;
@@ -2305,23 +2305,23 @@ void CNavEngine::DoLookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, const Vector& v
 
 	const auto eLook = Vars::Misc::Movement::NavEngine::LookAtPath.Value;
 	const bool bSilent = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Silent
-		|| eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::NaturalSilent;
-	const bool bNatural = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Natural
-		|| eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::NaturalSilent;
+		|| eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::LegitSilent;
+	const bool bLegit = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Legit
+		|| eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::LegitSilent;
 
 	if (eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Off
-		|| (bSilent && G::Desync))
+		|| (bSilent && G::AntiAim))
 	{
 		m_vLastLookTarget = {};
-		F::BotUtils.InvalidateNaturalLook();
+		F::BotUtils.InvalidateLLAP();
 		return;
 	}
 
 	if (!bHaveTarget)
 	{
 		m_vLastLookTarget = {};
-		if (bNatural) F::BotUtils.LookNatural(pLocal, pCmd, Vec3{}, bSilent);
-		else F::BotUtils.InvalidateNaturalLook();
+		if (bLegit) F::BotUtils.LookLegit(pLocal, pCmd, Vec3{}, bSilent);
+		else F::BotUtils.InvalidateLLAP();
 		return;
 	}
 
@@ -2354,13 +2354,13 @@ void CNavEngine::DoLookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, const Vector& v
 	}
 	m_vLastLookTarget = vLookTarget;
 
-	if (bNatural)
+	if (bLegit)
 	{
-		F::BotUtils.LookNatural(pLocal, pCmd, vLookTarget, bSilent);
+		F::BotUtils.LookLegit(pLocal, pCmd, vLookTarget, bSilent);
 	}
 	else
 	{
-		F::BotUtils.InvalidateNaturalLook();
+		F::BotUtils.InvalidateLLAP();
 		const Vec3 vEye = pLocal->GetEyePosition();
 		F::BotUtils.LookAtPath(pCmd, Vec2(vLookTarget.x, vLookTarget.y), vEye, bSilent);
 	}
@@ -2528,7 +2528,7 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 	SampleFallSpeed(vLocalVelocity.z);
 
 	bool bResetHeight = RecentlyAtRest();
-	if (bResetHeight && !F::Ticks.m_bBurst && !F::Ticks.m_bShiftAttack)
+	if (bResetHeight && !F::Ticks.m_bWarp && !F::Ticks.m_bDoubletap)
 	{
 		bResetHeight = false;
 		Vector vEnd = vLocalOrigin; vEnd.z -= 100.0f;

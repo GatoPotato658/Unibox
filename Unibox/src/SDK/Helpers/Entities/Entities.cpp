@@ -3,11 +3,11 @@
 #include "../../SDK.h"
 #include "../../../Utils/Hash/FNV1A.h"
 #include "../../../Features/Players/PlayerUtils.h"
-#include "../../../Features/Records/Records.h"
-#include "../../../Features/PoseSolver/PoseSolver.h"
+#include "../../../Features/Backtrack/Backtrack.h"
+#include "../../../Features/Resolver/Resolver.h"
 #include "../../../Features/Misc/AutoVote/AutoVote.h"
 #include "../../../Features/Configs/Configs.h"
-#include "../../../Features/Aim/AimProjectile/ProjProfiler.h"
+#include "../../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
 
 static std::array<DormantData, MAX_EDICTS> s_aDormancy = {};
 static std::array<bool, MAX_EDICTS> s_aDormancyValid = {};
@@ -83,7 +83,7 @@ bool CEntities::UpdatePlayerDetails(int n, CTFPlayer* pPlayer, int iLag)
 		if (!bDormant)
 		{
 			m_aOrigins[n].emplace_front(pPlayer->m_vecOrigin() + Vec3(0, 0, pPlayer->GetSize().z), flSimTime);
-			if (m_aOrigins[n].size() > (size_t)Vars::Aim::Projectile::VelocityAverageCount.Value)
+			if (m_aOrigins[n].size() > (size_t)Vars::Aimbot::Projectile::VelocityAverageCount.Value)
 				m_aOrigins[n].pop_back();
 
 			m_aOldAngles[n] = m_aEyeAngles[n];
@@ -227,14 +227,14 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 {
 	PROJ_ZONE(EntityAnimationReplay);
-	F::PoseSolver.FrameStageNotify();
+	F::Resolver.FrameStageNotify();
 
 	const auto& vPlayers = m_aGroups[EntityEnum::PlayerAll];
 	if (vPlayers.empty())
 		return;
 
 	bool bDisableinterpolation = Vars::Visuals::Removals::Interpolation.Value;
-	if (!bDisableinterpolation && !Vars::PoseSolver::Enabled.Value)
+	if (!bDisableinterpolation && !Vars::Resolver::Enabled.Value)
 		return;
 
 	bool bPlayingDemo = I::EngineClient->IsPlayingDemo();
@@ -250,12 +250,12 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 		int iDeltaTicks = TIME_TO_TICKS(GetDeltaTime(pPlayer->entindex()));
 		if (iDeltaTicks <= 0)
 		{
-			F::PoseSolver.GetAngles(pPlayer);
+			F::Resolver.GetAngles(pPlayer);
 			continue;
 		}
 
 		float flYaw = 0.f, flPitch = 0.f;
-		bool bResolved = F::PoseSolver.GetAngles(pPlayer, &flYaw, &flPitch);
+		bool bResolved = F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch);
 		if (!bDisableinterpolation && !bResolved)
 			continue;
 
@@ -847,7 +847,7 @@ Vec3 CEntities::GetDeltaAngles(uint16_t iIndex)
 		return {};
 
 	const float flLagTime = GetLagTime(iIndex);
-	return flLagTime > 0.f ? m_aEyeAngles[iIndex].DeltaAngle(m_aOldAngles[iIndex]) / flLagTime * (F::Records.GetReal() + TICKS_TO_TIME(F::Records.GetAnticipatedChoke())) : Vec3();
+	return flLagTime > 0.f ? m_aEyeAngles[iIndex].DeltaAngle(m_aOldAngles[iIndex]) / flLagTime * (F::Backtrack.GetReal() + TICKS_TO_TIME(F::Backtrack.GetAnticipatedChoke())) : Vec3();
 }
 bool CEntities::GetLagCompensation(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aLagCompensation[iIndex] : false; }
 void CEntities::SetLagCompensation(uint16_t iIndex, bool bLagComp) { if (iIndex < MAX_PLAYERS_ARRAY_SAFE) m_aLagCompensation[iIndex] = bLagComp; }

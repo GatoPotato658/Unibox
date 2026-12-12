@@ -512,7 +512,7 @@ void CVSHController::RunBoss(CTFPlayer* pLocal, CUserCmd* pCmd)
 	const bool bManualInput = pCmd && (pCmd->buttons & (IN_FORWARD | IN_BACK | IN_MOVERIGHT | IN_MOVELEFT)) && !F::Misc.m_bAntiAFK;
 	if (!m_bLocalBoss || !pLocal || !pCmd || !pLocal->IsAlive() || m_bInSetup || bManualInput
 		|| !Vars::Misc::Movement::NavBot::Enabled.Value || !Vars::Misc::Movement::NavEngine::Enabled.Value
-		|| F::FollowBot.m_bActive || F::Ticks.m_bBurst || F::Ticks.m_bShiftAttack)
+		|| F::FollowBot.m_bActive || F::Ticks.m_bWarp || F::Ticks.m_bDoubletap)
 	{
 		if (m_eAbility != VSHAbilityEnum::None)
 			EndAbility(false);

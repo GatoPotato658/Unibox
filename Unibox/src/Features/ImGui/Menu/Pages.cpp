@@ -3,7 +3,7 @@
 #ifndef TEXTMODE
 
 #include "Components.h"
-#include "../../ACcompat/ACcompat.h"
+#include "../../AntiCheatCompatibility/AntiCheatCompatibility.h"
 #include "../../Configs/Configs.h"
 #include "../../Binds/Binds.h"
 #include "../../Players/PlayerUtils.h"
@@ -86,62 +86,62 @@ static void FontPicker()
 		Vars::Menu::CustomFont.Value.clear();
 }
 
-static void AimGeneral()
+static void AimbotGeneral()
 {
-	if (!PageTable("AimGeneral", 2))
+	if (!PageTable("AimbotGeneral", 2))
 		return;
 
 	TableNextColumn();
 	if (Section("Targeting"))
 	{
-		FDropdown(Vars::Aim::General::AimType);
-		FDropdown(Vars::Aim::General::Target);
-		FDropdown(Vars::Aim::General::Ignore);
-		PushTransparent(!(Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Invisible));
+		FDropdown(Vars::Aimbot::General::AimType);
+		FDropdown(Vars::Aimbot::General::Target);
+		FDropdown(Vars::Aimbot::General::Ignore);
+		PushTransparent(!(Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Invisible));
 		{
-			FSlider(Vars::Aim::General::IgnoreInvisible);
+			FSlider(Vars::Aimbot::General::IgnoreInvisible);
 		}
 		PopTransparent();
-		PushTransparent(!(Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Unsimulated));
+		PushTransparent(!(Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Unsimulated));
 		{
-			FSlider(Vars::Aim::General::TickTolerance);
+			FSlider(Vars::Aimbot::General::TickTolerance);
 		}
 		PopTransparent();
-		FSlider(Vars::Aim::General::MaxTargets);
+		FSlider(Vars::Aimbot::General::MaxTargets);
 
 		Subheader("Selection");
-		FDropdown(Vars::Aim::General::TargetSelectionHitscan);
-		FDropdown(Vars::Aim::General::TargetSelectionProjectile);
-		FDropdown(Vars::Aim::General::TargetSelectionMelee);
+		FDropdown(Vars::Aimbot::General::TargetSelectionHitscan);
+		FDropdown(Vars::Aimbot::General::TargetSelectionProjectile);
+		FDropdown(Vars::Aimbot::General::TargetSelectionMelee);
 	} EndSection();
 	if (Section("Aim"))
 	{
-		FSlider(Vars::Aim::General::AimFOV);
-		FToggle(Vars::Aim::General::FOVCircle);
-		PushTransparent(!Vars::Aim::General::FOVCircle.Value);
+		FSlider(Vars::Aimbot::General::AimFOV);
+		FToggle(Vars::Aimbot::General::FOVCircle);
+		PushTransparent(!Vars::Aimbot::General::FOVCircle.Value);
 		{
 			FColorPicker(Vars::Colors::FOVCircle);
 		}
 		PopTransparent();
-		FDropdown(Vars::Aim::General::SmoothCurve);
-		FSlider(Vars::Aim::General::SmoothCurveAmount);
-		FSlider(Vars::Aim::General::AssistStrength);
-		FToggle(Vars::Aim::General::AutoShoot);
-		FToggle(Vars::Aim::General::LeadAndRestrict);
-		PushDisabled(F::ACcompat.Active());
+		FDropdown(Vars::Aimbot::General::SmoothCurve);
+		FSlider(Vars::Aimbot::General::SmoothCurveAmount);
+		FSlider(Vars::Aimbot::General::AssistStrength);
+		FToggle(Vars::Aimbot::General::AutoShoot);
+		FToggle(Vars::Aimbot::General::LeadAndRestrict);
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
-			FToggle(Vars::Aim::General::SpreadFix);
-			FDropdown(Vars::Aim::General::SpreadFixMode);
+			FToggle(Vars::Aimbot::General::NoSpread);
+			FDropdown(Vars::Aimbot::General::NoSpreadMode);
 			FTooltip("For remote servers, select Client command (0) when sv_usercmd_custom_random_seed is 0.");
 		}
 		PopDisabled();
-		if (Vars::Aim::General::AimType.Value == Vars::Aim::General::AimTypeEnum::Natural)
+		if (Vars::Aimbot::General::AimType.Value == Vars::Aimbot::General::AimTypeEnum::LegitForBots)
 		{
-			using namespace Vars::Aim::General::Natural;
+			using namespace Vars::Aimbot::General::LegitForBots;
 			FToggle(ShowOptions);
 			if (ShowOptions.Value)
 			{
-				Subheader("Natural");
+				Subheader("legitforbots");
 				FSlider(SkillLevel);
 				FSlider(ReactionTime);
 				FSlider(ReactionVariation);
@@ -158,24 +158,24 @@ static void AimGeneral()
 	} EndSection();
 
 	TableNextColumn();
-	if (Section("Crits"))
+	if (Section("Crithack"))
 	{
-		PushDisabled(F::ACcompat.Active());
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
-			FToggle(Vars::Crits::ForceCrits);
-			FToggle(Vars::Crits::AvoidRandomCrits);
-			FToggle(Vars::Crits::AlwaysMeleeCrit);
-			FToggle(Vars::Crits::CritEffects);
+			FToggle(Vars::CritHack::ForceCrits);
+			FToggle(Vars::CritHack::AvoidRandomCrits);
+			FToggle(Vars::CritHack::AlwaysMeleeCrit);
+			FToggle(Vars::CritHack::CritEffects);
 		}
 		PopDisabled();
 	} EndSection();
-	if (Section("Records"))
+	if (Section("Backtrack"))
 	{
-		PushDisabled(F::ACcompat.Active());
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
-			FSlider(Vars::Records::Latency);
-			FSlider(Vars::Records::Interp);
-			FSlider(Vars::Records::Window);
+			FSlider(Vars::Backtrack::Latency);
+			FSlider(Vars::Backtrack::Interp);
+			FSlider(Vars::Backtrack::Window);
 		}
 		PopDisabled();
 	} EndSection();
@@ -183,21 +183,21 @@ static void AimGeneral()
 	{
 		if (Section("Debug##General"))
 		{
-			if (DebugRow("Aim"))
+			if (DebugRow("Aimbot"))
 			{
-				FDropdown(Vars::Aim::General::AimHoldsFire);
-				FSlider(Vars::Aim::General::MoveSimAccuracy);
+				FDropdown(Vars::Aimbot::General::AimHoldsFire);
+				FSlider(Vars::Aimbot::General::MoveSimAccuracy);
 				FTooltip("high = cpu rape, low = misswaffen");
-				FSlider(Vars::Aim::General::SpreadFixOffset);
-				FSlider(Vars::Aim::General::SpreadFixAverage);
-				FSlider(Vars::Aim::General::SpreadFixInterval);
-				FSlider(Vars::Aim::General::SpreadFixBackupInterval);
+				FSlider(Vars::Aimbot::General::NoSpreadOffset);
+				FSlider(Vars::Aimbot::General::NoSpreadAverage);
+				FSlider(Vars::Aimbot::General::NoSpreadInterval);
+				FSlider(Vars::Aimbot::General::NoSpreadBackupInterval);
 
 				EndPopup();
 			}
-			if (DebugRow("Records"))
+			if (DebugRow("Backtrack"))
 			{
-				FSlider(Vars::Records::Offset);
+				FSlider(Vars::Backtrack::Offset);
 
 				EndPopup();
 			}
@@ -207,39 +207,39 @@ static void AimGeneral()
 	EndTable();
 }
 
-static void AimWeapons()
+static void AimbotWeapons()
 {
-	if (!PageTable("AimWeapons", 2))
+	if (!PageTable("AimbotWeapons", 2))
 		return;
 
 	TableNextColumn();
 	if (Section("Hitscan"))
 	{
-		FDropdown(Vars::Aim::Hitscan::Hitboxes);
-		FDropdown(Vars::Aim::Hitscan::MultipointHitboxes);
-		FSlider(Vars::Aim::Hitscan::MultipointScale);
-		FDropdown(Vars::Aim::Hitscan::Modifiers);
-		PushTransparent(!(Vars::Aim::Hitscan::Modifiers.Value & Vars::Aim::Hitscan::ModifiersEnum::Tapfire));
+		FDropdown(Vars::Aimbot::Hitscan::Hitboxes);
+		FDropdown(Vars::Aimbot::Hitscan::MultipointHitboxes);
+		FSlider(Vars::Aimbot::Hitscan::MultipointScale);
+		FDropdown(Vars::Aimbot::Hitscan::Modifiers);
+		PushTransparent(!(Vars::Aimbot::Hitscan::Modifiers.Value & Vars::Aimbot::Hitscan::ModifiersEnum::Tapfire));
 		{
-			FSlider(Vars::Aim::Hitscan::TapfireDistance);
+			FSlider(Vars::Aimbot::Hitscan::TapfireDistance);
 		}
 		PopTransparent();
-		FToggle(Vars::Aim::Hitscan::ForwardTrack);
+		FToggle(Vars::Aimbot::Hitscan::ForwardTrack);
 		FTooltip("Tries one predicted pose when no recorded pose offers a shot.");
-		FToggle(Vars::Aim::Hitscan::SpreadOptimization);
-		FTooltip("Shifts the aim point so the most pellets of the spread pattern land on the target. Only used when spreadfix is not correcting the shot.");
-		PushTransparent(!Vars::Aim::Hitscan::SpreadOptimization.Value);
+		FToggle(Vars::Aimbot::Hitscan::SpreadOptimization);
+		FTooltip("Shifts the aim point so the most pellets of the spread pattern land on the target. Only used when nospread is not correcting the shot.");
+		PushTransparent(!Vars::Aimbot::Hitscan::SpreadOptimization.Value);
 		{
-			FSlider(Vars::Aim::Hitscan::SpreadHitChance);
+			FSlider(Vars::Aimbot::Hitscan::SpreadHitChance);
 		}
 		PopTransparent();
 	} EndSection();
 	if (Section("Melee"))
 	{
-		FToggle(Vars::Aim::Melee::AutoStab);
-		FToggle(Vars::Aim::Melee::IgnoreRazorback);
-		FToggle(Vars::Aim::Melee::SwingPrediction);
-		FToggle(Vars::Aim::Melee::WhipTeam);
+		FToggle(Vars::Aimbot::Melee::AutoBackstab);
+		FToggle(Vars::Aimbot::Melee::IgnoreRazorback);
+		FToggle(Vars::Aimbot::Melee::SwingPrediction);
+		FToggle(Vars::Aimbot::Melee::WhipTeam);
 	} EndSection();
 	if (Vars::Debug::Options.Value)
 	{
@@ -247,78 +247,78 @@ static void AimWeapons()
 		{
 			if (DebugRow("Hitscan"))
 			{
-				FDropdown(Vars::Aim::Hitscan::ForwardTrackMode);
-				FToggle(Vars::Aim::Hitscan::ForwardTrackAirOnly);
-				FDropdown(Vars::Aim::Hitscan::PeekCheck, FDropdownEnum::None, 0, &Hovered); FTooltip("Requires the selected aim point to also be visible from the earlier peek position.", Hovered);
-				FSlider(Vars::Aim::Hitscan::PeekAmount);
-				FSlider(Vars::Aim::Hitscan::BoneSizeSubtract);
-				FSlider(Vars::Aim::Hitscan::BoneSizeMinimumScale);
+				FDropdown(Vars::Aimbot::Hitscan::ForwardTrackMode);
+				FToggle(Vars::Aimbot::Hitscan::ForwardTrackAirOnly);
+				FDropdown(Vars::Aimbot::Hitscan::PeekCheck, FDropdownEnum::None, 0, &Hovered); FTooltip("Requires the selected aim point to also be visible from the earlier peek position.", Hovered);
+				FSlider(Vars::Aimbot::Hitscan::PeekAmount);
+				FSlider(Vars::Aimbot::Hitscan::BoneSizeSubtract);
+				FSlider(Vars::Aimbot::Hitscan::BoneSizeMinimumScale);
 
 				EndPopup();
 			}
 			if (DebugRow("Projectile"))
 			{
-				FSlider(Vars::Aim::Projectile::VelocityAverageCount);
-				FSlider(Vars::Aim::Projectile::VerticalShift);
-				FSlider(Vars::Aim::Projectile::DragOverride);
-				FSlider(Vars::Aim::Projectile::TimeOverride);
-				FToggle(Vars::Aim::Projectile::LobAnglesUnderpredict);
+				FSlider(Vars::Aimbot::Projectile::VelocityAverageCount);
+				FSlider(Vars::Aimbot::Projectile::VerticalShift);
+				FSlider(Vars::Aimbot::Projectile::DragOverride);
+				FSlider(Vars::Aimbot::Projectile::TimeOverride);
+				FToggle(Vars::Aimbot::Projectile::LobAnglesUnderpredict);
 #ifdef PROJ_PROFILER
-				FToggle(Vars::Aim::Projectile::LagProfile);
-				FSlider(Vars::Aim::Projectile::LagProfileFPS);
+				FToggle(Vars::Aimbot::Projectile::LagProfile);
+				FSlider(Vars::Aimbot::Projectile::LagProfileFPS);
 				FTooltip("writes unibox/ProjLag.txt when fps drops below this");
 #endif
 
 				Subheader("Huntsman");
-				FSlider(Vars::Aim::Projectile::HuntsmanLerp);
-				FSlider(Vars::Aim::Projectile::HuntsmanLerpLow);
-				FSlider(Vars::Aim::Projectile::HuntsmanAdd);
-				FSlider(Vars::Aim::Projectile::HuntsmanAddLow);
-				FSlider(Vars::Aim::Projectile::HuntsmanClamp);
-				FToggle(Vars::Aim::Projectile::HuntsmanPullPoint);
-				FToggle(Vars::Aim::Projectile::HuntsmanPullNoZ);
+				FSlider(Vars::Aimbot::Projectile::HuntsmanLerp);
+				FSlider(Vars::Aimbot::Projectile::HuntsmanLerpLow);
+				FSlider(Vars::Aimbot::Projectile::HuntsmanAdd);
+				FSlider(Vars::Aimbot::Projectile::HuntsmanAddLow);
+				FSlider(Vars::Aimbot::Projectile::HuntsmanClamp);
+				FToggle(Vars::Aimbot::Projectile::HuntsmanPullPoint);
+				FToggle(Vars::Aimbot::Projectile::HuntsmanPullNoZ);
 
 				EndPopup();
 			}
 			if (DebugRow("Splash"))
 			{
-				PushTransparent(Vars::Aim::Projectile::SplashMode.Value != Vars::Aim::Projectile::SplashModeEnum::Trace);
+				PushTransparent(Vars::Aimbot::Projectile::SplashMode.Value != Vars::Aimbot::Projectile::SplashModeEnum::Trace);
 				{
-					FSlider(Vars::Aim::Projectile::SplashPointsDirect);
-					FSlider(Vars::Aim::Projectile::SplashPointsArc);
-					FSlider(Vars::Aim::Projectile::SplashRotateX, FSliderEnum::None, Vars::Aim::Projectile::SplashRotateX[DEFAULT_BIND] < 0.f ? "random" : "%g");
-					FSlider(Vars::Aim::Projectile::SplashRotateY, FSliderEnum::None, Vars::Aim::Projectile::SplashRotateY[DEFAULT_BIND] < 0.f ? "random" : "%g");
+					FSlider(Vars::Aimbot::Projectile::SplashPointsDirect);
+					FSlider(Vars::Aimbot::Projectile::SplashPointsArc);
+					FSlider(Vars::Aimbot::Projectile::SplashRotateX, FSliderEnum::None, Vars::Aimbot::Projectile::SplashRotateX[DEFAULT_BIND] < 0.f ? "random" : "%g");
+					FSlider(Vars::Aimbot::Projectile::SplashRotateY, FSliderEnum::None, Vars::Aimbot::Projectile::SplashRotateY[DEFAULT_BIND] < 0.f ? "random" : "%g");
 				}
 				PopTransparent();
-				PushTransparent(Vars::Aim::Projectile::SplashMode.Value != Vars::Aim::Projectile::SplashModeEnum::Face);
+				PushTransparent(Vars::Aimbot::Projectile::SplashMode.Value != Vars::Aimbot::Projectile::SplashModeEnum::Face);
 				{
-					FSlider(Vars::Aim::Projectile::SplashDensityDirect);
-					FSlider(Vars::Aim::Projectile::SplashDensityArc);
-					FSlider(Vars::Aim::Projectile::SplashSamplesCutoff);
+					FSlider(Vars::Aimbot::Projectile::SplashDensityDirect);
+					FSlider(Vars::Aimbot::Projectile::SplashDensityArc);
+					FSlider(Vars::Aimbot::Projectile::SplashSamplesCutoff);
 				}
 				PopTransparent();
-				FSlider(Vars::Aim::Projectile::SplashAirCount, FSliderEnum::None, !Vars::Aim::Projectile::SplashAirCount[DEFAULT_BIND] ? "random" : "%i");
+				FSlider(Vars::Aimbot::Projectile::SplashAirCount, FSliderEnum::None, !Vars::Aimbot::Projectile::SplashAirCount[DEFAULT_BIND] ? "random" : "%i");
 
 				Subheader("Restrict");
-				FSlider(Vars::Aim::Projectile::SplashRestrictDirect);
-				FSlider(Vars::Aim::Projectile::SplashRestrictArc);
-				FSlider(Vars::Aim::Projectile::SplashRestrictFirst);
+				FSlider(Vars::Aimbot::Projectile::SplashRestrictDirect);
+				FSlider(Vars::Aimbot::Projectile::SplashRestrictArc);
+				FSlider(Vars::Aimbot::Projectile::SplashRestrictFirst);
 
 				EndPopup();
 			}
 			if (DebugRow("Strafe"))
 			{
-				FSlider(Vars::Aim::Projectile::GroundSamples);
-				FSlider(Vars::Aim::Projectile::AirSamples);
+				FSlider(Vars::Aimbot::Projectile::GroundSamples);
+				FSlider(Vars::Aimbot::Projectile::AirSamples);
 #ifdef _DEBUG
-				FDropdown(Vars::Aim::Projectile::NeuralPrediction);
-				PushTransparent(Vars::Aim::Projectile::NeuralPrediction.Value == Vars::Aim::Projectile::NeuralPredictionEnum::Off);
+				FDropdown(Vars::Aimbot::Projectile::NeuralPrediction);
+				PushTransparent(Vars::Aimbot::Projectile::NeuralPrediction.Value == Vars::Aimbot::Projectile::NeuralPredictionEnum::Off);
 				{
-					FDropdown(Vars::Aim::Projectile::NeuralBackend);
-					FToggle(Vars::Aim::Projectile::NeuralOnlineLearning);
-					FSlider(Vars::Aim::Projectile::NeuralMaxUncertainty);
-					FSlider(Vars::Aim::Projectile::NeuralOnlineLR);
-					FToggle(Vars::Aim::Projectile::NeuralSaveCheckpoints);
+					FDropdown(Vars::Aimbot::Projectile::NeuralBackend);
+					FToggle(Vars::Aimbot::Projectile::NeuralOnlineLearning);
+					FSlider(Vars::Aimbot::Projectile::NeuralMaxUncertainty);
+					FSlider(Vars::Aimbot::Projectile::NeuralOnlineLR);
+					FToggle(Vars::Aimbot::Projectile::NeuralSaveCheckpoints);
 				}
 				PopTransparent();
 #endif
@@ -327,20 +327,20 @@ static void AimWeapons()
 			}
 			if (DebugRow("Projectile misc"))
 			{
-				FSlider(Vars::Aim::Projectile::DeltaCount);
-				FDropdown(Vars::Aim::Projectile::DeltaMode);
-				FToggle(Vars::Aim::Projectile::AccountPing);
-				FToggle(Vars::Aim::Projectile::AutoDetAccountPing);
+				FSlider(Vars::Aimbot::Projectile::DeltaCount);
+				FDropdown(Vars::Aimbot::Projectile::DeltaMode);
+				FToggle(Vars::Aimbot::Projectile::AccountPing);
+				FToggle(Vars::Aimbot::Projectile::AutodetAccountPing);
 
 				EndPopup();
 			}
 			if (DebugRow("Melee"))
 			{
-				FSlider(Vars::Aim::Melee::SwingTicks);
-				FToggle(Vars::Aim::Melee::SwingPredictLag);
-				FToggle(Vars::Aim::Melee::SwingAccountPing);
-				FDropdown(Vars::Aim::Melee::SwingValidateMode);
-				FDropdown(Vars::Aim::Melee::StabFlags);
+				FSlider(Vars::Aimbot::Melee::SwingTicks);
+				FToggle(Vars::Aimbot::Melee::SwingPredictLag);
+				FToggle(Vars::Aimbot::Melee::SwingAccountPing);
+				FDropdown(Vars::Aimbot::Melee::SwingValidateMode);
+				FDropdown(Vars::Aimbot::Melee::BackstabFlags);
 
 				EndPopup();
 			}
@@ -350,62 +350,62 @@ static void AimWeapons()
 	TableNextColumn();
 	if (Section("Projectile"))
 	{
-		FDropdown(Vars::Aim::Projectile::StrafePrediction);
-		FDropdown(Vars::Aim::Projectile::SplashPrediction);
-		FDropdown(Vars::Aim::Projectile::Hitboxes);
-		FDropdown(Vars::Aim::Projectile::SplashMode);
-		FDropdown(Vars::Aim::Projectile::Modifiers);
-		FSlider(Vars::Aim::Projectile::MaxSimulationTime);
+		FDropdown(Vars::Aimbot::Projectile::StrafePrediction);
+		FDropdown(Vars::Aimbot::Projectile::SplashPrediction);
+		FDropdown(Vars::Aimbot::Projectile::Hitboxes);
+		FDropdown(Vars::Aimbot::Projectile::SplashMode);
+		FDropdown(Vars::Aimbot::Projectile::Modifiers);
+		FSlider(Vars::Aimbot::Projectile::MaxSimulationTime);
 		FTooltip("Longer = less accuracy, shorter = less shoot candidates");
-		PushTransparent(!Vars::Aim::Projectile::StrafePrediction.Value);
+		PushTransparent(!Vars::Aimbot::Projectile::StrafePrediction.Value);
 		{
-			FSlider(Vars::Aim::Projectile::HitChance);
+			FSlider(Vars::Aimbot::Projectile::HitChance);
 		}
 		PopTransparent();
-		FSlider(Vars::Aim::Projectile::SplashRadius);
-		PushTransparent(!Vars::Aim::Projectile::AutoRelease.Value);
+		FSlider(Vars::Aimbot::Projectile::SplashRadius);
+		PushTransparent(!Vars::Aimbot::Projectile::AutoRelease.Value);
 		{
-			FSlider(Vars::Aim::Projectile::AutoRelease);
+			FSlider(Vars::Aimbot::Projectile::AutoRelease);
 		}
 		PopTransparent();
 
 		Subheader("Utility");
-		FDropdown(Vars::Aim::Projectile::AutoDet);
+		FDropdown(Vars::Aimbot::Projectile::AutoDetonate);
 		FTooltip("WARNING: \"Aim at stickies\" silently snaps your view to stickies so the Scottish Resistance can detonate them. This is a blatant feature.");
-		FSlider(Vars::Aim::Projectile::AutoDetRadius);
-		FDropdown(Vars::Aim::Projectile::AutoAirblast);
-		FToggle(Vars::Aim::Projectile::GrapplingHookAim);
-		FSlider(Vars::Aim::Projectile::AutoSCMetalAmount);
+		FSlider(Vars::Aimbot::Projectile::AutodetRadius);
+		FDropdown(Vars::Aimbot::Projectile::AutoAirblast);
+		FToggle(Vars::Aimbot::Projectile::GrapplingHookAim);
+		FSlider(Vars::Aimbot::Projectile::AutoSCMetalAmount);
 	} EndSection();
 
 	EndTable();
 }
 
-static void AimSupport()
+static void AimbotSupport()
 {
-	if (!PageTable("AimSupport", 2))
+	if (!PageTable("AimbotSupport", 2))
 		return;
 
 	TableNextColumn();
 	if (Section("Healing"))
 	{
-		FDropdown(Vars::Aim::Healing::HealPriority);
-		FDropdown(Vars::Aim::Healing::DangerIgnore);
-		FToggle(Vars::Aim::Healing::AutoHeal);
-		FToggle(Vars::Aim::Healing::AutoArrow);
-		PushTransparent(!Vars::Aim::Healing::AutoArrow.Value);
+		FDropdown(Vars::Aimbot::Healing::HealPriority);
+		FDropdown(Vars::Aimbot::Healing::DangerIgnore);
+		FToggle(Vars::Aimbot::Healing::AutoHeal);
+		FToggle(Vars::Aimbot::Healing::AutoArrow);
+		PushTransparent(!Vars::Aimbot::Healing::AutoArrow.Value);
 		{
-			FToggleSlider(Vars::Aim::Healing::AutoSwitch, Vars::Aim::Healing::AutoSwitchHealth);
+			FToggleSlider(Vars::Aimbot::Healing::AutoSwitch, Vars::Aimbot::Healing::AutoSwitchHealth);
 			FTooltip("Automatically switch to crossbow and heal if target is below the selected health percent and has resistance or invulnerability or medigun does not have enough charges.");
 		}
 		PopTransparent();
-		FToggle(Vars::Aim::Healing::AutoSandvich);
+		FToggle(Vars::Aimbot::Healing::AutoSandvich);
 
 		Subheader("Activation");
-		FToggle(Vars::Aim::Healing::AutoVaccinator);
-		FToggle(Vars::Aim::Healing::ActivateOnVoice);
-		FToggle(Vars::Aim::Healing::ActivateFriendsOnly);
-		FSlider(Vars::Aim::Healing::ActivationHealthPercent, FSliderEnum::None, Vars::Aim::Healing::ActivationHealthPercent[DEFAULT_BIND] <= 0.f ? "Off" : "%g%%");
+		FToggle(Vars::Aimbot::Healing::AutoVaccinator);
+		FToggle(Vars::Aimbot::Healing::ActivateOnVoice);
+		FToggle(Vars::Aimbot::Healing::ActivateFriendsOnly);
+		FSlider(Vars::Aimbot::Healing::ActivationHealthPercent, FSliderEnum::None, Vars::Aimbot::Healing::ActivationHealthPercent[DEFAULT_BIND] <= 0.f ? "Off" : "%g%%");
 	} EndSection();
 	if (Vars::Debug::Options.Value)
 	{
@@ -413,10 +413,10 @@ static void AimSupport()
 		{
 			if (DebugRow("Vaccinator scales"))
 			{
-				FSlider(Vars::Aim::Healing::AutoVaccinatorBulletScale);
-				FSlider(Vars::Aim::Healing::AutoVaccinatorBlastScale);
-				FSlider(Vars::Aim::Healing::AutoVaccinatorFireScale);
-				FToggle(Vars::Aim::Healing::AutoVaccinatorFlamethrowerDamageOnly);
+				FSlider(Vars::Aimbot::Healing::AutoVaccinatorBulletScale);
+				FSlider(Vars::Aimbot::Healing::AutoVaccinatorBlastScale);
+				FSlider(Vars::Aimbot::Healing::AutoVaccinatorFireScale);
+				FToggle(Vars::Aimbot::Healing::AutoVaccinatorFlamethrowerDamageOnly);
 
 				EndPopup();
 			}
@@ -426,29 +426,29 @@ static void AimSupport()
 	TableNextColumn();
 	if (Section("Engineer"))
 	{
-		FDropdown(Vars::Aim::AutoEngie::AutoRepair);
-		FDropdown(Vars::Aim::AutoEngie::AutoUpgrade);
-		FSlider(Vars::Aim::AutoEngie::AutoUpgradeSentryLVL);
-		FSlider(Vars::Aim::AutoEngie::AutoUpgradeDispenserLVL);
-		FSlider(Vars::Aim::AutoEngie::AutoUpgradeTeleporterLVL);
+		FDropdown(Vars::Aimbot::AutoEngie::AutoRepair);
+		FDropdown(Vars::Aimbot::AutoEngie::AutoUpgrade);
+		FSlider(Vars::Aimbot::AutoEngie::AutoUpgradeSentryLVL);
+		FSlider(Vars::Aimbot::AutoEngie::AutoUpgradeDispenserLVL);
+		FSlider(Vars::Aimbot::AutoEngie::AutoUpgradeTeleporterLVL);
 	} EndSection();
 	if (Section("Zombie infection"))
 	{
-		FDropdown(Vars::Aim::Zombie::Abilities);
-		FToggle(Vars::Aim::Zombie::AutoCast);
-		FSlider(Vars::Aim::Zombie::MaxDistance, FSliderEnum::None, Vars::Aim::Zombie::MaxDistance[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
+		FDropdown(Vars::Aimbot::Zombie::Abilities);
+		FToggle(Vars::Aimbot::Zombie::AutoCast);
+		FSlider(Vars::Aimbot::Zombie::MaxDistance, FSliderEnum::None, Vars::Aimbot::Zombie::MaxDistance[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
 		FTooltip("Aims the Sniper spit, Spy EMP, Pyro spew and Heavy rock abilities on zi_ maps. Needs an aim type other than off. Auto = no distance limit besides what the projectile can reach.");
 	} EndSection();
 	if (Section("Passtime"))
 	{
-		FDropdown(Vars::Aim::Passtime::Mode);
-		FDropdown(Vars::Aim::Passtime::PassPreference);
-		FToggle(Vars::Aim::Passtime::AutoThrow);
-		FDropdown(Vars::Aim::Passtime::Arc);
-		FSlider(Vars::Aim::Passtime::MaxGoalDistance, FSliderEnum::None, Vars::Aim::Passtime::MaxGoalDistance[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
-		FSlider(Vars::Aim::Passtime::PreferGoalDistance, FSliderEnum::None, Vars::Aim::Passtime::PreferGoalDistance[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
-		FSlider(Vars::Aim::Passtime::MinPassGain, FSliderEnum::None, Vars::Aim::Passtime::MinPassGain[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
-		FSlider(Vars::Aim::Passtime::PressureRange, FSliderEnum::None, Vars::Aim::Passtime::PressureRange[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
+		FDropdown(Vars::Aimbot::Passtime::Mode);
+		FDropdown(Vars::Aimbot::Passtime::PassPreference);
+		FToggle(Vars::Aimbot::Passtime::AutoThrow);
+		FDropdown(Vars::Aimbot::Passtime::Arc);
+		FSlider(Vars::Aimbot::Passtime::MaxGoalDistance, FSliderEnum::None, Vars::Aimbot::Passtime::MaxGoalDistance[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
+		FSlider(Vars::Aimbot::Passtime::PreferGoalDistance, FSliderEnum::None, Vars::Aimbot::Passtime::PreferGoalDistance[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
+		FSlider(Vars::Aimbot::Passtime::MinPassGain, FSliderEnum::None, Vars::Aimbot::Passtime::MinPassGain[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
+		FSlider(Vars::Aimbot::Passtime::PressureRange, FSliderEnum::None, Vars::Aimbot::Passtime::PressureRange[DEFAULT_BIND] <= 0.f ? "Auto" : "%g");
 		FTooltip("Jack throws: shoots goals when a collision free arc exists, otherwise passes to a teammate the game can lock. Auto values come from the game: max goal distance = whatever the throw can reach, prefer goal within = the class' flat ground throw range (speed^2 / gravity), min pass gain = tf_passtime_ball_seek_range, pressure range = tf_passtime_pack_range.");
 	} EndSection();
 
@@ -522,9 +522,9 @@ static void PathColors(ConfigVar<Color_t>& tVisible, ConfigVar<Color_t>& tOcclud
 	FColorPicker(tOccluded);
 }
 
-static void AimDraw()
+static void AimbotDraw()
 {
-	if (!PageTable("AimDraw", 2))
+	if (!PageTable("AimbotDraw", 2))
 		return;
 
 	TableNextColumn();
@@ -676,7 +676,7 @@ static void VisualsView()
 		FToggle(Vars::Visuals::UI::ScoreboardUtility);
 		FToggle(Vars::Visuals::UI::ScoreboardColors);
 		FToggle(Vars::Visuals::UI::CleanScreenshots);
-		FToggle(Vars::Visuals::Privacy::Enabled);
+		FToggle(Vars::Visuals::AntiObs::Enabled);
 		FToggle(Vars::Visuals::Other::KillstreakWeapons);
 	} EndSection();
 	if (Section("Camera"))
@@ -896,8 +896,8 @@ static void VisualsMenu()
 	} EndSection();
 	if (Section("Menu"))
 	{
-		FSDropdown(Vars::Menu::MenuTitle);
-		FSDropdown(Vars::Menu::MenuTag);
+		FSDropdown(Vars::Menu::CheatTitle);
+		FSDropdown(Vars::Menu::CheatTag);
 		FSlider(Vars::Menu::Scale);
 		FKeybind(Vars::Menu::PrimaryKey, FButtonEnum::None, { Vars::Menu::SecondaryKey[DEFAULT_BIND], VK_LBUTTON, VK_RBUTTON });
 		FKeybind(Vars::Menu::SecondaryKey, FButtonEnum::None, { Vars::Menu::PrimaryKey[DEFAULT_BIND], VK_LBUTTON, VK_RBUTTON });
@@ -936,56 +936,56 @@ static void VisualsMenu()
 	EndTable();
 }
 
-static void TimingTicks()
+static void HvHTicks()
 {
-	if (!PageTable("TimingTicks", 2))
+	if (!PageTable("HvHTicks", 2))
 		return;
 
 	TableNextColumn();
-	if (Section("Tick shift"))
+	if (Section("Doubletap"))
 	{
-		PushDisabled(F::ACcompat.Active());
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
-			FToggle(Vars::Ticks::ShiftAttack);
-			FToggle(Vars::Ticks::Burst);
-			FToggle(Vars::Ticks::RechargeTicks);
-			FToggle(Vars::Ticks::StopMove);
-			FSlider(Vars::Ticks::TickLimit);
-			FSlider(Vars::Ticks::BurstRate);
-			FSlider(Vars::Ticks::RechargeLimit);
-			FSlider(Vars::Ticks::PassiveRecharge);
+			FToggle(Vars::Doubletap::Doubletap);
+			FToggle(Vars::Doubletap::Warp);
+			FToggle(Vars::Doubletap::RechargeTicks);
+			FToggle(Vars::Doubletap::AntiWarp);
+			FSlider(Vars::Doubletap::TickLimit);
+			FSlider(Vars::Doubletap::WarpRate);
+			FSlider(Vars::Doubletap::RechargeLimit);
+			FSlider(Vars::Doubletap::PassiveRecharge);
 		}
 		PopDisabled();
 	} EndSection();
-	if (Section("Quick return"))
+	if (Section("Auto peek"))
 	{
-		FToggle(Vars::QuickReturn::Enabled);
-		PushDisabled(F::ACcompat.Active());
+		FToggle(Vars::AutoPeek::Enabled);
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
-			FToggle(Vars::QuickReturn::Burst);
+			FToggle(Vars::AutoPeek::Warp);
 		}
 		PopDisabled();
 	} EndSection();
 
 	TableNextColumn();
-	if (Section("Choke"))
+	if (Section("Fakelag"))
 	{
-		PushDisabled(F::ACcompat.Active());
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
-			FDropdown(Vars::Choke::Mode);
-			FDropdown(Vars::Choke::Options);
-			PushTransparent(Vars::Choke::Mode.Value != Vars::Choke::ModeEnum::Plain);
+			FDropdown(Vars::Fakelag::Fakelag);
+			FDropdown(Vars::Fakelag::Options);
+			PushTransparent(Vars::Fakelag::Fakelag.Value != Vars::Fakelag::FakelagEnum::Plain);
 			{
-				FSlider(Vars::Choke::PlainTicks);
+				FSlider(Vars::Fakelag::PlainTicks);
 			}
 			PopTransparent();
-			PushTransparent(Vars::Choke::Mode.Value != Vars::Choke::ModeEnum::Random);
+			PushTransparent(Vars::Fakelag::Fakelag.Value != Vars::Fakelag::FakelagEnum::Random);
 			{
-				FSlider(Vars::Choke::RandomTicks);
+				FSlider(Vars::Fakelag::RandomTicks);
 			}
 			PopTransparent();
-			FToggle(Vars::Choke::UnchokeOnAttack);
-			FToggle(Vars::Choke::RetainBlastJump);
+			FToggle(Vars::Fakelag::UnchokeOnAttack);
+			FToggle(Vars::Fakelag::RetainBlastJump);
 		}
 		PopDisabled();
 	} EndSection();
@@ -993,19 +993,19 @@ static void TimingTicks()
 	EndTable();
 }
 
-static void TimingAngles()
+static void HvHAngles()
 {
-	if (!PageTable("TimingAngles", 2))
+	if (!PageTable("HvHAngles", 2))
 		return;
 
 	TableNextColumn();
-	if (Section("Desync"))
+	if (Section("Antiaim"))
 	{
-		using namespace Vars::Desync;
+		using namespace Vars::AntiAim;
 		const auto fUsesValue = [](int iYaw) { return iYaw == YawEnum::Edge || iYaw == YawEnum::Jitter; };
 		const auto fSpins = [](int iYaw) { return iYaw == YawEnum::Spin || iYaw == YawEnum::Tornado || iYaw == YawEnum::Helix; };
 
-		PushDisabled(F::ACcompat.Active());
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
 			FToggle(Enabled);
 
@@ -1020,19 +1020,19 @@ static void TimingAngles()
 			}
 			PopTransparent();
 
-			Subheader("Shown");
-			FDropdown(PitchShown);
-			FDropdown(YawShown);
-			FDropdown(ShownYawBase);
-			FSlider(ShownYawOffset);
-			PushTransparent(!fUsesValue(YawShown.Value));
+			Subheader("Fake");
+			FDropdown(PitchFake);
+			FDropdown(YawFake);
+			FDropdown(FakeYawBase);
+			FSlider(FakeYawOffset);
+			PushTransparent(!fUsesValue(YawFake.Value));
 			{
-				FSlider(ShownYawValue);
+				FSlider(FakeYawValue);
 			}
 			PopTransparent();
 
 			Subheader("Other");
-			PushTransparent(!fSpins(YawShown.Value) && !fSpins(YawReal.Value));
+			PushTransparent(!fSpins(YawFake.Value) && !fSpins(YawReal.Value));
 			{
 				FSlider(SpinSpeed);
 			}
@@ -1044,38 +1044,38 @@ static void TimingAngles()
 		PopDisabled();
 		FToggle(TauntSpin);
 		if (Vars::Debug::Options.Value)
-			FToggle(DesyncLines);
+			FToggle(AntiAimLines);
 	} EndSection();
 
 	TableNextColumn();
-	if (Section("Pose solver"))
+	if (Section("Resolver"))
 	{
-		FToggle(Vars::PoseSolver::Enabled);
-		PushTransparent(!Vars::PoseSolver::Enabled.Value);
+		FToggle(Vars::Resolver::Enabled);
+		PushTransparent(!Vars::Resolver::Enabled.Value);
 		{
-			FToggle(Vars::PoseSolver::AutoSolve);
-			PushTransparent(Transparent || !Vars::PoseSolver::AutoSolve.Value);
+			FToggle(Vars::Resolver::AutoResolve);
+			PushTransparent(Transparent || !Vars::Resolver::AutoResolve.Value);
 			{
-				FToggle(Vars::PoseSolver::AutoSolveCheatersOnly);
-				FToggle(Vars::PoseSolver::AutoSolveHeadshotOnly);
-				PushTransparent(Transparent || !Vars::PoseSolver::AutoSolveYawAmount.Value);
+				FToggle(Vars::Resolver::AutoResolveCheatersOnly);
+				FToggle(Vars::Resolver::AutoResolveHeadshotOnly);
+				PushTransparent(Transparent || !Vars::Resolver::AutoResolveYawAmount.Value);
 				{
-					FSlider(Vars::PoseSolver::AutoSolveYawAmount);
+					FSlider(Vars::Resolver::AutoResolveYawAmount);
 				}
 				PopTransparent();
-				PushTransparent(Transparent || !Vars::PoseSolver::AutoSolvePitchAmount.Value);
+				PushTransparent(Transparent || !Vars::Resolver::AutoResolvePitchAmount.Value);
 				{
-					FSlider(Vars::PoseSolver::AutoSolvePitchAmount);
+					FSlider(Vars::Resolver::AutoResolvePitchAmount);
 				}
 				PopTransparent();
 			}
 			PopTransparent();
 
 			Subheader("Cycle");
-			FSlider(Vars::PoseSolver::CycleYaw);
-			FSlider(Vars::PoseSolver::CyclePitch);
-			FToggle(Vars::PoseSolver::CycleView);
-			FToggle(Vars::PoseSolver::CycleMinwalk);
+			FSlider(Vars::Resolver::CycleYaw);
+			FSlider(Vars::Resolver::CyclePitch);
+			FToggle(Vars::Resolver::CycleView);
+			FToggle(Vars::Resolver::CycleMinwalk);
 		}
 		PopTransparent();
 	} EndSection();
@@ -1102,7 +1102,7 @@ static void MiscMain()
 		FColorPicker(Vars::Colors::EdgebugPath);
 
 		Subheader("Jumping");
-		FToggle(AutoJump);
+		FToggle(Bunnyhop);
 		FToggle(EdgeJump);
 		FToggle(AutoJumpbug);
 		FToggle(BreakJump);
@@ -1113,7 +1113,7 @@ static void MiscMain()
 
 		Subheader("Control");
 		FToggle(FastStop);
-		PushDisabled(F::ACcompat.Active());
+		PushDisabled(F::AntiCheatCompatibility.Active());
 		{
 			FToggle(FastAccelerate);
 			FToggle(DuckSpeed);
@@ -1159,25 +1159,25 @@ static void MiscMain()
 	}
 
 	TableNextColumn();
-	if (Section("Overrides"))
+	if (Section("Exploits"))
 	{
-		FToggle(Vars::Misc::Overrides::PureOverride);
-		FToggle(Vars::Misc::Overrides::DevVarsOverride);
-		FToggle(Vars::Misc::Overrides::UnlockCVars);
-		FToggle(Vars::Misc::Overrides::EquipRegionUnlock);
-		FToggle(Vars::Misc::Overrides::BackpackExpander);
-		FToggle(Vars::Misc::Overrides::BreakShootSound);
+		FToggle(Vars::Misc::Exploits::PureBypass);
+		FToggle(Vars::Misc::Exploits::CheatsBypass);
+		FToggle(Vars::Misc::Exploits::UnlockCVars);
+		FToggle(Vars::Misc::Exploits::EquipRegionUnlock);
+		FToggle(Vars::Misc::Exploits::BackpackExpander);
+		FToggle(Vars::Misc::Exploits::BreakShootSound);
 		FTooltip("breaks weapon shoot sound by switching weapons (soldier only)");
-		FToggleSlider(Vars::Misc::Overrides::PingReducer, Vars::Misc::Overrides::PingTarget);
+		FToggleSlider(Vars::Misc::Exploits::PingReducer, Vars::Misc::Exploits::PingTarget);
 	} EndSection();
 	if (Section("Game"))
 	{
 		FToggle(Vars::Misc::Game::NetworkFix);
-		FToggle(Vars::Misc::Game::InsecureAllow);
-		FToggle(Vars::Misc::Game::ACcompat);
+		FToggle(Vars::Misc::Game::InsecureBypass);
+		FToggle(Vars::Misc::Game::AntiCheatCompatibility);
 		if (Vars::Debug::Options.Value)
 		{
-			FToggle(Vars::Misc::Game::ACcompatCrits);
+			FToggle(Vars::Misc::Game::AntiCheatCritHack);
 			FDropdown(Vars::Misc::TelemetryBlocker::Mode);
 		}
 	} EndSection();
@@ -1229,7 +1229,7 @@ static void MiscAutomation()
 	if (Section("Automation"))
 	{
 		using namespace Vars::Misc::Automation;
-		FDropdown(BackstabGuard);
+		FDropdown(AntiBackstab);
 		FToggle(AcceptItemDrops);
 		FToggle(AntiAFK);
 		FToggle(AntiAutobalance);
@@ -1392,10 +1392,10 @@ static void MiscBots()
 			FToggle(NavBot::Enabled);
 			PushTransparent(!NavBot::Enabled.Value || !NavEngine::Enabled.Value);
 			{
-				FDropdown(NavBot::RechargeTicks);
-				PushTransparent(Transparent || !NavBot::RechargeTicks.Value);
+				FDropdown(NavBot::RechargeDT);
+				PushTransparent(Transparent || !NavBot::RechargeDT.Value);
 				{
-					FSlider(NavBot::RechargeTicksDelay);
+					FSlider(NavBot::RechargeDTDelay);
 				}
 				PopTransparent();
 				FDropdown(NavBot::Preferences);
@@ -1505,10 +1505,10 @@ static void MiscBots()
 			FToggle(BotUtils::LookAtPathDebug);
 		}
 		PopTransparent();
-		if (NavEngine::LookAtPath.Value == NavEngine::LookAtPathEnum::Natural
-			|| NavEngine::LookAtPath.Value == NavEngine::LookAtPathEnum::NaturalSilent)
+		if (NavEngine::LookAtPath.Value == NavEngine::LookAtPathEnum::Legit
+			|| NavEngine::LookAtPath.Value == NavEngine::LookAtPathEnum::LegitSilent)
 		{
-			using namespace Vars::Aim::General::Natural;
+			using namespace Vars::Aimbot::General::LegitForBots;
 			FToggle(ShowOptions);
 			if (ShowOptions.Value)
 			{
@@ -1689,7 +1689,7 @@ static void PlayersLogging()
 		fLogTo(CheatDetection::LogTo, LogsEnum::CheatDetection);
 		fLogTo(Tags::LogTo, LogsEnum::Tags);
 		fLogTo(Aliases::LogTo, LogsEnum::Aliases);
-		fLogTo(PoseSolver::LogTo, LogsEnum::PoseSolver);
+		fLogTo(Resolver::LogTo, LogsEnum::Resolver);
 	} EndSection();
 
 	EndTable();
@@ -1758,7 +1758,7 @@ static void DrawProfilerGraph(const std::vector<Profiler::FrameSample>& vSamples
 	const ImU32 uFrameCol = IM_COL32(170, 175, 190, 65);
 	ImVec4 vAccent = F::Render.Accent.Value;
 	vAccent.w = 0.85f;
-	const ImU32 uFeatureCol = GetColorU32(vAccent);
+	const ImU32 uCheatCol = GetColorU32(vAccent);
 
 	for (size_t i = 0; i < uCount; ++i)
 	{
@@ -1766,11 +1766,11 @@ static void DrawProfilerGraph(const std::vector<Profiler::FrameSample>& vSamples
 		const float x0 = vPos.x + 2.f + float(i) * (flInnerW / float(uCount));
 		const float x1 = std::min(x0 + std::max(flBarW - 0.5f, 1.f), vMax.x - 2.f);
 		const float hFrame = std::clamp(float(tS.frameMs / flScaleMax), 0.f, 1.f) * flInnerH;
-		const float hFeature = std::clamp(float(tS.featuresMs / flScaleMax), 0.f, 1.f) * flInnerH;
+		const float hCheat = std::clamp(float(tS.featuresMs / flScaleMax), 0.f, 1.f) * flInnerH;
 		if (hFrame > 0.5f)
 			pDraw->AddRectFilled({ x0, vMax.y - 2.f - hFrame }, { x1, vMax.y - 2.f }, uFrameCol);
-		if (hFeature > 0.5f)
-			pDraw->AddRectFilled({ x0, vMax.y - 2.f - hFeature }, { x1, vMax.y - 2.f }, uFeatureCol);
+		if (hCheat > 0.5f)
+			pDraw->AddRectFilled({ x0, vMax.y - 2.f - hCheat }, { x1, vMax.y - 2.f }, uCheatCol);
 	}
 
 	InvisibleButton("##PerfGraph", { flWidth, flHeight });
@@ -1779,7 +1779,7 @@ static void DrawProfilerGraph(const std::vector<Profiler::FrameSample>& vSamples
 		const float flRel = std::clamp((GetMousePos().x - (vPos.x + 2.f)) / std::max(flInnerW, 1.f), 0.f, 0.9999f);
 		const size_t iIdx = size_t(flRel * float(uCount));
 		const auto& tS = vSamples[std::min(iIdx, uCount - 1)];
-		SetTooltip("Frame: %.2f ms (%.0f FPS)\nFeatures: %.3f ms\nEngine: %.2f ms\nWorkers: %.2f ms",
+		SetTooltip("Frame: %.2f ms (%.0f FPS)\nCheat: %.3f ms\nEngine: %.2f ms\nWorkers: %.2f ms",
 			tS.frameMs, tS.frameMs > 0.0 ? 1000.0 / tS.frameMs : 0.0, tS.featuresMs, tS.engineMs, tS.workersMs);
 	}
 }
@@ -2279,7 +2279,7 @@ static void SettingsPerformance()
 	Text("Frame min/p50/p95/p99: %.2f / %.2f / %.2f / %.2f ms | Collector: %.3f ms/f (peak %.3f)",
 		tSnapshot.frameMinMs, tSnapshot.frameP50Ms, tSnapshot.frameP95Ms, tSnapshot.frameP99Ms,
 		tSnapshot.collectorMs, tSnapshot.collectorPeakMs);
-	Text("Features: %.3f ms (%.1f%%) | Engine: %.2f ms (%.1f%%) | Workers: %.2f ms | Win #%llu (%u frames)",
+	Text("Cheat: %.3f ms (%.1f%%) | Engine: %.2f ms (%.1f%%) | Workers: %.2f ms | Win #%llu (%u frames)",
 		tSnapshot.featuresMs, flShare, tSnapshot.engineMs, flEngineShare, tSnapshot.workersMs,
 		static_cast<unsigned long long>(tSnapshot.sequence), tSnapshot.frames);
 	const auto uPublished = tSnapshot.sequence - (tSnapshot.partialWindow ? 1ULL : 0ULL);
@@ -2312,14 +2312,14 @@ bool Pages::Draw(int iPage, int iSub)
 {
 	switch (iPage)
 	{
-	case MenuPageAim:
-		F::ACcompat.EnforceSettings();
+	case MenuPageAimbot:
+		F::AntiCheatCompatibility.EnforceSettings();
 		switch (iSub)
 		{
-		case 0: AimGeneral(); return true;
-		case 1: AimWeapons(); return true;
-		case 2: AimSupport(); return true;
-		case 3: AimDraw(); return true;
+		case 0: AimbotGeneral(); return true;
+		case 1: AimbotWeapons(); return true;
+		case 2: AimbotSupport(); return true;
+		case 3: AimbotDraw(); return true;
 		}
 		break;
 	case MenuPageVisuals:
@@ -2330,12 +2330,12 @@ bool Pages::Draw(int iPage, int iSub)
 		case 3: VisualsMenu(); return true;
 		}
 		break;
-	case MenuPageTiming:
-		F::ACcompat.EnforceSettings();
+	case MenuPageHvH:
+		F::AntiCheatCompatibility.EnforceSettings();
 		switch (iSub)
 		{
-		case 0: TimingTicks(); return true;
-		case 1: TimingAngles(); return true;
+		case 0: HvHTicks(); return true;
+		case 1: HvHAngles(); return true;
 		}
 		break;
 	case MenuPageMisc:
@@ -2381,7 +2381,7 @@ void Pages::Search(const std::string& sSearch)
 	{
 		std::unordered_map<const BaseVar*, BaseVar*> mPairs;
 		const auto fPair = [&mPairs](BaseVar& tToggle, BaseVar& tSlider) { mPairs[&tToggle] = &tSlider; };
-		fPair(Vars::Aim::Healing::AutoSwitch, Vars::Aim::Healing::AutoSwitchHealth);
+		fPair(Vars::Aimbot::Healing::AutoSwitch, Vars::Aimbot::Healing::AutoSwitchHealth);
 		fPair(Vars::Misc::Movement::NavBot::DangerOverlay, Vars::Misc::Movement::NavBot::DangerOverlayMaxDist);
 		fPair(Vars::Misc::Automation::AutoRetry, Vars::Misc::Automation::AutoRetryHealth);
 		fPair(Vars::Misc::Automation::AutoVoteMap, Vars::Misc::Automation::AutoVoteMapOption);
@@ -2390,7 +2390,7 @@ void Pages::Search(const std::string& sSearch)
 		fPair(Vars::Misc::Automation::KillSay::Enable, Vars::Misc::Automation::KillSay::Chance);
 		fPair(Vars::Misc::Queueing::AutoDumpProfiles, Vars::Misc::Queueing::AutoDumpDelay);
 		fPair(Vars::Misc::MannVsMachine::BuyBot, Vars::Misc::MannVsMachine::MaxCash);
-		fPair(Vars::Misc::Overrides::PingReducer, Vars::Misc::Overrides::PingTarget);
+		fPair(Vars::Misc::Exploits::PingReducer, Vars::Misc::Exploits::PingTarget);
 		return mPairs;
 	}();
 
@@ -2496,7 +2496,7 @@ void Pages::Search(const std::string& sSearch)
 		else if (auto pVar = pBase->As<int>())
 		{
 			const uint32_t uHash = FNV1A::Hash32(pVar->Name());
-			if (!pVar->m_vValues.empty() || uHash == FNV1A::Hash32Const("Vars::Overlay::ActiveGroups"))
+			if (!pVar->m_vValues.empty() || uHash == FNV1A::Hash32Const("Vars::ESP::ActiveGroups"))
 			{
 				if (uHash == FNV1A::Hash32Const("Vars::Misc::Queueing::ForceRegions"))
 				{
@@ -2511,7 +2511,7 @@ void Pages::Search(const std::string& sSearch)
 						{ 28, "Africa", ForceRegionsEnum::JNB }
 					});
 				}
-					else if (uHash == FNV1A::Hash32Const("Vars::Overlay::ActiveGroups"))
+					else if (uHash == FNV1A::Hash32Const("Vars::ESP::ActiveGroups"))
 					{
 						std::scoped_lock tBindsLock(F::Binds.m_mMutex);
 						FDropdown(*pVar);
@@ -2529,7 +2529,7 @@ void Pages::Search(const std::string& sSearch)
 				const char* sFormat = nullptr;
 				switch (uHash)
 				{
-				case FNV1A::Hash32Const("Vars::Aim::Projectile::SplashAirCount"):
+				case FNV1A::Hash32Const("Vars::Aimbot::Projectile::SplashAirCount"):
 					if (!pVar->Map[DEFAULT_BIND])
 						sFormat = "random";
 					break;
@@ -2598,20 +2598,20 @@ void Pages::Search(const std::string& sSearch)
 				if (!pVar->Map[DEFAULT_BIND])
 					sFormat = "timed";
 				break;
-			case FNV1A::Hash32Const("Vars::Aim::Projectile::SplashRotateX"):
-			case FNV1A::Hash32Const("Vars::Aim::Projectile::SplashRotateY"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Projectile::SplashRotateX"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Projectile::SplashRotateY"):
 				if (pVar->Map[DEFAULT_BIND] < 0.f)
 					sFormat = "random";
 				break;
-			case FNV1A::Hash32Const("Vars::Aim::Zombie::MaxDistance"):
-			case FNV1A::Hash32Const("Vars::Aim::Passtime::MaxGoalDistance"):
-			case FNV1A::Hash32Const("Vars::Aim::Passtime::PreferGoalDistance"):
-			case FNV1A::Hash32Const("Vars::Aim::Passtime::MinPassGain"):
-			case FNV1A::Hash32Const("Vars::Aim::Passtime::PressureRange"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Zombie::MaxDistance"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Passtime::MaxGoalDistance"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Passtime::PreferGoalDistance"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Passtime::MinPassGain"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Passtime::PressureRange"):
 				if (pVar->Map[DEFAULT_BIND] <= 0.f)
 					sFormat = "Auto";
 				break;
-			case FNV1A::Hash32Const("Vars::Aim::Healing::ActivationHealthPercent"):
+			case FNV1A::Hash32Const("Vars::Aimbot::Healing::ActivationHealthPercent"):
 				if (pVar->Map[DEFAULT_BIND] <= 0.f)
 					sFormat = "Off";
 			}
@@ -2623,7 +2623,7 @@ void Pages::Search(const std::string& sSearch)
 			FSlider(*pVar);
 		else if (auto pVar = pBase->As<std::string>())
 			FSDropdown(*pVar);
-		else if (auto pVar = pBase->As<std::vector<std::pair<std::string, StyleLayer_t>>>())
+		else if (auto pVar = pBase->As<std::vector<std::pair<std::string, ChamsMaterial_t>>>())
 			FMDropdown(*pVar);
 		else if (auto pVar = pBase->As<Color_t>())
 			FColorPicker(*pVar, FColorPickerEnum::Full);

@@ -178,8 +178,8 @@ NAMESPACE_BEGIN(Vars)
 	NAMESPACE_END(Config)
 
 	NAMESPACE_BEGIN(Menu)
-		CVar(MenuTitle, "Menu title", std::string("unibox"), VISUAL | DROPDOWN_AUTOUPDATE);
-		CVar(MenuTag, "Menu tag", std::string("[unibox]"), VISUAL);
+		CVar(CheatTitle, "Cheat title", std::string("unibox"), VISUAL | DROPDOWN_AUTOUPDATE);
+		CVar(CheatTag, "Cheat tag", std::string("[unibox]"), VISUAL);
 		CVar(PrimaryKey, "Primary key", VK_INSERT, NOBIND);
 		CVar(SecondaryKey, "Secondary key", VK_F3, NOBIND);
 
@@ -188,8 +188,8 @@ NAMESPACE_BEGIN(Vars)
 		CVar(MenuShowsBinds, "Menu shows binds", false, NOBIND);
 
 		CVarEnum(Indicators, "Indicators", 0b00000, VISUAL | DROPDOWN_MULTI, nullptr,
-			VA_LIST("Ticks", "Crits", "Spectators", "Ping", "Conditions", "Seed prediction", "Navbot", "Radio"),
-			Ticks = 1 << 0, Crits = 1 << 1, Spectators = 1 << 2, Ping = 1 << 3, Conditions = 1 << 4, SeedPrediction = 1 << 5, NavBot = 1 << 6, Radio = 1 << 7);
+			VA_LIST("Ticks", "Crit hack", "Spectators", "Ping", "Conditions", "Seed prediction", "Navbot", "Radio"),
+			Ticks = 1 << 0, CritHack = 1 << 1, Spectators = 1 << 2, Ping = 1 << 3, Conditions = 1 << 4, SeedPrediction = 1 << 5, NavBot = 1 << 6, Radio = 1 << 7);
 
 		CVar(BindsDisplay, "Binds display", DragBox_t(100, 100), VISUAL | NOBIND);
 		CVar(TicksDisplay, "Ticks display", DragBox_t(), VISUAL | NOBIND);
@@ -227,7 +227,7 @@ NAMESPACE_BEGIN(Vars)
 
 		CVar(Local, "Local color", Color_t(255, 255, 255), VISUAL);
 		CVar(FOVCircle, "FOV circle color", Color_t(255, 255, 255, 100), VISUAL);
-		CVar(SpreadFix, "Spreadfix color", Color_t(75, 175, 255, 255), VISUAL);
+		CVar(NoSpread, "Nospread color", Color_t(75, 175, 255, 255), VISUAL);
 		CVar(SpellFootstep, "Spell footstep color", Color_t(255, 255, 255, 255), VISUAL);
 
 		CVar(WorldModulation, VA_LIST("World modulation", "World modulation color"), Color_t(255, 255, 255, 255), VISUAL);
@@ -290,11 +290,11 @@ NAMESPACE_BEGIN(Vars)
 		CVar(TriggerSurfaceCenter, "Trigger surface center color", Color_t(60, 200, 10, 80), VISUAL);
 	NAMESPACE_END(Colors)
 
-	NAMESPACE_BEGIN(Aim)
-		NAMESPACE_BEGIN(General, Aim)
+	NAMESPACE_BEGIN(Aimbot)
+		NAMESPACE_BEGIN(General, Aimbot)
 			CVarEnum(AimType, "Aim type", 0, NONE, nullptr,
-				VA_LIST("Off", "Plain", "Smooth", "Silent", "Locking", "Assistive", "Natural", "SmoothVelocity"),
-				Off, Plain, Smooth, Silent, Locking, Assistive, Natural, SmoothVelocity);
+				VA_LIST("Off", "Plain", "Smooth", "Silent", "Locking", "Assistive", "legitforbots", "SmoothVelocity"),
+				Off, Plain, Smooth, Silent, Locking, Assistive, LegitForBots, SmoothVelocity);
 			CVarEnum(TargetSelectionHitscan, "Hitscan selection", 0, NONE, nullptr,
 				VA_LIST("FOV", "Distance", "Hybrid", "Most health", "Least health"),
 				FOV, Distance, Hybrid, MostHealth, LeastHealth);
@@ -324,13 +324,13 @@ NAMESPACE_BEGIN(Vars)
 			CVar(AutoShoot, "Auto shoot", true);
 			CVar(FOVCircle, "FOV Circle", true, VISUAL);
 			CVar(LeadAndRestrict, "Lead and restrict", false, VISUAL);
-			CVar(SpreadFix, "Spreadfix", false);
-			CVarEnum(SpreadFixMode, "Spreadfix seed", 0, NONE, nullptr,
+			CVar(NoSpread, "No spread", false);
+			CVarEnum(NoSpreadMode, "No spread seed", 0, NONE, nullptr,
 				VA_LIST("Auto", "Server time (1)", "Client command (0)"),
 				Auto, ServerSeed, ClientSeed);
 
-			NAMESPACE_BEGIN(Natural, Aim)
-				CVar(ShowOptions, "Show natural aim options", false);
+			NAMESPACE_BEGIN(LegitForBots, Aimbot)
+				CVar(ShowOptions, "Show legitbot options", false);
 				CVar(SkillLevel, "Human skill", 65.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 5.f, "%g%%");
 				CVar(ReactionTime, "Reaction time", 0.16f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 0.6f, 0.01f, "%gs");
 				CVar(ReactionVariation, "Reaction variation", 35.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 5.f, "%g%%");
@@ -346,15 +346,15 @@ NAMESPACE_BEGIN(Vars)
 				CVar(ReactToThreats, "React to threats", true);
 				CVar(IdleScanning, "Idle scanning", true);
 				CVar(TargetMemory, "Target memory", 1.2f, SLIDER_CLAMP | SLIDER_PRECISION, 0.2f, 3.f, 0.1f, "%gs");
-			NAMESPACE_END(Natural)
+			NAMESPACE_END(LegitForBots)
 
 			CVarEnum(AimHoldsFire, "Aim holds fire", 2, NOSAVE | DEBUGVAR, nullptr,
 				VA_LIST("False", "Minigun only", "Always"),
 				False, MinigunOnly, Always);
-			CVar(SpreadFixOffset, "Spreadfix offset", 0.f, NOSAVE | DEBUGVAR | SLIDER_PRECISION, -1.f, 1.f, 0.1f);
-			CVar(SpreadFixAverage, "Spreadfix average", 5, NOSAVE | DEBUGVAR | SLIDER_MIN, 1, 25);
-			CVar(SpreadFixInterval, "Spreadfix interval", 0.1f, NOSAVE | DEBUGVAR | SLIDER_MIN, 0.05f, 5.f, 0.1f, "%gs");
-			CVar(SpreadFixBackupInterval, "Spreadfix backup interval", 2.f, NOSAVE | DEBUGVAR | SLIDER_MIN, 2.f, 10.f, 0.1f, "%gs");
+			CVar(NoSpreadOffset, "No spread offset", 0.f, NOSAVE | DEBUGVAR | SLIDER_PRECISION, -1.f, 1.f, 0.1f);
+			CVar(NoSpreadAverage, "No spread average", 5, NOSAVE | DEBUGVAR | SLIDER_MIN, 1, 25);
+			CVar(NoSpreadInterval, "No spread interval", 0.1f, NOSAVE | DEBUGVAR | SLIDER_MIN, 0.05f, 5.f, 0.1f, "%gs");
+			CVar(NoSpreadBackupInterval, "No spread backup interval", 2.f, NOSAVE | DEBUGVAR | SLIDER_MIN, 2.f, 10.f, 0.1f, "%gs");
 		NAMESPACE_END(General)
 
 		NAMESPACE_BEGIN(Hitscan)
@@ -378,8 +378,8 @@ NAMESPACE_BEGIN(Vars)
 			CVar(ForwardTrackAirOnly, "Forward track air only", false, NOSAVE | DEBUGVAR);
 
 			CVarEnum(PeekCheck, "Peek check", 1, NOSAVE | DEBUGVAR, nullptr,
-				VA_LIST("Off", "Shift only", "Always"),
-				Off, ShiftOnly, Always);
+				VA_LIST("Off", "Doubletap only", "Always"),
+				Off, DoubletapOnly, Always);
 			CVar(PeekAmount, "Peek amount", 1, NOSAVE | DEBUGVAR, 0, 5);
 			CVar(BoneSizeSubtract, "Bone size subtract", 1.f, NOSAVE | DEBUGVAR | SLIDER_MIN, 0.f, 4.f, 0.25f);
 			CVar(BoneSizeMinimumScale, "Bone size minimum scale", 1.f, NOSAVE | DEBUGVAR | SLIDER_CLAMP, 0.f, 1.f, 0.1f);
@@ -410,7 +410,7 @@ NAMESPACE_BEGIN(Vars)
 			CVarEnum(SplashMode, "Splash mode", 1, NONE, nullptr,
 				VA_LIST("Trace", "Face"),
 				Trace, Face);
-			CVarEnum(AutoDet, "AutoDet", 0b00, DROPDOWN_MULTI, "Off",
+			CVarEnum(AutoDetonate, "Auto detonate", 0b00, DROPDOWN_MULTI, "Off",
 					VA_LIST("Stickies", "Flares", "##Divider", "Damage priority", "Prevent self damage", "Ignore invisible", "Aim at stickies", "Ignore autodet radius if lethal"),
 					Stickies = 1 << 0, Flares = 1 << 1, MaxDamage = 1 << 2, PreventSelfDamage = 1 << 3, IgnoreInvisible = 1 << 4, AimAtStickies = 1 << 5, IgnoreRadiusIfLethal = 1 << 6);
 			CVarEnum(AutoAirblast, "Auto airblast", 0b000, DROPDOWN_MULTI, "Off",
@@ -421,7 +421,7 @@ NAMESPACE_BEGIN(Vars)
 				ChargeWeapon = 1 << 0, CancelCharge = 1 << 1, UseArmTime = 1 << 2, AirSplash = 1 << 3, LobAngles = 1 << 4, TargetDormant = 1 << 5);
 			CVar(MaxSimulationTime, "Max simulation time", 2.5f, SLIDER_MIN | SLIDER_PRECISION, 0.1f, 2.5f, 0.25f, "%gs");
 			CVar(HitChance, "Hit chance", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 10.f, "%g%%");
-			CVar(AutoDetRadius, "AutoDet radius", 90.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 10.f, "%g%%");
+			CVar(AutodetRadius, "Autodet radius", 90.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 10.f, "%g%%");
 			CVar(SplashRadius, "Splash radius", 100.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 10.f, "%g%%");
 			CVar(AutoRelease, "Auto release", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 5.f, "%g%%");
 			CVar(GrapplingHookAim, "Grappling hook aim", false);
@@ -459,7 +459,7 @@ NAMESPACE_BEGIN(Vars)
 				VA_LIST("Average", "Max"),
 				Average, Max);
 			CVar(AccountPing, "Account for ping", true, DEBUGVAR);
-			CVar(AutoDetAccountPing, "AutoDet account for ping", true, DEBUGVAR);
+			CVar(AutodetAccountPing, "Auto detonate account for ping", true, DEBUGVAR);
 
 			CVar(LagProfile, "Lag profiler", false, NOSAVE | DEBUGVAR);
 			CVar(LagProfileFPS, "Lag profiler FPS", 30, NOSAVE | DEBUGVAR | SLIDER_MIN, 5, 144);
@@ -504,7 +504,7 @@ NAMESPACE_BEGIN(Vars)
 		NAMESPACE_END(Passtime)
 
 		NAMESPACE_BEGIN(Melee)
-			CVar(AutoStab, "Auto stab", true);
+			CVar(AutoBackstab, "Auto backstab", true);
 			CVar(IgnoreRazorback, "Ignore razorback", false);
 			CVar(SwingPrediction, "Swing prediction", true);
 			CVar(WhipTeam, "Whip team", false);
@@ -515,7 +515,7 @@ NAMESPACE_BEGIN(Vars)
 			CVarEnum(SwingValidateMode, "Swing validate mode", 0, NOSAVE | DEBUGVAR, nullptr,
 				VA_LIST("Both", "Swing", "Simulated"),
 				Both, Swing, Simulated);
-			CVarEnum(StabFlags, "Stab flags", 0b11, NOSAVE | DEBUGVAR | DROPDOWN_MULTI, nullptr,
+			CVarEnum(BackstabFlags, "Backstab flags", 0b11, NOSAVE | DEBUGVAR | DROPDOWN_MULTI, nullptr,
 				VA_LIST("Account ping", "Double test"),
 				AccountPing = 1 << 0, DoubleTest = 1 << 1);
 		NAMESPACE_END(Melee)
@@ -543,40 +543,40 @@ NAMESPACE_BEGIN(Vars)
 			CVar(AutoVaccinatorFireScale, "Auto vaccinator fire scale", 100.f, NOSAVE | DEBUGVAR | SLIDER_MIN | SLIDER_PRECISION, 0.f, 200.f, 10.f, "%g%%");
 			CVar(AutoVaccinatorFlamethrowerDamageOnly, "Auto vaccinator flamethrower damage only", false, NOSAVE | DEBUGVAR);
 		NAMESPACE_END(Healing)
-	NAMESPACE_END(Aim)
+	NAMESPACE_END(Aimbot)
 
-	NAMESPACE_BEGIN(Crits)
+	NAMESPACE_BEGIN(CritHack, Crit Hack)
 		CVar(ForceCrits, "Force crits", false);
 		CVar(AvoidRandomCrits, "Avoid random crits", false);
 		CVar(AlwaysMeleeCrit, "Always melee crit", false);
 		CVar(CritEffects, "Crit effects", false);
-	NAMESPACE_END(Crits)
+	NAMESPACE_END(CritHack)
 
-	NAMESPACE_BEGIN(Records)
-		CVar(Latency, "Added latency", 0, SLIDER_CLAMP, 0, 1000, 5);
-		CVar(Interp, "Added interp", 0, SLIDER_CLAMP | SLIDER_PRECISION, 0, 1000, 5);
-		CVar(Window, VA_LIST("Window", "Records window"), 185, SLIDER_CLAMP | SLIDER_PRECISION, 0, 200, 5);
+	NAMESPACE_BEGIN(Backtrack)
+		CVar(Latency, "Fake latency", 0, SLIDER_CLAMP, 0, 1000, 5);
+		CVar(Interp, "Fake interp", 0, SLIDER_CLAMP | SLIDER_PRECISION, 0, 1000, 5);
+		CVar(Window, VA_LIST("Window", "Backtrack window"), 185, SLIDER_CLAMP | SLIDER_PRECISION, 0, 200, 5);
 		CVar(PreferOnShot, "Prefer on shot", false);
 
 		CVar(Offset, "Offset", 0, NOSAVE | DEBUGVAR, -1, 1);
-	NAMESPACE_END(Records)
+	NAMESPACE_END(Backtrack)
 
-	NAMESPACE_BEGIN(Ticks)
-		CVar(ShiftAttack, "Shift attack", false);
-		CVar(Burst, "Burst", false);
+	NAMESPACE_BEGIN(Doubletap)
+		CVar(Doubletap, "Doubletap", false);
+		CVar(Warp, "Warp", false);
 		CVar(RechargeTicks, "Recharge ticks", false);
-		CVar(StopMove, "Stop move", true);
+		CVar(AntiWarp, "Anti-warp", true);
 		CVar(TickLimit, "Tick limit", 22, SLIDER_CLAMP, 2, 22);
-		CVar(BurstRate, "Burst rate", 22, SLIDER_CLAMP, 2, 22);
+		CVar(WarpRate, "Warp rate", 22, SLIDER_CLAMP, 2, 22);
 		CVar(RechargeLimit, "Recharge limit", 22, SLIDER_CLAMP, 1, 22);
 		CVar(PassiveRecharge, "Passive recharge", 0, SLIDER_CLAMP, 0, 67);
-	NAMESPACE_END(Ticks)
+	NAMESPACE_END(Doubletap)
 
-	NAMESPACE_BEGIN(Choke)
-		CVarEnum(Mode, "Choke", 0, NONE, nullptr,
+	NAMESPACE_BEGIN(Fakelag)
+		CVarEnum(Fakelag, "Fakelag", 0, NONE, nullptr,
 			VA_LIST("Off", "Plain", "Random", "Adaptive"),
 			Off, Plain, Random, Adaptive);
-		CVarEnum(Options, VA_LIST("Options", "Choke options"), 0b000, DROPDOWN_MULTI, nullptr,
+		CVarEnum(Options, VA_LIST("Options", "Fakelag options"), 0b000, DROPDOWN_MULTI, nullptr,
 			VA_LIST("Only moving", "On unduck", "Not airborne"),
 			OnlyMoving = 1 << 0, OnUnduck = 1 << 1, NotAirborne = 1 << 2);
 		CVar(PlainTicks, "Plain ticks", 12, SLIDER_CLAMP, 1, 22);
@@ -585,35 +585,35 @@ NAMESPACE_BEGIN(Vars)
 		CVar(RetainBlastJump, "Retain blastjump", false);
 
 		CVar(RetainSoldierOnly, "Retain blastjump soldier only", true, NOSAVE | DEBUGVAR);
-	NAMESPACE_END(Choke)
+	NAMESPACE_END(Fakelag)
 
-	NAMESPACE_BEGIN(QuickReturn, Quick Return)
-		CVar(Enabled, VA_LIST("Enabled", "Quick return"), false);
-		CVar(Burst, VA_LIST("Burst", "Burst return"), false);
-	NAMESPACE_END(QuickReturn)
+	NAMESPACE_BEGIN(AutoPeek, Auto Peek)
+		CVar(Enabled, VA_LIST("Enabled", "Auto peek"), false);
+		CVar(Warp, VA_LIST("Warp", "Auto peek warp"), false);
+	NAMESPACE_END(AutoPeek)
 
-	NAMESPACE_BEGIN(Desync)
-		CVar(Enabled, VA_LIST("Enabled", "Desync enabled"), false);
+	NAMESPACE_BEGIN(AntiAim, Antiaim)
+		CVar(Enabled, VA_LIST("Enabled", "Antiaim enabled"), false);
 		CVarEnum(PitchReal, "Real pitch", 0, NONE, nullptr,
 			VA_LIST("None", "Up", "Down", "Zero", "Jitter", "Reverse jitter", "Half up", "Half down", "Random", "Spin", "Ultra Random", "Heck", "Saw", "Moonwalk", "Timed flip (3s)", "Timed flip (3-10s)"),
 			None, Up, Down, Zero, Jitter, ReverseJitter, HalfUp, HalfDown, Random, Spin, UltraRandom, Heck, Saw, Moonwalk, TimedFlip, TimedFlipRandom);
-		CVarEnum(PitchShown, "Shown pitch", 0, NONE, nullptr,
+		CVarEnum(PitchFake, "Fake pitch", 0, NONE, nullptr,
 			VA_LIST("None", "Up", "Down", "Jitter", "Reverse jitter", "Half up", "Half down", "Random", "Spin", "Ultra Random", "Inverse", "Mirror"),
 			None, Up, Down, Jitter, ReverseJitter, HalfUp, HalfDown, Random, Spin, UltraRandom, Inverse, Mirror);
 		Enum(Yaw, Forward, Left, Right, Backwards, Edge, Jitter, Spin, Random, Wiggle, Mercedes, Star, UltraRandom, Sideways, Omega, RandomUnclamped, Heck, Tornado, Pulse, Helix, Quantum, Auto);
 		CVarValues(YawReal, "Real yaw", 0, NONE, nullptr,
 			"Forward", "Left", "Right", "Backwards", "Edge", "Jitter", "Spin", "Random", "Wiggle", "Mercedes", "Star", "Ultra Random", "Sideways", "Omega", "Random Unclamped", "Heck", "Tornado", "Pulse", "Helix", "Quantum", "Auto");
-		CVarValues(YawShown, "Shown yaw", 0, NONE, nullptr,
+		CVarValues(YawFake, "Fake yaw", 0, NONE, nullptr,
 			"Forward", "Left", "Right", "Backwards", "Edge", "Jitter", "Spin", "Random", "Wiggle", "Mercedes", "Star", "Ultra Random", "Sideways", "Omega", "Random Unclamped", "Heck", "Tornado", "Pulse", "Helix", "Quantum", "Auto");
 		Enum(YawMode, View, Target);
 		CVarValues(RealYawBase, "Real base", 0, NONE, nullptr,
 			"View", "Target");
-		CVarValues(ShownYawBase, "Shown base", 0, NONE, nullptr,
+		CVarValues(FakeYawBase, "Fake base", 0, NONE, nullptr,
 			"View", "Target");
 		CVar(RealYawOffset, "Real offset", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 5.f);
-		CVar(ShownYawOffset, "Shown offset", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 5.f);
+		CVar(FakeYawOffset, "Fake offset", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 5.f);
 		CVar(RealYawValue, "Real value", 90.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 5.f);
-		CVar(ShownYawValue, "Shown value", -90.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 5.f);
+		CVar(FakeYawValue, "Fake value", -90.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 5.f);
 		CVar(SpinSpeed, "Spin speed", 15.f, SLIDER_PRECISION, -30.f, 30.f);
 		CVar(MinWalk, "Minwalk", true);
 
@@ -621,25 +621,25 @@ NAMESPACE_BEGIN(Vars)
 		CVar(AntiOverlap, "Anti-overlap", false);
 		CVar(TauntSpin, "Taunt Spin", false);
 
-		CVar(DesyncLines, "Desync lines", false, NOSAVE);
-	NAMESPACE_END(Desync)
+		CVar(AntiAimLines, "Antiaim lines", false, NOSAVE);
+	NAMESPACE_END(AntiAim)
 
-	NAMESPACE_BEGIN(PoseSolver, Pose solver)
-		CVar(Enabled, VA_LIST("Enabled", "Pose solver enabled"), false);
-		CVar(AutoSolve, "Auto solve", false);
-		CVar(AutoSolveCheatersOnly, "Auto solve cheaters only", false);
-		CVar(AutoSolveHeadshotOnly, "Auto solve headshot only", false);
-		CVar(AutoSolveYawAmount, "Auto solve yaw", 90.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 45.f);
-		CVar(AutoSolvePitchAmount, "Auto solve pitch", 90.f, SLIDER_CLAMP, -180.f, 180.f, 90.f);
+	NAMESPACE_BEGIN(Resolver)
+		CVar(Enabled, VA_LIST("Enabled", "Resolver enabled"), false);
+		CVar(AutoResolve, "Auto resolve", false);
+		CVar(AutoResolveCheatersOnly, "Auto resolve cheaters only", false);
+		CVar(AutoResolveHeadshotOnly, "Auto resolve headshot only", false);
+		CVar(AutoResolveYawAmount, "Auto resolve yaw", 90.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 45.f);
+		CVar(AutoResolvePitchAmount, "Auto resolve pitch", 90.f, SLIDER_CLAMP, -180.f, 180.f, 90.f);
 		CVar(CycleYaw, "Cycle yaw", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 45.f);
 		CVar(CyclePitch, "Cycle pitch", 0.f, SLIDER_CLAMP, -180.f, 180.f, 90.f);
 		CVar(CycleView, "Cycle view", false);
 		CVar(CycleMinwalk, "Cycle minwalk", false);
-	NAMESPACE_END(PoseSolver)
+	NAMESPACE_END(Resolver)
 
-	NAMESPACE_BEGIN(Overlay)
+	NAMESPACE_BEGIN(ESP)
 		CVarValues(ActiveGroups, "Active groups", int(0b11111111111111111111111111111111), VISUAL | DROPDOWN_MULTI | DROPDOWN_NOSANITIZATION, nullptr);
-	NAMESPACE_END(Overlay)
+	NAMESPACE_END(ESP)
 
 	NAMESPACE_BEGIN(Visuals)
 		NAMESPACE_BEGIN(UI)
@@ -658,9 +658,9 @@ NAMESPACE_BEGIN(Vars)
 			CVar(CleanScreenshots, "Clean screenshots", true);
 		NAMESPACE_END(UI)
 
-		NAMESPACE_BEGIN(Privacy)
-			CVar(Enabled, VA_LIST("Privacy mode", "Privacy"), false, VISUAL);
-		NAMESPACE_END(Privacy)
+		NAMESPACE_BEGIN(AntiObs, ANTI-OBS)
+			CVar(Enabled, VA_LIST("ANTI-OBS (privacy mode)", "Anti-OBS"), false, VISUAL);
+		NAMESPACE_END(AntiObs)
 
 		NAMESPACE_BEGIN(SkinChanger)
 			CVar(Enabled, "Skin changer", false, VISUAL);
@@ -910,13 +910,13 @@ NAMESPACE_BEGIN(Vars)
 				VA_LIST("Off", "Viewangles", "WASD"),
 				Off, Viewangles, WASD);
 			CVar(AutoStrafeRetrack, VA_LIST("Retrack", "Auto strafe retrack"), 50.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 5.f, "%g%%");
-			CVar(AutoJump, "Auto jump", false);
+			CVar(Bunnyhop, "Bunnyhop", false);
 			CVar(EdgeJump, "Edge jump", false);
 			CVar(BreakJump, "Break jump", false);
 			CVar(AutoJumpbug, "Auto jumpbug", false);
 			CVarEnum(AutoEdgebug, "Auto edgebug", 0, NONE, nullptr,
-				VA_LIST("Off", "Natural", "Strafe", "Strafe silent"),
-				Off, Natural, Strafe, StrafeSilent);
+				VA_LIST("Off", "Legit", "Strafe", "Strafe silent"),
+				Off, Legit, Strafe, StrafeSilent);
 			CVar(AutoRocketJump, "Auto rocket jump", false);
 			CVar(AutoCTap, "Auto ctap", false);
 			CVar(AutoFaNJump, "Auto FaN jump", false);
@@ -935,8 +935,8 @@ NAMESPACE_BEGIN(Vars)
 					VA_LIST("Path", "Areas", "Blacklisted zones"),
 					Path = 1 << 0, Area = 1 << 1, Blacklist = 1 << 2);
 				CVarEnum(LookAtPath, "Look at path", 0, NONE, nullptr,
-					VA_LIST("Off", "Plain", "Silent", "Natural", "Natural silent"),
-					Off, Plain, Silent, Natural, NaturalSilent);
+					VA_LIST("Off", "Plain", "Silent", "Legit", "Legit silent"),
+					Off, Plain, Silent, Legit, LegitSilent);
 
 				CVar(StickyIgnoreTime, "Sticky ignore time", 15, SLIDER_MIN, 15, 100, 5, "%is");
 				CVar(StuckDetectTime, "Stuck detect time", 0.4f, SLIDER_MIN, 0.1f, 5.f, 0.05f, "%gs");
@@ -979,10 +979,10 @@ NAMESPACE_BEGIN(Vars)
 				CVar(SmartJump, "Smart jump", true);
 				CVar(EscapeSpawn, "Escape spawn", false, NOSAVE | DEBUGVAR);
 
-				CVarEnum(RechargeTicks, "Recharge ticks", 0, NONE, nullptr,
-					VA_LIST("Off", "On", "If not choking"),
-					Off, Always, WaitForChoke);
-				CVar(RechargeTicksDelay, "Recharge delay", 5, SLIDER_MIN, 0, 10, 1, "%is");
+				CVarEnum(RechargeDT, "Recharge DT", 0, NONE, nullptr,
+					VA_LIST("Off", "On", "If not fakelagging"),
+					Off, Always, WaitForFL);
+				CVar(RechargeDTDelay, "Recharge DT delay", 5, SLIDER_MIN, 0, 10, 1, "%is");
 
 				CVarEnum(Preferences, "Preferences", 0b1100001111110111, DROPDOWN_MULTI, nullptr,
 					VA_LIST("Get health", "Get ammo", "Reload weapons", "Stalk enemies", "Defend objectives", "Capture objectives", "Help capture objectives", "Escape danger", "Safe capping", "Target sentries (attack only)", "Auto engie", "##Divider", "Target sentries low range", "Help capture objective friend only", "Dont escape danger with intel", "Group with others", "MvM Sniper (overrides other jobs)", "Help friendly engineers"),
@@ -1048,9 +1048,9 @@ NAMESPACE_BEGIN(Vars)
 		NAMESPACE_END(Movement)
 
 		NAMESPACE_BEGIN(Automation)
-			CVarEnum(BackstabGuard, "Backstab guard", 0, NONE, nullptr,
-				VA_LIST("Off", "Yaw", "Pitch", "Shown"),
-				Off, Yaw, Pitch, Shown);
+			CVarEnum(AntiBackstab, "Anti-backstab", 0, NONE, nullptr,
+				VA_LIST("Off", "Yaw", "Pitch", "Fake"),
+				Off, Yaw, Pitch, Fake);
 			CVar(AcceptItemDrops, "Auto accept item drops", false);
 			CVar(AntiAFK, "Anti-AFK", false);
 			CVar(AntiAutobalance, "Anti-autobalance", false);
@@ -1319,22 +1319,22 @@ NAMESPACE_BEGIN(Vars)
 			NAMESPACE_END(AutoItem)
 		NAMESPACE_END(Automation)
 
-		NAMESPACE_BEGIN(Overrides)
-			CVar(PureOverride, "Pure override", false);
-			CVar(DevVarsOverride, "Dev vars override", false);
+		NAMESPACE_BEGIN(Exploits)
+			CVar(PureBypass, "Pure bypass", false);
+			CVar(CheatsBypass, "Cheats bypass", false);
 			CVar(UnlockCVars, "Unlock CVars", true);
 			CVar(EquipRegionUnlock, "Equip region unlock", false);
 			CVar(BreakShootSound, "Break shoot sound", false);
 			CVar(BackpackExpander, "Backpack expander", false);
 			CVar(PingReducer, "Ping reducer", false);
 			CVar(PingTarget, "Ping", 1, SLIDER_CLAMP, 1, 100, 1);
-		NAMESPACE_END(Overrides)
+		NAMESPACE_END(Exploits)
 
 		NAMESPACE_BEGIN(Game)
 			CVar(NetworkFix, "Network fix", false);
-			CVar(InsecureAllow, "-insecure allow", false);
-			CVar(ACcompat, "ACcompat", false);
-			CVar(ACcompatCrits, "ACcompat crits", false, NOSAVE | DEBUGVAR);
+			CVar(InsecureBypass, "-insecure bypass", false);
+			CVar(AntiCheatCompatibility, "Anti-cheat compatibility", false);
+			CVar(AntiCheatCritHack, "Anti-cheat crit hack", false, NOSAVE | DEBUGVAR);
 		NAMESPACE_END(Game)
 
 		NAMESPACE_BEGIN(TelemetryBlocker)
@@ -1458,8 +1458,8 @@ NAMESPACE_BEGIN(Vars)
 
 	NAMESPACE_BEGIN(Logging)
 		CVarEnum(Logs, "Logs", 0b0000011, DROPDOWN_MULTI, "Off",
-			VA_LIST("Vote start", "Vote cast", "Class changes", "Damage", "Cheat detection", "Tags", "Aliases", "Pose solver"),
-			VoteStart = 1 << 0, VoteCast = 1 << 1, ClassChanges = 1 << 2, Damage = 1 << 3, CheatDetection = 1 << 4, Tags = 1 << 5, Aliases = 1 << 6, PoseSolver = 1 << 7);
+			VA_LIST("Vote start", "Vote cast", "Class changes", "Damage", "Cheat detection", "Tags", "Aliases", "Resolver"),
+			VoteStart = 1 << 0, VoteCast = 1 << 1, ClassChanges = 1 << 2, Damage = 1 << 3, CheatDetection = 1 << 4, Tags = 1 << 5, Aliases = 1 << 6, Resolver = 1 << 7);
 		Enum(LogTo, Toasts = 1 << 0, Chat = 1 << 1, Party = 1 << 2, Console = 1 << 3, Menu = 1 << 4, Debug = 1 << 5);
 		CVarEnum(NotificationPosition, "Notification position", 0, VISUAL, nullptr,
 			VA_LIST("Top left", "Top right", "Bottom left", "Bottom right"),
@@ -1502,10 +1502,10 @@ NAMESPACE_BEGIN(Vars)
 				"Toasts", "Chat", "Party", "Console", "Menu", "Debug");
 		NAMESPACE_END(Aliases)
 
-		NAMESPACE_BEGIN(PoseSolver, Logging)
-			CVarValues(LogTo, "Pose solver log to", 0b000001, DROPDOWN_MULTI, nullptr,
+		NAMESPACE_BEGIN(Resolver, Logging)
+			CVarValues(LogTo, "Resolver log to", 0b000001, DROPDOWN_MULTI, nullptr,
 				"Toasts", "Chat", "Party", "Console", "Menu", "Debug");
-		NAMESPACE_END(PoseSolver)
+		NAMESPACE_END(Resolver)
 	NAMESPACE_END(Logging)
 
 	NAMESPACE_BEGIN(CheatDetection, Cheat Detection)

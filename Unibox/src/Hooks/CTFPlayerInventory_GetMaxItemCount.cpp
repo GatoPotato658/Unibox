@@ -9,7 +9,7 @@ MAKE_HOOK(CTFPlayerInventory_GetMaxItemCount, S::CTFPlayerInventory_GetMaxItemCo
 #ifdef TEXTMODE
 	return 4000;
 #else
-	if (Vars::Misc::Overrides::BackpackExpander.Value)
+	if (Vars::Misc::Exploits::BackpackExpander.Value)
 		return 4000;
 
 	return CALL_ORIGINAL(rcx);

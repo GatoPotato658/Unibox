@@ -42,8 +42,8 @@ private:
 	void MoveManage();
 
 	void Recharge(CTFPlayer* pLocal);
-	void Burst();
-	void ShiftAttack(CTFPlayer* pLocal, CUserCmd* pCmd);
+	void Warp();
+	void Doubletap(CTFPlayer* pLocal, CUserCmd* pCmd);
 	bool ValidWeapon(CTFWeaponBase* pWeapon);
 
 	void ManagePacket(CUserCmd* pCmd);
@@ -53,7 +53,7 @@ private:
 	Vec3 m_vShootPos = {};
 	std::optional<Vec3> m_vShootAngle = std::nullopt;
 
-	bool m_bPredictStopMove = false;
+	bool m_bPredictAntiwarp = false;
 	bool m_bTimingUnsure = false; // we aren't sure when we'll actually fire, hold aim
 
 	double ClockNow();
@@ -86,15 +86,15 @@ public:
 	void Start(CTFPlayer* pLocal, CUserCmd* pCmd);
 	void End(CTFPlayer* pLocal, CUserCmd* pCmd);
 
-	void StopMove(CTFPlayer* pLocal, float flYaw, float& flForwardMove, float& flSideMove, int iTicks);
-	void StopMove(CTFPlayer* pLocal, float flYaw, float& flForwardMove, float& flSideMove);
-	void StopMove(CTFPlayer* pLocal, CUserCmd* pCmd);
+	void AntiWarp(CTFPlayer* pLocal, float flYaw, float& flForwardMove, float& flSideMove, int iTicks);
+	void AntiWarp(CTFPlayer* pLocal, float flYaw, float& flForwardMove, float& flSideMove);
+	void AntiWarp(CTFPlayer* pLocal, CUserCmd* pCmd);
 
 	bool CanChoke(bool bCanShift, int iMaxTicks);
 	bool CanChoke(bool bCanShift = false);
 	int GetTicks(CTFWeaponBase* pWeapon = nullptr);
 	bool CanShift(CTFWeaponBase* pWeapon);
-	int GetShotsWithinPacket(CTFWeaponBase* pWeapon, int iTicks = Vars::Ticks::TickLimit.Value);
+	int GetShotsWithinPacket(CTFWeaponBase* pWeapon, int iTicks = Vars::Doubletap::TickLimit.Value);
 
 	void SaveShootPos(CTFPlayer* pLocal);
 	Vec3 GetShootPos();
@@ -107,11 +107,11 @@ public:
 	bool AdjustTickbase(CTFPlayer* pPlayer, int iCommand);
 	int CommandFrame(int iCommand) const;
 
-	bool m_bShiftAttack = false;
-	bool m_bBurst = false;
+	bool m_bDoubletap = false;
+	bool m_bWarp = false;
 	bool m_bRecharge = false;
 	bool m_bRechargeQueue = false;
-	bool m_bStopMove = false;
+	bool m_bAntiWarp = false;
 
 	int m_iShiftedTicks = 0;
 	int m_iShiftedGoal = 0;

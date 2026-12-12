@@ -1,7 +1,7 @@
 #include "../SDK/SDK.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/Records/Records.h"
+#include "../Features/Backtrack/Backtrack.h"
 
 
 MAKE_HOOK(CNetChannel_SendDatagram, S::CNetChannel_SendDatagram(), int,
@@ -13,8 +13,8 @@ MAKE_HOOK(CNetChannel_SendDatagram, S::CNetChannel_SendDatagram(), int,
 	if (datagram || G::Unload || pNetChan != I::ClientState->m_NetChannel)
 		return CALL_ORIGINAL(pNetChan, datagram);
 
-	F::Records.AdjustPing(pNetChan);
+	F::Backtrack.AdjustPing(pNetChan);
 	const int iReturn = CALL_ORIGINAL(pNetChan, datagram);
-	F::Records.RestorePing(pNetChan, iReturn > 0);
+	F::Backtrack.RestorePing(pNetChan, iReturn > 0);
 	return iReturn;
 }

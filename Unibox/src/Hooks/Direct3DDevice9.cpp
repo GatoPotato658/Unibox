@@ -6,9 +6,9 @@
 #include "../Features/ImGui/Render.h"
 #include "../Features/ImGui/Menu/Menu.h"
 #include "../Features/ImGui/Overlay/CaptureOverlay.h"
-#include "../Features/Visuals/Overlay/Overlay.h"
+#include "../Features/Visuals/ESP/ESP.h"
 #include "../Features/Players/SteamProfileCache.h"
-#include "../Features/Visuals/ModelStyle/D3DMaterials.h"
+#include "../Features/Visuals/Chams/D3DMaterials.h"
 #include "../Features/Visuals/Glow/Glow.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -56,7 +56,7 @@ MAKE_HOOK(Direct3DDevice9_Reset, U::Memory.GetVirtual(I::DirectXDevice, 16), HRE
 	F::D3DMaterials.Unload();
 	F::Glow.OnDeviceLost(true);
 	F::CaptureOverlay.ReleaseDeviceObjects();
-	InvalidateOverlayIconTextures();
+	InvalidateESPIconTextures();
 	F::SteamProfileCache.ReleaseTextures();
 	F::Render.OnDeviceLost();
 	HRESULT Original;

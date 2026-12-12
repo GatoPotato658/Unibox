@@ -790,7 +790,7 @@ namespace Profiler
 		tStream.imbue(std::locale::classic());
 		tStream << std::format(
 			"Frame: {:.2f} ms ({:.0f} FPS) | Peak: {:.2f} ms (Session: {:.2f} ms)\n"
-			"Features: {:.3f} ms ({:.1f}%) | Engine: {:.2f} ms | Workers: {:.2f} ms | CPU: {} cores\n"
+			"Cheat: {:.3f} ms ({:.1f}%) | Engine: {:.2f} ms | Workers: {:.2f} ms | CPU: {} cores\n"
 			"Frame min/p50/p95/p99: {:.2f}/{:.2f}/{:.2f}/{:.2f} ms | Collector: {:.3f} ms/f (peak {:.3f})\n"
 			"Window #{}{}: frames {}-{} | Lost scopes: {} | Collector failures: {} | History overwritten: {}\n\n",
 			tSnapshot.frameMs, flFPS, tSnapshot.framePeakMs, tSnapshot.sessionFramePeakMs,
@@ -823,7 +823,7 @@ namespace Profiler
 			}
 			tStream << '\n';
 		};
-		AppendHotspots("Top Feature Hotspots", false, false);
+		AppendHotspots("Top Cheat Hotspots", false, false);
 		AppendHotspots("Top Engine Hotspots", true, false);
 		AppendHotspots("Top Worker Hotspots", false, true);
 		AppendHotspots("Top Worker Engine Hotspots", true, true);

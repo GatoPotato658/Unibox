@@ -4,13 +4,13 @@
 
 #include "../Features/Visuals/Materials/Materials.h"
 #include "../Features/Visuals/Visuals.h"
-#include "../Features/Records/Records.h"
+#include "../Features/Backtrack/Backtrack.h"
 #include "../Features/EnginePrediction/Doors.h"
 #include "../Features/Ticks/Ticks.h"
 #include "../Features/NetworkFix/NetworkFix.h"
-#include "../Features/SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
+#include "../Features/NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
 #include "../Features/CheatDetection/CheatDetection.h"
-#include "../Features/PoseSolver/PoseSolver.h"
+#include "../Features/Resolver/Resolver.h"
 #include "../Features/Spectate/Spectate.h"
 #include "../Features/NavBot/Objectives.h"
 #include "../Features/NavBot/WorldTracker.h"
@@ -18,7 +18,7 @@
 #include "../Features/NavBot/NavEngine.h"
 #include "../Features/Killstreak/Killstreak.h"
 #include "../Features/FollowBot/FollowBot.h"
-#include "../Features/Aim/AimProjectile/AimProjectile.h"
+#include "../Features/Aimbot/AimbotProjectile/AimbotProjectile.h"
 
 MAKE_HOOK(CViewRender_LevelInit, U::Memory.GetVirtual(I::ViewRender, 1), void,
 	void* rcx)
@@ -42,13 +42,13 @@ MAKE_HOOK(CViewRender_LevelInit, U::Memory.GetVirtual(I::ViewRender, 1), void,
 #endif
 
 	CBaseAnimating::ResetAimStudio();
-	F::Records.Reset();
+	F::Backtrack.Reset();
 	F::NetworkFix.Reset();
 	F::Ticks.Reset();
 	F::Doors.Clear();
-	F::SpreadFixHitscan.Reset();
+	F::NoSpreadHitscan.Reset();
 	F::CheatDetection.Reset();
-	F::PoseSolver.Reset();
+	F::Resolver.Reset();
 	F::GameObjectiveController.Reset();
 	F::WorldTracker.OnLevelInit();
 	F::NavEngine.Reset();
@@ -56,6 +56,6 @@ MAKE_HOOK(CViewRender_LevelInit, U::Memory.GetVirtual(I::ViewRender, 1), void,
 	F::BotUtils.Reset();
 	F::FollowBot.Reset();
 
-	G::WranglerSecondFireTime = F::AimProjectile.m_flAimAnglesSetTime = 0.f;
-	F::AimProjectile.ResetPreview();
+	G::WranglerSecondFireTime = F::AimbotProjectile.m_flAimAnglesSetTime = 0.f;
+	F::AimbotProjectile.ResetPreview();
 }

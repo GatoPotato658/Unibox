@@ -7,7 +7,7 @@
 #include "WorldTracker.h"
 #include "Jobs/NavBotJobs.h"
 #include "../FollowBot/FollowBot.h"
-#include "../Crits/Crits.h"
+#include "../CritHack/CritHack.h"
 #include "../ImGui/IndicatorPanel.h"
 
 static constexpr Color_t kColorBlocked = { 255, 0, 0, 255 };
@@ -635,7 +635,7 @@ void CNavRender::CacheIndicators(CTFPlayer* pLocal)
 	if (szWalkBlockReason)
 		vCachedLines.push_back({ std::format("Warning: Navbot won't walk ({})", szWalkBlockReason), WARNING_COLOR });
 
-	vCachedLines.push_back({ std::format("Job: {} {}", SDK::ConvertWideToUTF8(BuildJobLabel()), F::Crits.m_bForce ? "(Crits on)" : ""), tColor });
+	vCachedLines.push_back({ std::format("Job: {} {}", SDK::ConvertWideToUTF8(BuildJobLabel()), F::CritHack.m_bForce ? "(Crithack on)" : ""), tColor });
 
 	if (F::NavEngine.IsPathing())
 	{

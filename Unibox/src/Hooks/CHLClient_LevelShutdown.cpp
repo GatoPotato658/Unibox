@@ -2,13 +2,13 @@
 #include "../Utils/Log/Log.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/Aim/AimProjectile/AimProjectile.h"
-#include "../Features/Records/Records.h"
+#include "../Features/Aimbot/AimbotProjectile/AimbotProjectile.h"
+#include "../Features/Backtrack/Backtrack.h"
 #include "../Features/EnginePrediction/EnginePrediction.h"
 #include "../Features/EnginePrediction/Doors.h"
 #include "../Features/NetworkFix/NetworkFix.h"
 #include "../Features/Spectate/Spectate.h"
-#include "../Features/Visuals/ModelStyle/ModelStyle.h"
+#include "../Features/Visuals/Chams/Chams.h"
 #include "../Features/Visuals/Hitmarker/Hitmarker.h"
 #include "../Features/NavBot/NavEngine.h"
 #include "../Features/NavBot/WorldTracker.h"
@@ -29,12 +29,12 @@ MAKE_HOOK(CHLClient_LevelShutdown, U::Memory.GetVirtual(I::Client, 7), void,
 	PERF_SCOPE("Hook.LevelShutdown");
 	Log::Info("level", "LevelShutdown");
 
-	F::AimProjectile.ResetShotDiagnostics();
-	F::Records.Reset();
+	F::AimbotProjectile.ResetShotDiagnostics();
+	F::Backtrack.Reset();
 	F::Radio.OnLevelShutdown();
 	F::AutoTranslate.OnLevelShutdown();
 	F::NetworkFix.Reset();
-	F::ModelStyle.Reset();
+	F::Chams.Reset();
 	F::D3DMaterials.Unload();
 	F::Hitmarker.Clear();
 	H::Entities.RemovePrecipitation(false);

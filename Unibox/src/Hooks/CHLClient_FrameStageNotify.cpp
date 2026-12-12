@@ -1,25 +1,25 @@
 #include "../SDK/SDK.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/Aim/Aim.h"
-#include "../Features/Aim/AimProjectile/AimProjectile.h"
-#include "../Features/Aim/AimProjectile/ProjProfiler.h"
-#include "../Features/Aim/AutoDet/AutoDet.h"
-#include "../Features/Records/Records.h"
+#include "../Features/Aimbot/Aimbot.h"
+#include "../Features/Aimbot/AimbotProjectile/AimbotProjectile.h"
+#include "../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../Features/Aimbot/AutoDetonate/AutoDetonate.h"
+#include "../Features/Backtrack/Backtrack.h"
 #include "../Features/Binds/Binds.h"
 #include "../Features/CheatDetection/CheatDetection.h"
-#include "../Features/Crits/Crits.h"
+#include "../Features/CritHack/CritHack.h"
 #include "../Features/EnginePrediction/Doors.h"
 #include "../Features/NavBot/WorldTracker.h"
 #include "../Features/NetworkFix/NetworkFix.h"
 #include "../Features/Players/PlayerUtils.h"
-#include "../Features/PoseSolver/PoseSolver.h"
+#include "../Features/Resolver/Resolver.h"
 #include "../Features/Simulation/CartSim/CartSim.h"
 #include "../Features/Simulation/MovementSimulation/MovementSimulation.h"
 #include "../Features/Spectate/Spectate.h"
 #include "../Features/Visuals/Visuals.h"
-#include "../Features/Visuals/Overlay/Overlay.h"
-#include "../Features/Visuals/ModelStyle/ModelStyle.h"
+#include "../Features/Visuals/ESP/ESP.h"
+#include "../Features/Visuals/Chams/Chams.h"
 #include "../Features/Visuals/Glow/Glow.h"
 #include "../Features/Visuals/Groups/Groups.h"
 #include "../Features/Visuals/Materials/Materials.h"
@@ -28,7 +28,7 @@
 #ifndef TEXTMODE
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
 #include "../Features/Ticks/Ticks.h"
-#include "../Features/SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
+#include "../Features/NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
 #include "../Features/Visuals/PlayerConditions/PlayerConditions.h"
 #include "../Features/Visuals/SpectatorList/SpectatorList.h"
 #include "../Features/NavBot/NavRender.h"
@@ -99,18 +99,18 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 			auto pLocal = H::Entities.GetLocal();
 			{ PERF_SCOPE("Groups.Store"); F::Groups.Store(pLocal); }
 
-		{ PROJ_ZONE(RecordsStore); F::Records.Store(); }
+		{ PROJ_ZONE(BacktrackStore); F::Backtrack.Store(); }
 		{ PROJ_ZONE(MoveStore); F::MoveSim.Store(); }
 		{ PROJ_ZONE(CartStore); F::CartSim.Store(); }
-		{ PROJ_ZONE(CritStore); F::Crits.Store(); }
-		{ PROJ_ZONE(DetonateStore); F::AutoDet.Store(); }
-		{ PERF_SCOPE("Projectile.ShotDiagnostics"); F::AimProjectile.UpdateShotDiagnostics(); }
+		{ PROJ_ZONE(CritStore); F::CritHack.Store(); }
+		{ PROJ_ZONE(DetonateStore); F::AutoDetonate.Store(); }
+		{ PERF_SCOPE("Projectile.ShotDiagnostics"); F::AimbotProjectile.UpdateShotDiagnostics(); }
 #ifndef TEXTMODE
 		{
 			PROJ_ZONE(VisualStore);
-			{ PERF_SCOPE("Aim.Store"); F::Aim.Store(); }
-			{ PERF_SCOPE("Overlay.Store"); F::Overlay.Store(pLocal); }
-			{ PERF_SCOPE("ModelStyle.Store"); F::ModelStyle.Store(pLocal); }
+			{ PERF_SCOPE("Aimbot.Store"); F::Aimbot.Store(); }
+			{ PERF_SCOPE("ESP.Store"); F::ESP.Store(pLocal); }
+			{ PERF_SCOPE("Chams.Store"); F::Chams.Store(pLocal); }
 			{ PERF_SCOPE("Glow.Store"); F::Glow.Store(pLocal); }
 			{ PERF_SCOPE("OffscreenArrows.Store"); F::OffscreenArrows.Store(); }
 			{ PERF_SCOPE("Visuals.Store"); F::Visuals.Store(); }
@@ -136,8 +136,8 @@ MAKE_HOOK(CHLClient_FrameStageNotify, U::Memory.GetVirtual(I::Client, 35), void,
 			auto pLocal = H::Entities.GetLocal();
 			{ PERF_SCOPE("Radar.Store"); F::Radar.Store(pLocal); }
 			{ PERF_SCOPE("Ticks.CacheDrawInfo"); F::Ticks.CacheDrawInfo(pLocal); }
-			{ PERF_SCOPE("Records.CacheDrawInfo"); F::Records.CacheDrawInfo(pLocal); }
-			{ PERF_SCOPE("SpreadFixHitscan.CacheDrawInfo"); F::SpreadFixHitscan.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("Backtrack.CacheDrawInfo"); F::Backtrack.CacheDrawInfo(pLocal); }
+			{ PERF_SCOPE("NoSpreadHitscan.CacheDrawInfo"); F::NoSpreadHitscan.CacheDrawInfo(pLocal); }
 			{ PERF_SCOPE("PlayerConditions.CacheDrawInfo"); F::PlayerConditions.CacheDrawInfo(pLocal); }
 			{ PERF_SCOPE("SpectatorList.CacheDrawInfo"); F::SpectatorList.CacheDrawInfo(pLocal); }
 			{ PERF_SCOPE("NavRender.CacheIndicators"); F::NavRender.CacheIndicators(pLocal); }
