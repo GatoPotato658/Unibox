@@ -1,9 +1,9 @@
 #include "../SDK/SDK.h"
 
 #include "../Features/Visuals/Visuals.h"
-#include "../Features/NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
+#include "../Features/SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
 #include "../Features/EnginePrediction/EnginePrediction.h"
-#include "../Features/Resolver/Resolver.h"
+#include "../Features/PoseSolver/PoseSolver.h"
 
 
 static int iBullet{ 0 };
@@ -21,7 +21,7 @@ MAKE_HOOK(CTFPlayer_FireBullet, S::CTFPlayer_FireBullet(), void,
 	auto uHash = FNV1A::Hash32(sString.c_str());
 	const bool bDefaultEffects = uHash == FNV1A::Hash32Const("Default");
 	const bool bNoEffects = uHash == FNV1A::Hash32Const("None");
-	const bool bTrackImpact = F::Resolver.HasPendingHitscan();
+	const bool bTrackImpact = F::PoseSolver.HasPendingHitscan();
 	if (!bTrackImpact)
 	{
 		if (bDefaultEffects)
@@ -45,7 +45,7 @@ MAKE_HOOK(CTFPlayer_FireBullet, S::CTFPlayer_FireBullet(), void,
 	SDK::Trace(vStart, vEnd, MASK_SHOT | CONTENTS_GRATE, &filter, &trace);
 
 	if (bTrackImpact && trace.fraction < 1.0f)
-		F::Resolver.BulletImpact(trace.endpos);
+		F::PoseSolver.BulletImpact(trace.endpos);
 
 	if (bNoEffects)
 		return;
@@ -99,11 +99,11 @@ MAKE_HOOK(CTFPlayer_FireBullet, S::CTFPlayer_FireBullet(), void,
 			}
 		}
 
-		bool bNospreadBullet = F::NoSpreadHitscan.m_iPredictionBullet > -1 && iBullet == F::NoSpreadHitscan.m_iPredictionBullet;
+		bool bSpreadFixBullet = F::SpreadFixHitscan.m_iPredictionBullet > -1 && iBullet == F::SpreadFixHitscan.m_iPredictionBullet;
 		if (uHash == FNV1A::Hash32Const("Line"))
-			G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(trace.startpos, trace.endpos), flTime, bNospreadBullet ? Vars::Colors::NoSpread.Value : Vars::Colors::Line.Value, true);
+			G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(trace.startpos, trace.endpos), flTime, bSpreadFixBullet ? Vars::Colors::SpreadFix.Value : Vars::Colors::Line.Value, true);
 		else
-			G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(trace.startpos, trace.endpos), flTime, bNospreadBullet ? Vars::Colors::NoSpread.Value : Vars::Colors::LineIgnoreZ.Value);
+			G::LineStorage.emplace_back(std::pair<Vec3, Vec3>(trace.startpos, trace.endpos), flTime, bSpreadFixBullet ? Vars::Colors::SpreadFix.Value : Vars::Colors::LineIgnoreZ.Value);
 
 		break;
 		SDK::Output("CBaseEntity_FireBullets", std::format("Fired bullet({},{}), m_bPrimaryAttack: {}", iBullet, info.m_iTracerFreq, info.m_bPrimaryAttack).c_str(), Vars::Menu::Theme::Accent.Value);
@@ -124,7 +124,7 @@ MAKE_HOOK(CTFPlayer_FireBullet, S::CTFPlayer_FireBullet(), void,
 		beamInfo.m_flSpeed = Vars::Visuals::Beams::Speed.Value;
 		beamInfo.m_nStartFrame = 0;
 		beamInfo.m_flFrameRate = 0;
-		Color_t clr = F::NoSpreadHitscan.m_iPredictionBullet > -1 && iBullet == F::NoSpreadHitscan.m_iPredictionBullet ? Vars::Colors::NoSpread.Value : Vars::Visuals::Beams::Color.Value;
+		Color_t clr = F::SpreadFixHitscan.m_iPredictionBullet > -1 && iBullet == F::SpreadFixHitscan.m_iPredictionBullet ? Vars::Colors::SpreadFix.Value : Vars::Visuals::Beams::Color.Value;
 		beamInfo.m_flRed = clr.r;
 		beamInfo.m_flGreen = clr.g;
 		beamInfo.m_flBlue = clr.b;

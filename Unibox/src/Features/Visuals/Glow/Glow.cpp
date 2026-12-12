@@ -4,9 +4,9 @@
 #include "../Visuals.h"
 #include "../Groups/Groups.h"
 #include "../Materials/Materials.h"
-#include "../FakeAngle/FakeAngle.h"
-#include "../../Backtrack/Backtrack.h"
-#include "../Chams/RenderQueue.h"
+#include "../AngleOffset/AngleOffset.h"
+#include "../../Records/Records.h"
+#include "../ModelStyle/RenderQueue.h"
 #include "D3DGlow.h"
 #include <algorithm>
 #include <cmath>
@@ -419,8 +419,8 @@ void CGlow::Store(CTFPlayer* pLocal)
 	for (auto& [pEntity, pGroup] : *pGroups)
 	{
 		const bool bGlow = pGroup->m_tGlow();
-		const bool bBacktrackGlow = (pGroup->m_iBacktrack & BacktrackEnum::Enabled) && pGroup->m_tBacktrackGlow();
-		if (!bGlow && !bBacktrackGlow)
+		const bool bRecordsGlow = (pGroup->m_iRecords & RecordsEnum::Enabled) && pGroup->m_tRecordsGlow();
+		if (!bGlow && !bRecordsGlow)
 			continue;
 
 		if (pEntity->IsDormant() || !pEntity->ShouldDraw())
@@ -457,14 +457,14 @@ void CGlow::Store(CTFPlayer* pLocal)
 				m_mEntities[pGroup->m_tGlow].emplace_back(pEntity, tGlowColor);
 		}
 
-		if (bBacktrackGlow && pEntity->IsPlayer() && pEntity != pLocal
-			&& (F::Backtrack.GetFakeLatency() || F::Backtrack.GetFakeInterp() > G::Lerp || F::Backtrack.GetWindow()))
+		if (bRecordsGlow && pEntity->IsPlayer() && pEntity != pLocal
+			&& (F::Records.GetAddedLatency() || F::Records.GetAddedInterp() > G::Lerp || F::Records.GetWindow()))
 		{
-			Color_t tBacktrackColor = fGetColor();
-			if (GetDistanceThing(flDistance, pGroup->m_tBacktrackGlow, tBacktrackColor))
+			Color_t tRecordsColor = fGetColor();
+			if (GetDistanceThing(flDistance, pGroup->m_tRecordsGlow, tRecordsColor))
 			{
 				auto pWeapon = H::Entities.GetWeapon();
-				if (pWeapon && (pGroup->m_iBacktrack & BacktrackEnum::Always || G::PrimaryWeaponType != EWeaponType::PROJECTILE))
+				if (pWeapon && (pGroup->m_iRecords & RecordsEnum::Always || G::PrimaryWeaponType != EWeaponType::PROJECTILE))
 				{
 					bool bShowFriendly = false, bShowEnemy = true;
 					if (G::PrimaryWeaponType == EWeaponType::MELEE && SDK::AttribHookValue(0, "speed_buff_ally", pWeapon) > 0)
@@ -474,15 +474,15 @@ void CGlow::Store(CTFPlayer* pLocal)
 
 					bool bIsTeammate = pEntity->m_iTeamNum() == iLocalTeam;
 					if (bShowEnemy && !bIsTeammate || bShowFriendly && bIsTeammate)
-						m_mEntities[pGroup->m_tBacktrackGlow].emplace_back(pEntity, tBacktrackColor, pGroup->m_iBacktrack);
+						m_mEntities[pGroup->m_tRecordsGlow].emplace_back(pEntity, tRecordsColor, pGroup->m_iRecords);
 				}
 			}
 		}
 	}
 
-	auto pGroup = F::Groups.GetGroup(TargetsEnum::FakeAngle, nullptr);
-	if (F::FakeAngle.bDrawChams && F::FakeAngle.bBonesSetup && pGroup && pGroup->m_tGlow())
-	{	// fakeangle
+	auto pGroup = F::Groups.GetGroup(TargetsEnum::AngleOffset, nullptr);
+	if (F::AngleOffset.bDrawStyle && F::AngleOffset.bBonesSetup && pGroup && pGroup->m_tGlow())
+	{	// angleoffset
 		m_mEntities[pGroup->m_tGlow].emplace_back(pLocal, pGroup->m_tColor, 1);
 	}
 	std::erase_if(m_mEntities, [](const auto& tEntry) { return tEntry.second.empty(); });
@@ -629,10 +629,10 @@ void CGlow::RenderSecond()
 	ClearGlowStencil(pRenderContext);
 }
 
-void CGlow::RenderFakeAngle(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo)
+void CGlow::RenderAngleOffset(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo)
 {
 	static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");
-	IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>()(pModelRender, pState, pInfo, F::FakeAngle.aBones);
+	IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>()(pModelRender, pState, pInfo, F::AngleOffset.aBones);
 }
 void CGlow::RenderHandler(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, matrix3x4* pBoneToWorld)
 {
@@ -644,9 +644,9 @@ void CGlow::RenderHandler(IVModelRender* pModelRender, const DrawModelState_t& p
 	else
 	{
 		if (pInfo.entity_index != I::EngineClient->GetLocalPlayer())
-			RenderBacktrackModel(pModelRender, pState, pInfo, m_iFlags);
+			RenderRecordsModel(pModelRender, pState, pInfo, m_iFlags);
 		else
-			RenderFakeAngle(pModelRender, pState, pInfo);
+			RenderAngleOffset(pModelRender, pState, pInfo);
 	}
 }
 

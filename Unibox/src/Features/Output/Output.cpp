@@ -20,7 +20,7 @@ static inline void OutputInfo(int iFlags, const char* sName,
 		SDK::Output(sName, sOutput, tColor, iTo, sIcon);
 
 	if (iFlags & Vars::Logging::LogToEnum::Chat)
-		SDK::Output(Vars::Menu::CheatTag.Value.c_str(), sColor, tColor, OUTPUT_CHAT, nullptr, MB_NONE, "", "");
+		SDK::Output(Vars::Menu::MenuTag.Value.c_str(), sColor, tColor, OUTPUT_CHAT, nullptr, MB_NONE, "", "");
 }
 
 void COutput::Event(IGameEvent* pEvent, uint32_t uHash, CTFPlayer* pLocal)
@@ -347,17 +347,17 @@ void COutput::AliasChanged(const char* sName, const char* sAction, const char* s
 	);
 }
 
-void COutput::ReportResolver(int iIndex, const char* sAction, const char* sAxis, float flValue)
+void COutput::ReportPoseSolver(int iIndex, const char* sAction, const char* sAxis, float flValue)
 {
-	ReportResolver(iIndex, sAction, sAxis, std::format("{}", flValue).c_str());
+	ReportPoseSolver(iIndex, sAction, sAxis, std::format("{}", flValue).c_str());
 }
-void COutput::ReportResolver(int iIndex, const char* sAction, const char* sAxis, bool bValue)
+void COutput::ReportPoseSolver(int iIndex, const char* sAction, const char* sAxis, bool bValue)
 {
-	ReportResolver(iIndex, sAction, sAxis, std::format("{}", bValue).c_str());
+	ReportPoseSolver(iIndex, sAction, sAxis, std::format("{}", bValue).c_str());
 }
-void COutput::ReportResolver(int iIndex, const char* sAction, const char* sAxis, const char* sValue)
+void COutput::ReportPoseSolver(int iIndex, const char* sAction, const char* sAxis, const char* sValue)
 {
-	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::Resolver))
+	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::PoseSolver))
 		return;
 
 	auto pResource = H::Entities.GetResource();
@@ -365,18 +365,18 @@ void COutput::ReportResolver(int iIndex, const char* sAction, const char* sAxis,
 		return;
 
 	auto sName = F::PlayerUtils.GetPlayerName(iIndex, pResource->GetName(iIndex));
-	OutputInfo(Vars::Logging::Tags::LogTo.Value, "Resolver",
+	OutputInfo(Vars::Logging::Tags::LogTo.Value, "Pose solver",
 		std::format("{} {} of {} to {}", (sAction), (sAxis), (sName), (sValue)).c_str(),
 		std::format("{} {}{}\x1 of {}{}\x1 to {}{}\x1", (sAction), (s_sYellow), (sAxis), (s_sYellow), (sName), (s_sYellow), (sValue)).c_str(),
 		ICON_MD_INFO
 	);
 }
-void COutput::ReportResolver(const char* sMessage)
+void COutput::ReportPoseSolver(const char* sMessage)
 {
-	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::Resolver))
+	if (!(Vars::Logging::Logs.Value & Vars::Logging::LogsEnum::PoseSolver))
 		return;
 
-	OutputInfo(Vars::Logging::Tags::LogTo.Value, "Resolver",
+	OutputInfo(Vars::Logging::Tags::LogTo.Value, "Pose solver",
 		sMessage,
 		sMessage,
 		ICON_MD_INFO

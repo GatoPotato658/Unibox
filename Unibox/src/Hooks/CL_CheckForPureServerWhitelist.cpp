@@ -8,7 +8,7 @@ MAKE_HOOK(CL_CheckForPureServerWhitelist, S::CL_CheckForPureServerWhitelist(), v
 	DEBUG_RETURN(CL_CheckForPureServerWhitelist, pFilesToReload);
 	PERF_SCOPE("Network.CheckPureWhitelist");
 
-	if (Vars::Misc::Exploits::PureBypass.Value)
+	if (Vars::Misc::Overrides::PureOverride.Value)
 		return;
 
 	PERF_ENGINE_SCOPE("Engine.CheckPureWhitelist");

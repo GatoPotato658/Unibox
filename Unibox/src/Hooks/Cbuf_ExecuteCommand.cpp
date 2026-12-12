@@ -1,7 +1,7 @@
 #include "../SDK/SDK.h"
 
 #include "../Features/Commands/Commands.h"
-#include "../Features/AntiCheatCompatibility/AntiCheatCompatibility.h"
+#include "../Features/ACcompat/ACcompat.h"
 #ifndef TEXTMODE
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
 #endif
@@ -30,7 +30,7 @@ MAKE_HOOK(Cbuf_ExecuteCommand, S::Cbuf_ExecuteCommand(), void,
 		}
 #endif
 
-		if (F::AntiCheatCompatibility.Active())
+		if (F::ACcompat.Active())
 		{
 			if (std::string_view(args.GetCommandString()).find("playerperf") != std::string_view::npos)
 				return;
@@ -39,7 +39,7 @@ MAKE_HOOK(Cbuf_ExecuteCommand, S::Cbuf_ExecuteCommand(), void,
 				&& (strchr(args.GetCommandString(), '\n') || strchr(args.GetCommandString(), '\r')))
 			{
 				std::string sCmd = args.GetCommandString();
-				CAntiCheatCompatibility::SanitizeString(sCmd);
+				CACcompat::SanitizeString(sCmd);
 				I::EngineClient->ClientCmd_Unrestricted(sCmd.c_str());
 				return;
 			}

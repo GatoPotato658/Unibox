@@ -35,7 +35,7 @@ private:
 	void AutoRetry(CTFPlayer* pLocal);
 	void AntiGameBanTrigger(const std::string& sAnnounce, const std::string& sLog);
 	bool IsPlayerTrusted(int iIndex);
-	void CheatsBypass();
+	void DevVarsOverride();
 	void WeaponSway();
 
 	void TauntKartControl(CTFPlayer* pLocal, CUserCmd* pCmd);
@@ -43,7 +43,7 @@ private:
 	void FastMovement(CTFPlayer* pLocal, CUserCmd* pCmd);
 	void AutoHeatmakerFocus(CTFPlayer* pLocal, CUserCmd* pCmd);
 
-	void AutoPeek(CTFPlayer* pLocal, CUserCmd* pCmd, bool bPost = false);
+	void QuickReturn(CTFPlayer* pLocal, CUserCmd* pCmd, bool bPost = false);
 	void EdgeJump(CTFPlayer* pLocal, CUserCmd* pCmd, bool bPost = false);
 	void ResetEdgebug();
 
@@ -142,7 +142,7 @@ public:
 	bool IsPeekReturning() const { return m_bPeekReturning; }
 
 	void Event(IGameEvent* pEvent, uint32_t uNameHash);
-	int AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd);
+	int BackstabGuard(CTFPlayer* pLocal, CUserCmd* pCmd);
 	void AutoFaNJump(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd);
 	void MicSpam();
 

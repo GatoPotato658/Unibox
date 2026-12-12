@@ -1,6 +1,6 @@
 #include "NavBotJobs.h"
 #include "../../Players/PlayerUtils.h"
-#include "../../Aimbot/AimbotProjectile/AimbotProjectile.h"
+#include "../../Aim/AimProjectile/AimProjectile.h"
 #include "../Objectives.h"
 #include "../WorldTracker.h"
 #include "../TFConstants.h"
@@ -799,24 +799,24 @@ void CNavBotCapture::LookAtObjective(CUserCmd* pCmd, CTFPlayer* pLocal, const Ve
 		return;
 
 	const auto eLook = Vars::Misc::Movement::NavEngine::LookAtPath.Value;
-	const bool bSilent = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Silent || eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::LegitSilent;
-	const bool bLegit = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Legit || eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::LegitSilent;
+	const bool bSilent = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Silent || eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::NaturalSilent;
+	const bool bNatural = eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Natural || eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::NaturalSilent;
 
-	if (eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Off || (bSilent && G::AntiAim))
+	if (eLook == Vars::Misc::Movement::NavEngine::LookAtPathEnum::Off || (bSilent && G::Desync))
 	{
-		F::BotUtils.InvalidateLLAP();
+		F::BotUtils.InvalidateNaturalLook();
 		return;
 	}
 
-	if (bLegit)
-		F::BotUtils.LookLegit(pLocal, pCmd, bTargetValid ? vTarget : Vec3{}, bSilent);
+	if (bNatural)
+		F::BotUtils.LookNatural(pLocal, pCmd, bTargetValid ? vTarget : Vec3{}, bSilent);
 	else if (bTargetValid)
 	{
-		F::BotUtils.InvalidateLLAP();
+		F::BotUtils.InvalidateNaturalLook();
 		F::BotUtils.LookAtPath(pCmd, Vec2(vTarget.x, vTarget.y), pLocal->GetEyePosition(), bSilent);
 	}
 	else
-		F::BotUtils.InvalidateLLAP();
+		F::BotUtils.InvalidateNaturalLook();
 }
 
 void CNavBotCapture::HoldObjective(CUserCmd* pCmd, CTFPlayer* pLocal, const Vector& vTarget)
@@ -863,7 +863,7 @@ bool CNavBotCapture::Run(CUserCmd* pCmd, CTFPlayer* pLocal, CTFWeaponBase* pWeap
 
 	const bool bPasstimeCarrier = F::GameObjectiveController.m_eGameMode == TF_GAMETYPE_PASSTIME && pLocal->m_bHasPasstimeBall();
 	if (bPasstimeCarrier && pWeapon && pWeapon->GetWeaponID() == TF_WEAPON_PASSTIME_GUN
-		&& F::AimbotProjectile.AimPasstimePass(pLocal, pWeapon, pCmd))
+		&& F::AimProjectile.AimPasstimePass(pLocal, pWeapon, pCmd))
 	{
 		if (F::NavEngine.IsPathing())
 			F::NavEngine.CancelPath();

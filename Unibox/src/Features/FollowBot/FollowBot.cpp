@@ -259,7 +259,7 @@ void CFollowBot::LookAtPath(CTFPlayer* pLocal, CUserCmd* pCmd, std::deque<Vec3>*
 		return;
 
 	bool bSilent = Vars::Misc::Movement::FollowBot::LookAtPath.Value == Vars::Misc::Movement::FollowBot::LookAtPathEnum::Silent;
-	if (!bSilent || !G::AntiAim)
+	if (!bSilent || !G::Desync)
 	{
 		if (G::Attacking != 1)
 		{

@@ -1,10 +1,10 @@
 #include "ProjectileSimulation.h"
 
 #include "../../EnginePrediction/EnginePrediction.h"
-#include "../../NoSpread/NoSpreadProjectile/NoSpreadProjectile.h"
-#include "../../CritHack/CritHack.h"
-#include "../../Backtrack/Backtrack.h"
-#include "../../Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../../SpreadFix/SpreadFixProjectile/SpreadFixProjectile.h"
+#include "../../Crits/Crits.h"
+#include "../../Records/Records.h"
+#include "../../Aim/AimProjectile/ProjProfiler.h"
 
 constexpr double k_dDeltaPsi = 1.0 / 66.0;
 
@@ -512,9 +512,9 @@ bool CProjectileSimulation::GetInfoMain(CTFPlayer* pPlayer, CTFWeaponBase* pWeap
 		bool bOriginalSilent = G::PSilentAngles;
 
 		G::DummyCmd.viewangles = vAngles;
-		G::DummyCmd.command_number = bPredictCmdNum ? F::CritHack.PredictCmdNum(pPlayer, pWeapon, G::CurrentUserCmd) : G::CurrentUserCmd->command_number;
+		G::DummyCmd.command_number = bPredictCmdNum ? F::Crits.PredictCmdNum(pPlayer, pWeapon, G::CurrentUserCmd) : G::CurrentUserCmd->command_number;
 		G::Attacking = 1;
-		F::NoSpreadProjectile.Run(pPlayer, pWeapon, &G::DummyCmd);
+		F::SpreadFixProjectile.Run(pPlayer, pWeapon, &G::DummyCmd);
 		vAngles = G::DummyCmd.viewangles;
 
 		G::Attacking = iOriginalAttacking;
@@ -553,7 +553,7 @@ bool CProjectileSimulation::GetInfoMain(CTFPlayer* pPlayer, CTFWeaponBase* pWeap
 		case TF_WEAPON_SYRINGEGUN_MEDIC:
 		case TF_WEAPON_GRAPPLINGHOOK:
 		{
-			const int iCmdNum = bPredictCmdNum ? F::CritHack.PredictCmdNum(pPlayer, pWeapon, G::CurrentUserCmd) : G::CurrentUserCmd->command_number;
+			const int iCmdNum = bPredictCmdNum ? F::Crits.PredictCmdNum(pPlayer, pWeapon, G::CurrentUserCmd) : G::CurrentUserCmd->command_number;
 			const int iTick = I::GlobalVars->tickcount;
 			if (m_tSpreadCache.m_iTick != iTick
 				|| m_tSpreadCache.m_iCmdNum != iCmdNum
@@ -1489,7 +1489,7 @@ float CProjectileSimulation::GetDesync()
 	if (I::EngineClient->IsPlayingDemo())
 		return 0.f;
 
-	return I::GlobalVars->curtime - TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick) - F::Backtrack.GetReal();
+	return I::GlobalVars->curtime - TICKS_TO_TIME(I::ClientState->m_ClockDriftMgr.m_nServerTick) - F::Records.GetReal();
 }
 
 void CProjectileSimulation::SetupTrace(CTraceFilterCollideable& filter, int& nMask, CTFWeaponBase* pWeapon, int nTick, bool bInterp)

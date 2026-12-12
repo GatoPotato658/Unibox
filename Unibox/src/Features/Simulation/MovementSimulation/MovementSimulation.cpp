@@ -1,7 +1,7 @@
 #include "MovementSimulation.h"
 
 #include "../CartSim/CartSim.h"
-#include "../../Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../../Aim/AimProjectile/ProjProfiler.h"
 #include <array>
 #include <numeric>
 
@@ -1563,7 +1563,7 @@ void CMovementSimulation::Store()
 			continue;
 
 		vSimTimes.push_front(flDeltaTime);
-		if (vSimTimes.size() > Vars::Aimbot::Projectile::DeltaCount.Value)
+		if (vSimTimes.size() > Vars::Aim::Projectile::DeltaCount.Value)
 			vSimTimes.pop_back();
 	}
 }
@@ -1590,7 +1590,7 @@ void CMovementSimulation::StorePlayer(CTFPlayer* pPlayer, CMoveData& tMoveData, 
 
 	if (pPlayer->InCond(TF_COND_SHIELD_CHARGE))
 		tRecord.m_vDirection = YawDirection(tMoveData.m_vecViewAngles.y) * MovementMaxSpeed, tRecord.m_bInputDirection = false;
-	else if (tRecord.m_iMode == MoveEnum::Ground && (Vars::Misc::Movement::AutoStrafe.Value || Vars::Misc::Movement::Bunnyhop.Value && G::OriginalCmd.buttons & IN_JUMP)
+	else if (tRecord.m_iMode == MoveEnum::Ground && (Vars::Misc::Movement::AutoStrafe.Value || Vars::Misc::Movement::AutoJump.Value && G::OriginalCmd.buttons & IN_JUMP)
 		|| tRecord.m_iMode == MoveEnum::Air && (Vars::Misc::Movement::AutoStrafe.Value || tRecord.m_vDirection.To2D().IsZero()))
 		tRecord.m_vDirection = tRecord.m_vVelocity.Normalized2D() * MovementMaxSpeed, tRecord.m_bInputDirection = false;
 
@@ -1628,9 +1628,9 @@ const MoveFit_t& CMovementSimulation::GetFit(CTFPlayer* pPlayer, bool bStrafe)
 
 	std::vector<FitSample_t> vSamples;
 	vSamples.reserve(MaxRecords);
-	if (GatherSegment(pPlayer, vRecords, MoveEnum::Ground, Vars::Aimbot::Projectile::GroundSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bGroundCurrent))
+	if (GatherSegment(pPlayer, vRecords, MoveEnum::Ground, Vars::Aim::Projectile::GroundSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bGroundCurrent))
 		tFit.m_tGround = FitGround(vSamples, tFit.m_bGroundCurrent, tPhysics.m_tPhysics);
-	if (GatherSegment(pPlayer, vRecords, MoveEnum::Air, Vars::Aimbot::Projectile::AirSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bAirCurrent))
+	if (GatherSegment(pPlayer, vRecords, MoveEnum::Air, Vars::Aim::Projectile::AirSamples.Value, tPhysics.m_tPhysics, vSamples, tFit.m_bAirCurrent))
 		tFit.m_tAir = FitAir(vSamples, tFit.m_bAirCurrent, tPhysics.m_tPhysics);
 	FitHop(pPlayer, vRecords, tPhysics.m_tPhysics.m_flGravity, tFit);
 
@@ -1805,13 +1805,13 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 			tMoveData.m_flUpMove = G::DummyCmd.upmove;
 		}
 
-		if (Vars::Misc::Movement::Bunnyhop.Value && G::OriginalCmd.buttons & IN_JUMP)
-			tMoveStorage.m_bBunnyHop = true, tMoveStorage.m_iHopTicks = 0;
+		if (Vars::Misc::Movement::AutoJump.Value && G::OriginalCmd.buttons & IN_JUMP)
+			tMoveStorage.m_bAutoJump = true, tMoveStorage.m_iHopTicks = 0;
 		return;
 	}
 
-	const bool bGround = bStrafe && Vars::Aimbot::Projectile::StrafePrediction.Value & Vars::Aimbot::Projectile::StrafePredictionEnum::Ground;
-	const bool bAir = bStrafe && Vars::Aimbot::Projectile::StrafePrediction.Value & Vars::Aimbot::Projectile::StrafePredictionEnum::Air;
+	const bool bGround = bStrafe && Vars::Aim::Projectile::StrafePrediction.Value & Vars::Aim::Projectile::StrafePredictionEnum::Ground;
+	const bool bAir = bStrafe && Vars::Aim::Projectile::StrafePrediction.Value & Vars::Aim::Projectile::StrafePredictionEnum::Air;
 	static const MoveFit_t tEmpty = {};
 	const auto& tFit = (bGround || bAir) ? GetFit(pPlayer, bStrafe) : tEmpty;
 
@@ -1876,8 +1876,8 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 	tMoveStorage.m_flNeuralBaseYaw = tMoveStorage.m_flViewYaw;
 	tMoveStorage.m_tNeural = {};
 
-	const int iNeuralMode = Vars::Aimbot::Projectile::NeuralPrediction.Value;
-	if ((bGround || bAir) && iNeuralMode != Vars::Aimbot::Projectile::NeuralPredictionEnum::Off)
+	const int iNeuralMode = Vars::Aim::Projectile::NeuralPrediction.Value;
+	if ((bGround || bAir) && iNeuralMode != Vars::Aim::Projectile::NeuralPredictionEnum::Off)
 	{
 		uint32_t uSteamId32 = 0;
 		player_info_t tPlayerInfo = {};
@@ -1888,13 +1888,13 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 		{
 			const int iAgeTicks = TIME_TO_TICKS(pPlayer->m_flSimulationTime() - tMoveStorage.m_tNeural.m_flSimTime);
 			const float flMidSigma = tMoveStorage.m_tNeural.m_aKnots[6].m_flSigmaXY;
-			const float flMaxUnc = std::max(Vars::Aimbot::Projectile::NeuralMaxUncertainty.Value, 1.f);
+			const float flMaxUnc = std::max(Vars::Aim::Projectile::NeuralMaxUncertainty.Value, 1.f);
 			bool bPassGate = false;
 			if (iAgeTicks >= -1 && iAgeTicks <= 4)
 			{
-				if (iNeuralMode == Vars::Aimbot::Projectile::NeuralPredictionEnum::NeuralOnly)
+				if (iNeuralMode == Vars::Aim::Projectile::NeuralPredictionEnum::NeuralOnly)
 					bPassGate = true;
-				else if (iNeuralMode == Vars::Aimbot::Projectile::NeuralPredictionEnum::PreferNeural)
+				else if (iNeuralMode == Vars::Aim::Projectile::NeuralPredictionEnum::PreferNeural)
 					bPassGate = !F::NeuralPred.ShouldFallback() && flMidSigma <= flMaxUnc * 1.5f;
 				else
 					bPassGate = !F::NeuralPred.ShouldFallback() && flMidSigma <= flMaxUnc;
@@ -1943,7 +1943,7 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 	const int iEntIndex = pPlayer->entindex();
 	const float flSimTime = pPlayer->m_flSimulationTime();
 	const Vec3 vStartOrigin = pvOrigin ? *pvOrigin : pPlayer->m_vecOrigin();
-	const int iStrafeFlags = Vars::Aimbot::Projectile::StrafePrediction.Value;
+	const int iStrafeFlags = Vars::Aim::Projectile::StrafePrediction.Value;
 	const int iChoke = bPredict ? H::Entities.GetChoke(iEntIndex) : 0;
 
 	if (!tMoveStorage.m_bLocal)
@@ -1964,11 +1964,11 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 				return true;
 			}
 
-			if (bHitchance && bStrafe && Vars::Aimbot::Projectile::HitChance.Value
-				&& tEntry.m_bFitted && tEntry.m_flConfidence * 100.f < Vars::Aimbot::Projectile::HitChance.Value)
+			if (bHitchance && bStrafe && Vars::Aim::Projectile::HitChance.Value
+				&& tEntry.m_bFitted && tEntry.m_flConfidence * 100.f < Vars::Aim::Projectile::HitChance.Value)
 			{
 				if (Vars::Debug::Logging.Value)
-					SDK::Output("MovementSimulation", std::format("Hitchance ({}% < {}%)", tEntry.m_flConfidence * 100, Vars::Aimbot::Projectile::HitChance.Value).c_str(), { 80, 200, 120 }, Vars::Debug::Logging.Value);
+					SDK::Output("MovementSimulation", std::format("Hitchance ({}% < {}%)", tEntry.m_flConfidence * 100, Vars::Aim::Projectile::HitChance.Value).c_str(), { 80, 200, 120 }, Vars::Debug::Logging.Value);
 				tMoveStorage.m_bFailed = true;
 				return false;
 			}
@@ -2064,11 +2064,11 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 		tMoveStorage.m_bCached = false;
 	}
 
-	if (bHitchance && bStrafe && Vars::Aimbot::Projectile::HitChance.Value && !tMoveStorage.m_bLocal
-		&& bFitted && flConfidence * 100.f < Vars::Aimbot::Projectile::HitChance.Value)
+	if (bHitchance && bStrafe && Vars::Aim::Projectile::HitChance.Value && !tMoveStorage.m_bLocal
+		&& bFitted && flConfidence * 100.f < Vars::Aim::Projectile::HitChance.Value)
 	{
 		if (Vars::Debug::Logging.Value)
-			SDK::Output("MovementSimulation", std::format("Hitchance ({}% < {}%)", flConfidence * 100, Vars::Aimbot::Projectile::HitChance.Value).c_str(), { 80, 200, 120 }, Vars::Debug::Logging.Value);
+			SDK::Output("MovementSimulation", std::format("Hitchance ({}% < {}%)", flConfidence * 100, Vars::Aim::Projectile::HitChance.Value).c_str(), { 80, 200, 120 }, Vars::Debug::Logging.Value);
 		tMoveStorage.m_bFailed = true;
 		return false;
 	}
@@ -2134,7 +2134,7 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 			vVelocity.z += JumpVelocity;
 			tMoveStorage.m_bOnGround = false;
 			tMoveStorage.m_iGroundTicks = 0;
-			if (!tMoveStorage.m_bLocal && !tMoveStorage.m_bBunnyHop && tMoveStorage.m_iHopTicks >= 0)
+			if (!tMoveStorage.m_bLocal && !tMoveStorage.m_bAutoJump && tMoveStorage.m_iHopTicks >= 0)
 			{
 				tMoveStorage.m_iPredictedHops++;
 				if (tMoveStorage.m_iMaxHops > 0 && tMoveStorage.m_iPredictedHops >= tMoveStorage.m_iMaxHops)
@@ -2354,7 +2354,7 @@ float CMovementSimulation::GetPredictedDelta(CBaseEntity* pEntity)
 	auto& vSimTimes = m_mSimTimes[pEntity->entindex()];
 	if (!vSimTimes.empty())
 	{
-		switch (Vars::Aimbot::Projectile::DeltaMode.Value)
+		switch (Vars::Aim::Projectile::DeltaMode.Value)
 		{
 		case 0: return std::reduce(vSimTimes.begin(), vSimTimes.end()) / vSimTimes.size();
 		case 1: return *std::max_element(vSimTimes.begin(), vSimTimes.end());

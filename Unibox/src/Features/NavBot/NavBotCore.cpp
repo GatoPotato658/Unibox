@@ -5,9 +5,9 @@
 #include "BotUtils.h"
 #include "Objectives.h"
 #include "../FollowBot/FollowBot.h"
-#include "../CritHack/CritHack.h"
+#include "../Crits/Crits.h"
 #include "../Misc/Misc.h"
-#include "../PacketManip/FakeLag/FakeLag.h"
+#include "../PManip/Choke/Choke.h"
 #include "../Ticks/Ticks.h"
 #include "../ImGui/Fonts/MaterialDesign/IconDefinitions.h"
 
@@ -104,7 +104,7 @@ void CNavBotCore::ResetRuntimeState(CUserCmd* pCmd)
 {
 	F::NavBotStayNear.m_iStayNearTargetIdx = -1;
 	F::NavBotReload.m_iLastReloadSlot = -1;
-	F::CritHack.m_bForce = false;
+	F::Crits.m_bForce = false;
 	ResetBusy(pCmd);
 }
 
@@ -115,7 +115,7 @@ void CNavBotCore::ResetBusy(CUserCmd* pCmd)
 	UpdateRunReloadInput(pCmd, false);
 }
 
-static bool IsWeaponValidForDT(CTFWeaponBase* pWeapon)
+static bool IsWeaponValidForShift(CTFWeaponBase* pWeapon)
 {
 	if (!pWeapon || F::BotUtils.m_iCurrentSlot == SLOT_MELEE)
 		return false;
@@ -200,7 +200,7 @@ void CNavBotCore::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 	if (F::NavEngine.m_eCurrentPriority != PriorityListEnum::StayNear)
 		F::NavBotStayNear.m_iStayNearTargetIdx = -1;
 
-	if (F::Ticks.m_bWarp || F::Ticks.m_bDoubletap || !pWeapon)
+	if (F::Ticks.m_bBurst || F::Ticks.m_bShiftAttack || !pWeapon)
 	{
 		ResetRuntimeState(pCmd);
 		return;
@@ -255,15 +255,15 @@ void CNavBotCore::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 		}
 	}
 
-	if (Vars::Misc::Movement::NavBot::RechargeDT.Value && IsWeaponValidForDT(pWeapon))
+	if (Vars::Misc::Movement::NavBot::RechargeTicks.Value && IsWeaponValidForShift(pWeapon))
 	{
 		if (!F::Ticks.m_bRechargeQueue &&
-			(Vars::Misc::Movement::NavBot::RechargeDT.Value != Vars::Misc::Movement::NavBot::RechargeDTEnum::WaitForFL || !Vars::Fakelag::Fakelag.Value || !F::FakeLag.m_iGoal) &&
+			(Vars::Misc::Movement::NavBot::RechargeTicks.Value != Vars::Misc::Movement::NavBot::RechargeTicksEnum::WaitForChoke || !Vars::Choke::Mode.Value || !F::Choke.m_iGoal) &&
 			G::Attacking != 1 &&
-			(F::Ticks.m_iShiftedTicks < F::Ticks.m_iShiftedGoal) && m_tDoubletapRecharge.Check(Vars::Misc::Movement::NavBot::RechargeDTDelay.Value))
+			(F::Ticks.m_iShiftedTicks < F::Ticks.m_iShiftedGoal) && m_tTickRecharge.Check(Vars::Misc::Movement::NavBot::RechargeTicksDelay.Value))
 			F::Ticks.m_bRechargeQueue = true;
 		else if (F::Ticks.m_iShiftedTicks >= F::Ticks.m_iShiftedGoal)
-			m_tDoubletapRecharge.Update();
+			m_tTickRecharge.Update();
 	}
 
 	m_tJobSystem.RefreshSharedState(pLocal);
@@ -272,13 +272,13 @@ void CNavBotCore::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 
 	F::NavBotReload.m_iLastReloadSlot = F::NavBotReload.GetReloadWeaponSlot(pLocal, F::BotUtils.m_tClosestEnemy);
 	F::Hazards.Update(pLocal);
-	F::CritHack.m_bForce = false;
+	F::Crits.m_bForce = false;
 
 	if (F::MVMController.IsActive() && F::MVMController.Run(pCmd, pLocal, pWeapon))
 	{
 		UpdateSlot(pLocal, F::BotUtils.m_tClosestEnemy);
 		ResetBusy(pCmd);
-		F::CritHack.m_bForce = F::NavEngine.m_eCurrentPriority == PriorityListEnum::MVMTank || F::NavEngine.m_eCurrentPriority == PriorityListEnum::MVMCombat;
+		F::Crits.m_bForce = F::NavEngine.m_eCurrentPriority == PriorityListEnum::MVMTank || F::NavEngine.m_eCurrentPriority == PriorityListEnum::MVMCombat;
 		return;
 	}
 
@@ -318,7 +318,7 @@ void CNavBotCore::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 		{
 			auto pEntity = I::ClientEntityList->GetClientEntity(iTargetIdx);
 			auto pTarget = pEntity ? pEntity->As<CTFPlayer>() : nullptr;
-			F::CritHack.m_bForce = pTarget && !pTarget->IsDormant() && pTarget->m_iHealth() >= pWeapon->GetDamage();
+			F::Crits.m_bForce = pTarget && !pTarget->IsDormant() && pTarget->m_iHealth() >= pWeapon->GetDamage();
 		}
 	}
 	else if (!F::NavEngine.IsSetupTime() && F::NavEngine.m_eCurrentPriority == PriorityListEnum::None && IsIdleNudgeAllowed())
@@ -359,7 +359,7 @@ void CNavBotCore::Reset()
 {
 	m_tJobSystem.Reset();
 	m_tDropCarriedObjectTimer = Timer();
-	m_tDoubletapRecharge = Timer();
+	m_tTickRecharge = Timer();
 	m_bHoldingRunReload = false;
 	m_pszLastWarnedReason = nullptr;
 	m_flNextIdleTime = SDK::RandomFloat(4.f, 10.f);
@@ -419,8 +419,8 @@ const char* CNavBotCore::GetWalkBlockReason(CTFPlayer* pLocal) const
 	if (auto pGameRules = I::TFGameRules(); pGameRules && pGameRules->m_bPlayingMannVsMachine() && F::Misc.IsBuyBotBusy())
 		return "BuyBot is busy";
 
-	if (F::Ticks.m_bWarp || F::Ticks.m_bDoubletap)
-		return "Warp/Doubletap active";
+	if (F::Ticks.m_bBurst || F::Ticks.m_bShiftAttack)
+		return "Tick shift active";
 
 	if (pLocal->m_iClass() == TF_CLASS_ENGINEER && pLocal->m_bCarryingObject() && !F::NavBotEngineer.IsEngieMode(pLocal))
 		return "Carrying building";

@@ -11,9 +11,9 @@
 #include "../../Players/PlayerUtils.h"
 #include "../../Players/SteamProfileCache.h"
 #include "../../Spectate/Spectate.h"
-#include "../../Resolver/Resolver.h"
+#include "../../PoseSolver/PoseSolver.h"
 #include "../../Visuals/Visuals.h"
-#include "../../Visuals/ESP/ESP.h"
+#include "../../Visuals/Overlay/Overlay.h"
 #include "../../Visuals/SkinChanger/SkinChanger.h"
 #include "../../Visuals/SkinChanger/SkinData.h"
 #include "../../Misc/Misc.h"
@@ -108,7 +108,7 @@ void CMenu::DrawMenu()
 		CurrentBind = DEFAULT_BIND;
 
 	MenuShell_t tShell = {};
-	tShell.m_sTitle = Vars::Menu::CheatTitle.Value.c_str();
+	tShell.m_sTitle = Vars::Menu::MenuTitle.Value.c_str();
 	tShell.m_sEditingBind = CurrentBind != DEFAULT_BIND ? tBind.m_sName.c_str() : nullptr;
 	tShell.m_sBuild = "Built " __DATE__ ", " __TIME__;
 	tShell.m_sVariant = __CONFIGURATION__ " " __PLATFORM__;
@@ -121,7 +121,7 @@ void CMenu::DrawMenu()
 
 		switch (iPage)
 		{
-		case MenuPageVisuals: MenuESP(); break;
+		case MenuPageVisuals: MenuOverlay(); break;
 		case MenuPageAnticheat: MenuAnticheat(iSub); break;
 		case MenuPagePlayers: MenuLogs(iSub); break;
 		case MenuPageSkins: MenuSkins(iSub); break;
@@ -134,7 +134,7 @@ void CMenu::DrawMenu()
 }
 
 #pragma region Tabs
-void CMenu::MenuESP()
+void CMenu::MenuOverlay()
 {
 	using namespace ImGui;
 	std::scoped_lock tBindsLock(F::Binds.m_mMutex);
@@ -168,7 +168,7 @@ void CMenu::MenuESP()
 		PopDisabled();
 		DebugDummy({ 0, H::Draw.Scale(4) });
 
-		FDropdown(Vars::ESP::ActiveGroups, FDropdownEnum::Multi);
+		FDropdown(Vars::Overlay::ActiveGroups, FDropdownEnum::Multi);
 
 		const int iCount = int(F::Groups.m_vGroups.size());
 		if (iCount)
@@ -212,7 +212,7 @@ void CMenu::MenuESP()
 
 				const ImVec2 vPos = { flPad + (iGroup % iColumns) * (flChipWidth + flGap), flGridY + (iGroup / iColumns) * (flChipHeight + flGap) };
 				const ImVec2 vMin = GetDrawPos() + vPos, vMax = vMin + ImVec2(flChipWidth, flChipHeight);
-				const bool bSelected = iCurrentGroup == iGroup, bEnabled = Vars::ESP::ActiveGroups.Value & 1 << iGroup;
+				const bool bSelected = iCurrentGroup == iGroup, bEnabled = Vars::Overlay::ActiveGroups.Value & 1 << iGroup;
 				const bool bWithin = IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && IsMouseWithin(vMin.x, vMin.y, flChipWidth, flChipHeight);
 				const float flHover = Anim(GetID(std::format("##Group{}", iGroup).c_str()), 0, bWithin ? 1.f : 0.f);
 
@@ -284,7 +284,7 @@ void CMenu::MenuESP()
 		}
 	} EndSection();
 
-	if (F::Groups.m_vGroups.empty() || !PageTable("VisualsESPTable", 2))
+	if (F::Groups.m_vGroups.empty() || !PageTable("VisualsOverlayTable", 2))
 		return;
 
 	iCurrentGroup = std::clamp(iCurrentGroup, 0ui64, F::Groups.m_vGroups.size() - 1);
@@ -296,8 +296,8 @@ void CMenu::MenuESP()
 		FColorPicker("Color", &tGroup.m_tColor, FColorPickerEnum::Full);
 		FToggle("Tags override color", &tGroup.m_bTagsOverrideColor);
 		FDropdown("Targets", &tGroup.m_iTargets,
-			{ "Players", "Buildings", "Weapons", "Wearables", "Projectiles", "Ragdolls", "Objective", "NPCs", "Health", "Ammo", "Money", "Powerups", "Spellbook", "Bombs", "Gargoyle", "##Divider", "Fake angle", "Viewmodel weapon", "Viewmodel hands" },
-			{ TargetsEnum::Players, TargetsEnum::Buildings, TargetsEnum::Weapons, TargetsEnum::Wearables, TargetsEnum::Projectiles, TargetsEnum::Ragdolls, TargetsEnum::Objective, TargetsEnum::NPCs, TargetsEnum::Health, TargetsEnum::Ammo, TargetsEnum::Money, TargetsEnum::Powerups, TargetsEnum::Spellbook, TargetsEnum::Bombs, TargetsEnum::Gargoyle, TargetsEnum::FakeAngle, TargetsEnum::ViewmodelWeapon, TargetsEnum::ViewmodelHands }, FDropdownEnum::Multi);
+			{ "Players", "Buildings", "Weapons", "Wearables", "Projectiles", "Ragdolls", "Objective", "NPCs", "Health", "Ammo", "Money", "Powerups", "Spellbook", "Bombs", "Gargoyle", "##Divider", "Angle offset", "Viewmodel weapon", "Viewmodel hands" },
+			{ TargetsEnum::Players, TargetsEnum::Buildings, TargetsEnum::Weapons, TargetsEnum::Wearables, TargetsEnum::Projectiles, TargetsEnum::Ragdolls, TargetsEnum::Objective, TargetsEnum::NPCs, TargetsEnum::Health, TargetsEnum::Ammo, TargetsEnum::Money, TargetsEnum::Powerups, TargetsEnum::Spellbook, TargetsEnum::Bombs, TargetsEnum::Gargoyle, TargetsEnum::AngleOffset, TargetsEnum::ViewmodelWeapon, TargetsEnum::ViewmodelHands }, FDropdownEnum::Multi);
 	} EndSection();
 	if (Section("Conditions"))
 	{
@@ -332,15 +332,15 @@ void CMenu::MenuESP()
 
 		FToggle("Pickup timer", &tGroup.m_bPickupTimer);
 
-		FToggle("Backtrack", &tGroup.m_iBacktrack, BacktrackEnum::Enabled);
-		if (FPopupButton("Backtrack"))
+		FToggle("Records", &tGroup.m_iRecords, RecordsEnum::Enabled);
+		if (FPopupButton("Records"))
 		{
-			FDropdown("Draw##Backtrack", &tGroup.m_iBacktrack, { "Last", "First", "##Divider", "Always" }, { BacktrackEnum::Last, BacktrackEnum::First, BacktrackEnum::Always }, FDropdownEnum::Multi | FDropdownEnum::NoSanitization, 0, "All");
-			FMDropdown("Visible material## Backtrack", &tGroup.m_tBacktrackChams.Visible);
-			FMDropdown("Occluded material## Backtrack", &tGroup.m_tBacktrackChams.Occluded);
+			FDropdown("Draw##Records", &tGroup.m_iRecords, { "Last", "First", "##Divider", "Always" }, { RecordsEnum::Last, RecordsEnum::First, RecordsEnum::Always }, FDropdownEnum::Multi | FDropdownEnum::NoSanitization, 0, "All");
+			FMDropdown("Visible material## Records", &tGroup.m_tRecordsStyle.Visible);
+			FMDropdown("Occluded material## Records", &tGroup.m_tRecordsStyle.Occluded);
 
 			Subheader("Glow");
-			FGlowControls("Backtrack glow", &tGroup.m_tBacktrackGlow);
+			FGlowControls("Records glow", &tGroup.m_tRecordsGlow);
 
 			EndPopup();
 		}
@@ -364,71 +364,71 @@ void CMenu::MenuESP()
 	} EndSection();
 
 	TableNextColumn();
-	if (Section("ESP"))
+	if (Section("Overlay"))
 	{
 		std::vector<const char*> vEntries = { "Name", "Name background", "Box", "Distance" };
-		std::vector<int> vValues = { ESPEnum::Name, ESPEnum::NameBackground, ESPEnum::Box, ESPEnum::Distance };
+		std::vector<int> vValues = { OverlayEnum::Name, OverlayEnum::NameBackground, OverlayEnum::Box, OverlayEnum::Distance };
 		if (tGroup.m_iTargets & TargetsEnum::Players)
 		{
 			vEntries.insert(vEntries.end(), { "Bones" });
-			vValues.insert(vValues.end(), { ESPEnum::Bones });
+			vValues.insert(vValues.end(), { OverlayEnum::Bones });
 		}
 		if (tGroup.m_iTargets & (TargetsEnum::Players | TargetsEnum::Buildings))
 		{
 			vEntries.insert(vEntries.end(), { "Health bar", "Health text" });
-			vValues.insert(vValues.end(), { ESPEnum::HealthBar, ESPEnum::HealthText });
+			vValues.insert(vValues.end(), { OverlayEnum::HealthBar, OverlayEnum::HealthText });
 		}
 		if (tGroup.m_iTargets & TargetsEnum::Players)
 		{
 			vEntries.insert(vEntries.end(), { "Uber bar", "Uber text", "Class icon", "Class text", "Weapon icon", "Weapon text", "Priority", "Labels", "Buffs", "Debuffs" });
-			vValues.insert(vValues.end(), { ESPEnum::UberBar, ESPEnum::UberText, ESPEnum::ClassIcon, ESPEnum::ClassText, ESPEnum::WeaponIcon, ESPEnum::WeaponText, ESPEnum::Priority, ESPEnum::Labels, ESPEnum::Buffs, ESPEnum::Debuffs });
+			vValues.insert(vValues.end(), { OverlayEnum::UberBar, OverlayEnum::UberText, OverlayEnum::ClassIcon, OverlayEnum::ClassText, OverlayEnum::WeaponIcon, OverlayEnum::WeaponText, OverlayEnum::Priority, OverlayEnum::Labels, OverlayEnum::Buffs, OverlayEnum::Debuffs });
 		}
 		if (tGroup.m_iTargets & (TargetsEnum::Players | TargetsEnum::Buildings | TargetsEnum::Projectiles | TargetsEnum::Objective))
 		{
 			vEntries.insert(vEntries.end(), { "Flags" });
-			vValues.insert(vValues.end(), { ESPEnum::Flags });
+			vValues.insert(vValues.end(), { OverlayEnum::Flags });
 		}
 		if (tGroup.m_iTargets & TargetsEnum::Players)
 		{
 			vEntries.insert(vEntries.end(), { "Lag compensation", "Ping", "KDR", "That's how mafia works" });
-			vValues.insert(vValues.end(), { ESPEnum::LagCompensation, ESPEnum::Ping, ESPEnum::KDR, ESPEnum::ThatsHowMafiaWorks });
+			vValues.insert(vValues.end(), { OverlayEnum::LagCompensation, OverlayEnum::Ping, OverlayEnum::KDR, OverlayEnum::ThatsHowMafiaWorks });
 		}
 		if (tGroup.m_iTargets & (TargetsEnum::Buildings | TargetsEnum::Projectiles))
 		{
 			vEntries.insert(vEntries.end(), { "Owner" });
-			vValues.insert(vValues.end(), { ESPEnum::Owner });
+			vValues.insert(vValues.end(), { OverlayEnum::Owner });
 		}
 		if (tGroup.m_iTargets & TargetsEnum::Buildings)
 		{
 			vEntries.insert(vEntries.end(), { "Level", "Ammo bars", "Ammo text" });
-			vValues.insert(vValues.end(), { ESPEnum::Level, ESPEnum::AmmoBars, ESPEnum::AmmoText });
+			vValues.insert(vValues.end(), { OverlayEnum::Level, OverlayEnum::AmmoBars, OverlayEnum::AmmoText });
 		}
 		if (tGroup.m_iTargets & TargetsEnum::Objective)
 		{
 			vEntries.insert(vEntries.end(), { "Intel return time" });
-			vValues.insert(vValues.end(), { ESPEnum::IntelReturnTime });
+			vValues.insert(vValues.end(), { OverlayEnum::IntelReturnTime });
 		}
 
-		PushTransparent(tGroup.m_iTargets && !(tGroup.m_iTargets & TargetsEnum::ESP));
+		PushTransparent(tGroup.m_iTargets && !(tGroup.m_iTargets & TargetsEnum::Overlay));
 		{
-			FDropdown("Draw", &tGroup.m_tESP.Draw, vEntries, vValues, FDropdownEnum::Multi);
+			FDropdown("Draw", &tGroup.m_tOverlay.Draw, vEntries, vValues, FDropdownEnum::Multi);
 			const float flPopupWidth = GetWindowWidth();
-			if (FPopupButton("ESP positions"))
+			if (FPopupButton("Overlay positions"))
 			{
-				auto& tPos = tGroup.m_tESP.Positions;
+				auto& tPos = tGroup.m_tOverlay.Positions;
 				const std::vector<const char*> vTextPositions = { "Top", "Right", "Bottom", "Left", "Bottom right", "Bottom left" };
-				const std::vector<int> vTextValues = { int(EESPPosition::Top), int(EESPPosition::Right), int(EESPPosition::Bottom), int(EESPPosition::Left), int(EESPPosition::BottomRight), int(EESPPosition::BottomLeft) };
+				const std::vector<int> vTextValues = { int(EOverlayPosition::Top), int(EOverlayPosition::Right), int(EOverlayPosition::Bottom), int(EOverlayPosition::Left), int(EOverlayPosition::BottomRight), int(EOverlayPosition::BottomLeft) };
 				const std::vector<const char*> vHealthTextPositions = { "On health bar", "Top", "Right", "Bottom", "Left", "Bottom right", "Bottom left" };
-				const std::vector<int> vHealthTextValues = { int(EESPPosition::OnBar), int(EESPPosition::Top), int(EESPPosition::Right), int(EESPPosition::Bottom), int(EESPPosition::Left), int(EESPPosition::BottomRight), int(EESPPosition::BottomLeft) };
+				const std::vector<int> vHealthTextValues = { int(EOverlayPosition::OnBar), int(EOverlayPosition::Top), int(EOverlayPosition::Right), int(EOverlayPosition::Bottom), int(EOverlayPosition::Left), int(EOverlayPosition::BottomRight), int(EOverlayPosition::BottomLeft) };
 				const std::vector<const char*> vUberTextPositions = { "On uber bar", "Top", "Right", "Bottom", "Left", "Bottom right", "Bottom left" };
-				const std::vector<int> vUberTextValues = { int(EESPPosition::OnBar), int(EESPPosition::Top), int(EESPPosition::Right), int(EESPPosition::Bottom), int(EESPPosition::Left), int(EESPPosition::BottomRight), int(EESPPosition::BottomLeft) };
+				const std::vector<int> vUberTextValues = { int(EOverlayPosition::OnBar), int(EOverlayPosition::Top), int(EOverlayPosition::Right), int(EOverlayPosition::Bottom), int(EOverlayPosition::Left), int(EOverlayPosition::BottomRight), int(EOverlayPosition::BottomLeft) };
 				const std::vector<const char*> vBarPositions = { "Left", "Right", "Top", "Bottom" };
-				const std::vector<int> vBarValues = { int(EESPPosition::Left), int(EESPPosition::Right), int(EESPPosition::Top), int(EESPPosition::Bottom) };
+				const std::vector<int> vBarValues = { int(EOverlayPosition::Left), int(EOverlayPosition::Right), int(EOverlayPosition::Top), int(EOverlayPosition::Bottom) };
 				const std::vector<const char*> vIconPositions = { "Top", "Bottom" };
-				const std::vector<int> vIconValues = { int(EESPPosition::Top), int(EESPPosition::Bottom) };
+				const std::vector<int> vIconValues = { int(EOverlayPosition::Top), int(EOverlayPosition::Bottom) };
 				auto fPosition = [&](const char* sLabel, int* pVar, int iFlag, const std::vector<const char*>& vElements, const std::vector<int>& vVals)
 				{
-					PushTransparent(Transparent || !(tGroup.m_tESP.Draw & iFlag));
+					PushTransparent(Transparent || !(tGroup.m_tOverlay.Draw & iFlag));
 					FDropdown(sLabel, pVar, vElements, vVals, FDropdownEnum::None, GetScrollMaxY() > 0.f ? -8 : 0);
 					PopTransparent();
 				};
@@ -438,56 +438,56 @@ void CMenu::MenuESP()
 				const float flMaxHeight = std::clamp(flAvailBelow, H::Draw.Scale(140), H::Draw.Scale(320));
 				SetNextWindowSizeConstraints({ flChildWidth, 0.f }, { flChildWidth, flMaxHeight });
 				PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.f, 0.f });
-				if (BeginChild("##ESPPositions", { flChildWidth, 0.f }, ImGuiChildFlags_AutoResizeY))
+				if (BeginChild("##OverlayPositions", { flChildWidth, 0.f }, ImGuiChildFlags_AutoResizeY))
 				{
 					Subheader("Text");
-					fPosition("Name", &tPos.Name, ESPEnum::Name, vTextPositions, vTextValues);
-					fPosition("Distance", &tPos.Distance, ESPEnum::Distance, vTextPositions, vTextValues);
+					fPosition("Name", &tPos.Name, OverlayEnum::Name, vTextPositions, vTextValues);
+					fPosition("Distance", &tPos.Distance, OverlayEnum::Distance, vTextPositions, vTextValues);
 					if (tGroup.m_iTargets & (TargetsEnum::Players | TargetsEnum::Buildings))
-						fPosition("Health text", &tPos.HealthText, ESPEnum::HealthText, vHealthTextPositions, vHealthTextValues);
+						fPosition("Health text", &tPos.HealthText, OverlayEnum::HealthText, vHealthTextPositions, vHealthTextValues);
 					if (tGroup.m_iTargets & TargetsEnum::Players)
 					{
-						fPosition("Uber text", &tPos.UberText, ESPEnum::UberText, vUberTextPositions, vUberTextValues);
-						fPosition("Class text", &tPos.ClassText, ESPEnum::ClassText, vTextPositions, vTextValues);
-						fPosition("Weapon text", &tPos.WeaponText, ESPEnum::WeaponText, vTextPositions, vTextValues);
-						fPosition("Priority", &tPos.Priority, ESPEnum::Priority, vTextPositions, vTextValues);
-						fPosition("Labels", &tPos.Labels, ESPEnum::Labels, vTextPositions, vTextValues);
-						fPosition("Buffs", &tPos.Buffs, ESPEnum::Buffs, vTextPositions, vTextValues);
-						fPosition("Debuffs", &tPos.Debuffs, ESPEnum::Debuffs, vTextPositions, vTextValues);
+						fPosition("Uber text", &tPos.UberText, OverlayEnum::UberText, vUberTextPositions, vUberTextValues);
+						fPosition("Class text", &tPos.ClassText, OverlayEnum::ClassText, vTextPositions, vTextValues);
+						fPosition("Weapon text", &tPos.WeaponText, OverlayEnum::WeaponText, vTextPositions, vTextValues);
+						fPosition("Priority", &tPos.Priority, OverlayEnum::Priority, vTextPositions, vTextValues);
+						fPosition("Labels", &tPos.Labels, OverlayEnum::Labels, vTextPositions, vTextValues);
+						fPosition("Buffs", &tPos.Buffs, OverlayEnum::Buffs, vTextPositions, vTextValues);
+						fPosition("Debuffs", &tPos.Debuffs, OverlayEnum::Debuffs, vTextPositions, vTextValues);
 					}
 					if (tGroup.m_iTargets & (TargetsEnum::Players | TargetsEnum::Buildings | TargetsEnum::Projectiles | TargetsEnum::Objective))
-						fPosition("Flags", &tPos.Flags, ESPEnum::Flags, vTextPositions, vTextValues);
+						fPosition("Flags", &tPos.Flags, OverlayEnum::Flags, vTextPositions, vTextValues);
 					if (tGroup.m_iTargets & TargetsEnum::Players)
 					{
-						fPosition("Lag compensation", &tPos.LagComp, ESPEnum::LagCompensation, vTextPositions, vTextValues);
-						fPosition("Ping", &tPos.Ping, ESPEnum::Ping, vTextPositions, vTextValues);
-						fPosition("KDR", &tPos.KDR, ESPEnum::KDR, vTextPositions, vTextValues);
-						fPosition("That's how mafia works", &tPos.Mafia, ESPEnum::ThatsHowMafiaWorks, vTextPositions, vTextValues);
+						fPosition("Lag compensation", &tPos.LagComp, OverlayEnum::LagCompensation, vTextPositions, vTextValues);
+						fPosition("Ping", &tPos.Ping, OverlayEnum::Ping, vTextPositions, vTextValues);
+						fPosition("KDR", &tPos.KDR, OverlayEnum::KDR, vTextPositions, vTextValues);
+						fPosition("That's how mafia works", &tPos.Mafia, OverlayEnum::ThatsHowMafiaWorks, vTextPositions, vTextValues);
 					}
 					if (tGroup.m_iTargets & (TargetsEnum::Buildings | TargetsEnum::Projectiles))
-						fPosition("Owner", &tPos.Owner, ESPEnum::Owner, vTextPositions, vTextValues);
+						fPosition("Owner", &tPos.Owner, OverlayEnum::Owner, vTextPositions, vTextValues);
 					if (tGroup.m_iTargets & TargetsEnum::Buildings)
 					{
-						fPosition("Level", &tPos.Level, ESPEnum::Level, vTextPositions, vTextValues);
-						fPosition("Ammo text", &tPos.AmmoText, ESPEnum::AmmoText, vTextPositions, vTextValues);
+						fPosition("Level", &tPos.Level, OverlayEnum::Level, vTextPositions, vTextValues);
+						fPosition("Ammo text", &tPos.AmmoText, OverlayEnum::AmmoText, vTextPositions, vTextValues);
 					}
 					if (tGroup.m_iTargets & TargetsEnum::Objective)
-						fPosition("Intel return time", &tPos.IntelReturn, ESPEnum::IntelReturnTime, vTextPositions, vTextValues);
+						fPosition("Intel return time", &tPos.IntelReturn, OverlayEnum::IntelReturnTime, vTextPositions, vTextValues);
 
 					if (tGroup.m_iTargets & (TargetsEnum::Players | TargetsEnum::Buildings))
 					{
 						Subheader("Bars");
-						fPosition("Health bar", &tPos.HealthBar, ESPEnum::HealthBar, vBarPositions, vBarValues);
+						fPosition("Health bar", &tPos.HealthBar, OverlayEnum::HealthBar, vBarPositions, vBarValues);
 						if (tGroup.m_iTargets & TargetsEnum::Players)
-							fPosition("Uber bar", &tPos.UberBar, ESPEnum::UberBar, vBarPositions, vBarValues);
+							fPosition("Uber bar", &tPos.UberBar, OverlayEnum::UberBar, vBarPositions, vBarValues);
 						if (tGroup.m_iTargets & TargetsEnum::Buildings)
-							fPosition("Ammo bars", &tPos.AmmoBar, ESPEnum::AmmoBars, vBarPositions, vBarValues);
+							fPosition("Ammo bars", &tPos.AmmoBar, OverlayEnum::AmmoBars, vBarPositions, vBarValues);
 					}
 					if (tGroup.m_iTargets & TargetsEnum::Players)
 					{
 						Subheader("Icons");
-						fPosition("Class icon", &tPos.ClassIcon, ESPEnum::ClassIcon, vIconPositions, vIconValues);
-						fPosition("Weapon icon", &tPos.WeaponIcon, ESPEnum::WeaponIcon, vIconPositions, vIconValues);
+						fPosition("Class icon", &tPos.ClassIcon, OverlayEnum::ClassIcon, vIconPositions, vIconValues);
+						fPosition("Weapon icon", &tPos.WeaponIcon, OverlayEnum::WeaponIcon, vIconPositions, vIconValues);
 					}
 				}
 				EndChild();
@@ -499,9 +499,9 @@ void CMenu::MenuESP()
 
 				EndPopup();
 			}
-			if (FPopupButton("ESP colors", {}, 0.f, FButtonEnum::SameLine, ICON_MD_PALETTE))
+			if (FPopupButton("Overlay colors", {}, 0.f, FButtonEnum::SameLine, ICON_MD_PALETTE))
 			{
-				auto& tColors = tGroup.m_tESP.Colors;
+				auto& tColors = tGroup.m_tOverlay.Colors;
 				FMenuNote("Right-click a color to reset it.");
 				auto fHasElement = [&](int iFlag) { return std::ranges::find(vValues, iFlag) != vValues.end(); };
 				auto fHasAny = [&](std::initializer_list<int> vFlags) { return std::ranges::any_of(vFlags, fHasElement); };
@@ -510,7 +510,7 @@ void CMenu::MenuESP()
 					if (!fHasElement(iFlag))
 						return;
 
-					PushTransparent(Transparent || !(tGroup.m_tESP.Draw & iFlag));
+					PushTransparent(Transparent || !(tGroup.m_tOverlay.Draw & iFlag));
 					bool bHovered = false;
 					const Color_t tPrevious = tColor;
 					if (FColorPicker(sLabel, &tColor, FColorPickerEnum::Full, { GetScrollMaxY() > 0.f ? -8.f : 0.f, 0.f }, {}, {}, &bHovered)
@@ -526,103 +526,103 @@ void CMenu::MenuESP()
 				const float flMaxHeight = std::clamp(flAvailBelow, H::Draw.Scale(140), H::Draw.Scale(320));
 				SetNextWindowSizeConstraints({ flChildWidth, 0.f }, { flChildWidth, flMaxHeight });
 				PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.f, 0.f });
-				if (BeginChild("##ESPColors", { flChildWidth, 0.f }, ImGuiChildFlags_AutoResizeY))
+				if (BeginChild("##OverlayColors", { flChildWidth, 0.f }, ImGuiChildFlags_AutoResizeY))
 				{
 					Subheader("General");
-					fColor("Name", tColors.Name, ESPEnum::Name);
-					fColor("Name background", tColors.NameBackground, ESPEnum::NameBackground);
-					fColor("Box", tColors.Box, ESPEnum::Box);
-					fColor("Distance", tColors.Distance, ESPEnum::Distance);
-					fColor("Bones", tColors.Bones, ESPEnum::Bones);
+					fColor("Name", tColors.Name, OverlayEnum::Name);
+					fColor("Name background", tColors.NameBackground, OverlayEnum::NameBackground);
+					fColor("Box", tColors.Box, OverlayEnum::Box);
+					fColor("Distance", tColors.Distance, OverlayEnum::Distance);
+					fColor("Bones", tColors.Bones, OverlayEnum::Bones);
 
-					if (fHasAny({ ESPEnum::HealthBar, ESPEnum::HealthText, ESPEnum::UberBar, ESPEnum::UberText, ESPEnum::AmmoBars, ESPEnum::AmmoText }))
+					if (fHasAny({ OverlayEnum::HealthBar, OverlayEnum::HealthText, OverlayEnum::UberBar, OverlayEnum::UberText, OverlayEnum::AmmoBars, OverlayEnum::AmmoText }))
 					{
 						Subheader("Bars");
-						if (fHasElement(ESPEnum::HealthBar))
+						if (fHasElement(OverlayEnum::HealthBar))
 						{
-							PushTransparent(Transparent || !(tGroup.m_tESP.Draw & ESPEnum::HealthBar));
+							PushTransparent(Transparent || !(tGroup.m_tOverlay.Draw & OverlayEnum::HealthBar));
 							FToggle("Gradient health bar", &tColors.HealthBarGradient);
 							PopTransparent();
 						}
-						fColor(tColors.HealthBarGradient ? "Health bar low###HealthFill" : "Health bar fill###HealthFill", tColors.HealthBar, ESPEnum::HealthBar);
+						fColor(tColors.HealthBarGradient ? "Health bar low###HealthFill" : "Health bar fill###HealthFill", tColors.HealthBar, OverlayEnum::HealthBar);
 						if (tColors.HealthBarGradient)
-							fColor("Health bar high", tColors.HealthBarEnd, ESPEnum::HealthBar);
-						fColor("Health bar background", tColors.HealthBarBackground, ESPEnum::HealthBar);
-						fColor("Health bar damage trail", tColors.HealthBarDamage, ESPEnum::HealthBar);
+							fColor("Health bar high", tColors.HealthBarEnd, OverlayEnum::HealthBar);
+						fColor("Health bar background", tColors.HealthBarBackground, OverlayEnum::HealthBar);
+						fColor("Health bar damage trail", tColors.HealthBarDamage, OverlayEnum::HealthBar);
 						if (tGroup.m_iTargets & TargetsEnum::Players)
-							fColor("Overheal", tColors.HealthBarOverheal, ESPEnum::HealthBar);
-						fColor("Health text", tColors.HealthText, ESPEnum::HealthText);
-						fColor("Uber bar", tColors.UberBar, ESPEnum::UberBar);
-						fColor("Uber bar background", tColors.UberBarBackground, ESPEnum::UberBar);
-						fColor("Uber text", tColors.UberText, ESPEnum::UberText);
-						fColor("Shell ammo bar", tColors.AmmoBar, ESPEnum::AmmoBars);
-						fColor("Rocket ammo bar", tColors.RocketBar, ESPEnum::AmmoBars);
-						fColor("Ammo bar background", tColors.AmmoBarBackground, ESPEnum::AmmoBars);
-						fColor("Ammo text", tColors.AmmoText, ESPEnum::AmmoText);
+							fColor("Overheal", tColors.HealthBarOverheal, OverlayEnum::HealthBar);
+						fColor("Health text", tColors.HealthText, OverlayEnum::HealthText);
+						fColor("Uber bar", tColors.UberBar, OverlayEnum::UberBar);
+						fColor("Uber bar background", tColors.UberBarBackground, OverlayEnum::UberBar);
+						fColor("Uber text", tColors.UberText, OverlayEnum::UberText);
+						fColor("Shell ammo bar", tColors.AmmoBar, OverlayEnum::AmmoBars);
+						fColor("Rocket ammo bar", tColors.RocketBar, OverlayEnum::AmmoBars);
+						fColor("Ammo bar background", tColors.AmmoBarBackground, OverlayEnum::AmmoBars);
+						fColor("Ammo text", tColors.AmmoText, OverlayEnum::AmmoText);
 					}
 
-					if (fHasAny({ ESPEnum::ClassIcon, ESPEnum::ClassText, ESPEnum::WeaponIcon, ESPEnum::WeaponText }))
+					if (fHasAny({ OverlayEnum::ClassIcon, OverlayEnum::ClassText, OverlayEnum::WeaponIcon, OverlayEnum::WeaponText }))
 					{
 						Subheader("Icons");
-						fColor("Class icon", tColors.ClassIcon, ESPEnum::ClassIcon);
-						fColor("Class text", tColors.ClassText, ESPEnum::ClassText);
-						fColor("Weapon icon", tColors.WeaponIcon, ESPEnum::WeaponIcon);
-						fColor("Weapon text", tColors.WeaponText, ESPEnum::WeaponText);
+						fColor("Class icon", tColors.ClassIcon, OverlayEnum::ClassIcon);
+						fColor("Class text", tColors.ClassText, OverlayEnum::ClassText);
+						fColor("Weapon icon", tColors.WeaponIcon, OverlayEnum::WeaponIcon);
+						fColor("Weapon text", tColors.WeaponText, OverlayEnum::WeaponText);
 					}
 
-					if (fHasAny({ ESPEnum::Priority, ESPEnum::Labels, ESPEnum::Buffs, ESPEnum::Debuffs, ESPEnum::Flags, ESPEnum::LagCompensation, ESPEnum::Ping, ESPEnum::KDR, ESPEnum::ThatsHowMafiaWorks, ESPEnum::Owner, ESPEnum::Level, ESPEnum::IntelReturnTime }))
+					if (fHasAny({ OverlayEnum::Priority, OverlayEnum::Labels, OverlayEnum::Buffs, OverlayEnum::Debuffs, OverlayEnum::Flags, OverlayEnum::LagCompensation, OverlayEnum::Ping, OverlayEnum::KDR, OverlayEnum::ThatsHowMafiaWorks, OverlayEnum::Owner, OverlayEnum::Level, OverlayEnum::IntelReturnTime }))
 					{
 						Subheader("Text");
-						fColor("Priority", tColors.Priority, ESPEnum::Priority);
-						fColor("Labels", tColors.Labels, ESPEnum::Labels);
-						fColor("Buffs", tColors.Buffs, ESPEnum::Buffs);
-						fColor("Debuffs", tColors.Debuffs, ESPEnum::Debuffs);
-						fColor("Flags", tColors.Flags, ESPEnum::Flags);
-						fColor("Lag compensation", tColors.LagComp, ESPEnum::LagCompensation);
-						fColor("Ping", tColors.Ping, ESPEnum::Ping);
-						fColor("KDR", tColors.KDR, ESPEnum::KDR);
-						fColor("That's how mafia works", tColors.Mafia, ESPEnum::ThatsHowMafiaWorks);
-						fColor("Owner", tColors.Owner, ESPEnum::Owner);
-						fColor("Level", tColors.Level, ESPEnum::Level);
-						fColor("Intel return time", tColors.IntelReturn, ESPEnum::IntelReturnTime);
+						fColor("Priority", tColors.Priority, OverlayEnum::Priority);
+						fColor("Labels", tColors.Labels, OverlayEnum::Labels);
+						fColor("Buffs", tColors.Buffs, OverlayEnum::Buffs);
+						fColor("Debuffs", tColors.Debuffs, OverlayEnum::Debuffs);
+						fColor("Flags", tColors.Flags, OverlayEnum::Flags);
+						fColor("Lag compensation", tColors.LagComp, OverlayEnum::LagCompensation);
+						fColor("Ping", tColors.Ping, OverlayEnum::Ping);
+						fColor("KDR", tColors.KDR, OverlayEnum::KDR);
+						fColor("That's how mafia works", tColors.Mafia, OverlayEnum::ThatsHowMafiaWorks);
+						fColor("Owner", tColors.Owner, OverlayEnum::Owner);
+						fColor("Level", tColors.Level, OverlayEnum::Level);
+						fColor("Intel return time", tColors.IntelReturn, OverlayEnum::IntelReturnTime);
 					}
 				}
 				EndChild();
 				PopStyleVar();
 
 				DebugDummy({ 0.f, H::Draw.Scale(4) });
-				if (FButton("Reset ESP colors"))
+				if (FButton("Reset overlay colors"))
 					tColors = {};
 
 				EndPopup();
 			}
-			PushTransparent(Transparent || !(tGroup.m_tESP.Draw & ESPEnum::Box));
+			PushTransparent(Transparent || !(tGroup.m_tOverlay.Draw & OverlayEnum::Box));
 			{
-				FDropdown("Box style", &tGroup.m_tESP.BoxStyle, { "Solid", "Corner accent", "Corners only", "Outline", "Rounded" });
+				FDropdown("Box style", &tGroup.m_tOverlay.BoxStyle, { "Solid", "Corner accent", "Corners only", "Outline", "Rounded" });
 			}
 			PopTransparent();
-			PushTransparent(Transparent || !(tGroup.m_tESP.Draw & ESPEnum::NameBackground));
+			PushTransparent(Transparent || !(tGroup.m_tOverlay.Draw & OverlayEnum::NameBackground));
 			{
-				int iOpacity = tGroup.m_tESP.BackgroundOpacity;
+				int iOpacity = tGroup.m_tOverlay.BackgroundOpacity;
 				FSlider("Automatic background opacity", &iOpacity, 0, 255, 5, "%i", FSliderEnum::Clamp);
-				tGroup.m_tESP.BackgroundOpacity = byte(iOpacity);
+				tGroup.m_tOverlay.BackgroundOpacity = byte(iOpacity);
 			}
 			PopTransparent();
-			FSlider("Draw start## ESP", &tGroup.m_tESP.Start, 0.f, 2048.f, 128.f, "%.fHU", FSliderEnum::Clamp);
-			FSlider("Draw end## ESP", &tGroup.m_tESP.End, 512.f, 8192.f, 128.f, "%.fHU", FSliderEnum::Min);
-			FToggle("Distance to alpha## ESP", &tGroup.m_tESP.SmoothAlpha);
+			FSlider("Draw start## Overlay", &tGroup.m_tOverlay.Start, 0.f, 2048.f, 128.f, "%.fHU", FSliderEnum::Clamp);
+			FSlider("Draw end## Overlay", &tGroup.m_tOverlay.End, 512.f, 8192.f, 128.f, "%.fHU", FSliderEnum::Min);
+			FToggle("Distance to alpha## Overlay", &tGroup.m_tOverlay.SmoothAlpha);
 		}
 		PopTransparent();
 	} EndSection();
-	if (Section("Chams"))
+	if (Section("Model style"))
 	{
 		if (!tGroup.m_iTargets || tGroup.m_iTargets & TargetsEnum::Occluded)
 		{
-			FMDropdown("Visible material", &tGroup.m_tChams.Visible);
-			FMDropdown("Occluded material", &tGroup.m_tChams.Occluded);
+			FMDropdown("Visible material", &tGroup.m_tModelStyle.Visible);
+			FMDropdown("Occluded material", &tGroup.m_tModelStyle.Occluded);
 		}
 		else
-			FMDropdown("Material", &tGroup.m_tChams.Visible);
+			FMDropdown("Material", &tGroup.m_tModelStyle.Visible);
 	} EndSection();
 	if (Section("Glow"))
 	{
@@ -1027,14 +1027,14 @@ void CMenu::MenuLogs(int iTab)
 					}
 				}
 
-				if (Vars::Resolver::Enabled.Value && !tPlayer.m_bLocal && !I::EngineClient->IsPlayingDemo())
+				if (Vars::PoseSolver::Enabled.Value && !tPlayer.m_bLocal && !I::EngineClient->IsPlayingDemo())
 				{
 					FMenuSeparator();
-					FMenuCaption("Resolver");
+					FMenuCaption("Pose solver");
 					if (FBeginMenu("Yaw"))
 					{
 						if (FMenuItem("Auto"))
-							F::Resolver.SetYaw(tPlayer.m_iUserID, 0.f, true);
+							F::PoseSolver.SetYaw(tPlayer.m_iUserID, 0.f, true);
 						static const std::vector<std::pair<const char*, float>> vYaws = {
 							{ "Forward", 0.f },
 							{ "Left", 90.f },
@@ -1044,14 +1044,14 @@ void CMenu::MenuLogs(int iTab)
 						for (auto& [sYaw, flValue] : vYaws)
 						{
 							if (FMenuItem(sYaw))
-								F::Resolver.SetYaw(tPlayer.m_iUserID, flValue);
+								F::PoseSolver.SetYaw(tPlayer.m_iUserID, flValue);
 						}
 						ImGui::EndMenu();
 					}
 					if (FBeginMenu("Pitch"))
 					{
 						if (FMenuItem("Auto"))
-							F::Resolver.SetPitch(tPlayer.m_iUserID, 0.f, false, true);
+							F::PoseSolver.SetPitch(tPlayer.m_iUserID, 0.f, false, true);
 						static const std::vector<std::pair<const char*, float>> vPitches = {
 							{ "Up", -90.f },
 							{ "Down", 90.f },
@@ -1060,26 +1060,26 @@ void CMenu::MenuLogs(int iTab)
 						for (auto& [sPitch, flValue] : vPitches)
 						{
 							if (FMenuItem(sPitch))
-								F::Resolver.SetPitch(tPlayer.m_iUserID, flValue);
+								F::PoseSolver.SetPitch(tPlayer.m_iUserID, flValue);
 						}
 						if (FMenuItem("Inverse"))
-							F::Resolver.SetPitch(tPlayer.m_iUserID, 0.f, true);
+							F::PoseSolver.SetPitch(tPlayer.m_iUserID, 0.f, true);
 						ImGui::EndMenu();
 					}
 					if (FBeginMenu("View"))
 					{
 						if (FMenuItem("Offset from static view"))
-							F::Resolver.SetView(tPlayer.m_iUserID, true);
+							F::PoseSolver.SetView(tPlayer.m_iUserID, true);
 						if (FMenuItem("Offset from view to local"))
-							F::Resolver.SetView(tPlayer.m_iUserID, false);
+							F::PoseSolver.SetView(tPlayer.m_iUserID, false);
 						ImGui::EndMenu();
 					}
 					if (FBeginMenu("Minwalk"))
 					{
 						if (FMenuItem("On"))
-							F::Resolver.SetMinwalk(tPlayer.m_iUserID, true);
+							F::PoseSolver.SetMinwalk(tPlayer.m_iUserID, true);
 						if (FMenuItem("Off"))
-							F::Resolver.SetMinwalk(tPlayer.m_iUserID, false);
+							F::PoseSolver.SetMinwalk(tPlayer.m_iUserID, false);
 						ImGui::EndMenu();
 					}
 				}
@@ -2649,8 +2649,8 @@ void CMenu::MenuSkins(int iTab)
 		} EndSection();
 		if (Section("Misc##Skins"))
 		{
-			FToggle(Vars::Misc::Exploits::BackpackExpander);
-			FToggle(Vars::Misc::Exploits::EquipRegionUnlock);
+			FToggle(Vars::Misc::Overrides::BackpackExpander);
+			FToggle(Vars::Misc::Overrides::EquipRegionUnlock);
 			FSDropdown(Vars::Visuals::Effects::BulletTracer);
 			DebugDummy({ 0, H::Draw.Scale(4) });
 			if (FButton("Full update"))
@@ -4288,7 +4288,7 @@ void CMenu::Render()
 
 		const ImVec2 vPanelSize = { H::Draw.IndicatorScale(180.f, Scale_Round), H::Draw.IndicatorScale(29.f, Scale_Round) };
 		AddDraggable("Ticks", Vars::Menu::TicksDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Ticks), vPanelSize);
-		AddDraggable("Crit hack", Vars::Menu::CritsDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::CritHack), vPanelSize);
+		AddDraggable("Crits", Vars::Menu::CritsDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Crits), vPanelSize);
 		AddDraggable("Ping", Vars::Menu::PingDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Ping));
 		AddDraggable("Conditions", Vars::Menu::ConditionsDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::Conditions));
 		AddDraggable("Seed prediction", Vars::Menu::SeedPredictionDisplay, m_bIsOpen && (FGet(Vars::Menu::Indicators) & Vars::Menu::IndicatorsEnum::SeedPrediction));

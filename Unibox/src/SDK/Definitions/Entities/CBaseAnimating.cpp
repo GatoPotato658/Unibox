@@ -1,7 +1,7 @@
 #include "CBaseAnimating.h"
 
 #include "../../SDK.h"
-#include "../../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../../../Features/Aim/AimProjectile/ProjProfiler.h"
 
 struct AimStudioHdr
 {
@@ -341,7 +341,7 @@ static void MapAimPoseParameters(CStudioHdr* pSource, int iSourceSequence, CStud
 
 bool CBaseAnimating::SetupHitboxBones(matrix3x4* pBoneToWorldOut, int nMaxBones, float currentTime)
 {
-	// backtrack doesnt need previous render mask there
+	// records doesnt need previous render mask there
 	const int iOldPreviousBoneMask = m_iPrevBoneMask();
 	const int iOldAccumulatedBoneMask = m_iAccumulatedBoneMask();
 	InvalidateBoneCache();

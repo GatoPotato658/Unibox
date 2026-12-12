@@ -24,7 +24,7 @@ private:
 	Timer m_tIdleTimer = {};
 	Timer m_tAntiStuckTimer = {};
 	Timer m_tDropCarriedObjectTimer = {};
-	Timer m_tDoubletapRecharge = {};
+	Timer m_tTickRecharge = {};
 	float m_flNextStuckAngleChange = 0.f;
 	float m_flNextIdleTime = 0.f;
 	Vec3 m_vStuckAngles = {};

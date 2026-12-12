@@ -1,6 +1,6 @@
 #include "../SDK/SDK.h"
 
-#include "../Features/Backtrack/Backtrack.h"
+#include "../Features/Records/Records.h"
 
 
 struct Restore_t
@@ -24,7 +24,7 @@ MAKE_HOOK(CWeaponMedigun_PrimaryAttack, S::CWeaponMedigun_PrimaryAttack(), void,
 	std::unordered_map<CBaseEntity*, Restore_t> mRestore = {};
 
 	auto pCmd = pOwner->m_pCurrentCommand();
-	float flTargetTime = TICKS_TO_TIME(pCmd->tick_count - TIME_TO_TICKS(F::Backtrack.GetFakeInterp()));
+	float flTargetTime = TICKS_TO_TIME(pCmd->tick_count - TIME_TO_TICKS(F::Records.GetAddedInterp()));
 	static thread_local std::vector<TickRecord*> vRecords = {};
 	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerTeam))
 	{
@@ -32,7 +32,7 @@ MAKE_HOOK(CWeaponMedigun_PrimaryAttack, S::CWeaponMedigun_PrimaryAttack(), void,
 		if (pPlayer == pOwner || pPlayer->IsDormant() || !pPlayer->IsAlive() || pPlayer->IsAGhost())
 			continue;
 
-		F::Backtrack.GetValidRecords(pEntity, vRecords);
+		F::Records.GetValidRecords(pEntity, vRecords);
 		if (vRecords.empty())
 			continue;
 

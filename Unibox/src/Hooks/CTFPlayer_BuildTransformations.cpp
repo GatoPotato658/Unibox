@@ -1,6 +1,6 @@
 #include "../SDK/SDK.h"
-#include "../Features/Backtrack/Backtrack.h"
-#include "../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../Features/Records/Records.h"
+#include "../Features/Aim/AimProjectile/ProjProfiler.h"
 
 
 MAKE_HOOK(CTFPlayer_BuildTransformations, S::CTFPlayer_BuildTransformations(), void,
@@ -8,7 +8,7 @@ MAKE_HOOK(CTFPlayer_BuildTransformations, S::CTFPlayer_BuildTransformations(), v
 {
 	DEBUG_RETURN(CTFPlayer_BuildTransformations, rcx, hdr, pos, q, cameraTransform, boneMask, boneComputed);
 
-	if (F::Backtrack.IsSettingUpBones())
+	if (F::Records.IsSettingUpBones())
 	{
 		PROJ_ZONE(EngineBuildTransformations);
 		return CALL_ORIGINAL(rcx, hdr, pos, q, cameraTransform, boneMask, boneComputed);

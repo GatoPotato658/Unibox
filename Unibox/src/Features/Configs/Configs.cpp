@@ -102,7 +102,7 @@ static inline bool VisitVar(BaseVar* pBase, F&& visitor)
 		|| VisitIfType<IntRange_t>(pBase, visitor)
 		|| VisitIfType<FloatRange_t>(pBase, visitor)
 		|| VisitIfType<std::string>(pBase, visitor)
-		|| VisitIfType<VA_LIST(std::vector<std::pair<std::string, ChamsMaterial_t>>)>(pBase, visitor)
+		|| VisitIfType<VA_LIST(std::vector<std::pair<std::string, StyleLayer_t>>)>(pBase, visitor)
 		|| VisitIfType<Color_t>(pBase, visitor)
 		|| VisitIfType<Gradient_t>(pBase, visitor)
 		|| VisitIfType<DragBox_t>(pBase, visitor)
@@ -281,7 +281,7 @@ template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::s
 	t.put_child(s, tChild);
 }
 
-template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const std::vector<std::pair<std::string, ChamsMaterial_t>>& v)
+template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const std::vector<std::pair<std::string, StyleLayer_t>>& v)
 {
 	boost::property_tree::ptree tChild;
 	for (const auto& [sName, tValue] : v)
@@ -353,7 +353,7 @@ template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::s
 	t.put_child(s, tChild);
 }
 
-template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const Chams_t& v)
+template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const ModelStyle_t& v)
 {
 	boost::property_tree::ptree tChild;
 	SaveJson(tChild, "Visible", v.Visible);
@@ -386,7 +386,7 @@ template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::s
 	t.put_child(s, tChild);
 }
 
-template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const ESPPositions_t& v)
+template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const OverlayPositions_t& v)
 {
 	boost::property_tree::ptree tChild;
 	SaveJson(tChild, "Name", v.Name);
@@ -417,7 +417,7 @@ template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::s
 	t.put_child(s, tChild);
 }
 
-template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const ESPColors_t& v)
+template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const OverlayColors_t& v)
 {
 	boost::property_tree::ptree tChild;
 	SaveJson(tChild, "Name", v.Name);
@@ -459,7 +459,7 @@ template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::s
 	t.put_child(s, tChild);
 }
 
-template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const ESP_t& v)
+template <> void CConfigs::SaveJson(boost::property_tree::ptree& t, const std::string& s, const Overlay_t& v)
 {
 	boost::property_tree::ptree tChild;
 	SaveJson(tChild, "Draw", v.Draw);
@@ -527,7 +527,7 @@ static void LoadEffectColor(const boost::property_tree::ptree& t, const std::str
 	}
 }
 
-template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, std::vector<std::pair<std::string, ChamsMaterial_t>>& v)
+template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, std::vector<std::pair<std::string, StyleLayer_t>>& v)
 {
 	if (auto tChild = t.get_child_optional(s))
 	{
@@ -544,7 +544,7 @@ template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const 
 					|| std::ranges::any_of(v, [&](const auto& tMaterial) { return FNV1A::Hash32(tMaterial.first.c_str()) == uHash; }))
 					continue;
 
-				ChamsMaterial_t tMaterial;
+				StyleLayer_t tMaterial;
 				LoadEffectColor(tLayer, "Color", tMaterial.tColor);
 				LoadJson(tLayer, "Start", tMaterial.flStart);
 				LoadJson(tLayer, "End", tMaterial.flEnd);
@@ -610,7 +610,7 @@ template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const 
 	}
 }
 
-template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, Chams_t& v)
+template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, ModelStyle_t& v)
 {
 	if (auto tChild = t.get_child_optional(s))
 	{
@@ -643,7 +643,7 @@ template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const 
 	v.Sanitize();
 }
 
-template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, ESPPositions_t& v)
+template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, OverlayPositions_t& v)
 {
 	if (auto tChild = t.get_child_optional(s))
 	{
@@ -675,7 +675,7 @@ template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const 
 	v.Sanitize();
 }
 
-template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, ESPColors_t& v)
+template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s, OverlayColors_t& v)
 {
 	if (auto tChild = t.get_child_optional(s))
 	{
@@ -717,7 +717,7 @@ template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const 
 	}
 }
 
-template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s,ESP_t& v)
+template <> void CConfigs::LoadJson(const boost::property_tree::ptree& t, const std::string& s,Overlay_t& v)
 {
 	if (auto tChild = t.get_child_optional(s))
 	{
@@ -966,16 +966,16 @@ static void SaveGroups(boost::property_tree::ptree& tWrite)
 		F::Configs.SaveJson(tChild, "Players", tGroup.m_iPlayers);
 		F::Configs.SaveJson(tChild, "Buildings", tGroup.m_iBuildings);
 		F::Configs.SaveJson(tChild, "Projectiles", tGroup.m_iProjectiles);
-		F::Configs.SaveJson(tChild, "ESP", tGroup.m_tESP);
-		F::Configs.SaveJson(tChild, "Chams", tGroup.m_tChams);
+		F::Configs.SaveJson(tChild, "Overlay", tGroup.m_tOverlay);
+		F::Configs.SaveJson(tChild, "ModelStyle", tGroup.m_tModelStyle);
 		F::Configs.SaveJson(tChild, "Glow", tGroup.m_tGlow);
 		F::Configs.SaveJson(tChild, "OffscreenArrows", tGroup.m_bOffscreenArrows);
 		F::Configs.SaveJson(tChild, "OffscreenArrowsOffset", tGroup.m_iOffscreenArrowsOffset);
 		F::Configs.SaveJson(tChild, "OffscreenArrowsMaxDistance", tGroup.m_flOffscreenArrowsMaxDistance);
 		F::Configs.SaveJson(tChild, "PickupTimer", tGroup.m_bPickupTimer);
-		F::Configs.SaveJson(tChild, "Backtrack", tGroup.m_iBacktrack);
-		F::Configs.SaveJson(tChild, "BacktrackChams", tGroup.m_tBacktrackChams);
-		F::Configs.SaveJson(tChild, "BacktrackGlow", tGroup.m_tBacktrackGlow);
+		F::Configs.SaveJson(tChild, "Records", tGroup.m_iRecords);
+		F::Configs.SaveJson(tChild, "RecordsStyle", tGroup.m_tRecordsStyle);
+		F::Configs.SaveJson(tChild, "RecordsGlow", tGroup.m_tRecordsGlow);
 		F::Configs.SaveJson(tChild, "Trajectory", tGroup.m_iTrajectory);
 		F::Configs.SaveJson(tChild, "Sightlines", tGroup.m_iSightlines);
 		tSub.put_child(std::to_string(iID), tChild);
@@ -1010,16 +1010,16 @@ static void LoadGroups(const boost::property_tree::ptree& tRead)
 			F::Configs.LoadJson(tChild, "Players", tGroup.m_iPlayers);
 			F::Configs.LoadJson(tChild, "Buildings", tGroup.m_iBuildings);
 			F::Configs.LoadJson(tChild, "Projectiles", tGroup.m_iProjectiles);
-			F::Configs.LoadJson(tChild, "ESP", tGroup.m_tESP);
-			F::Configs.LoadJson(tChild, "Chams", tGroup.m_tChams);
+			F::Configs.LoadJson(tChild, "Overlay", tGroup.m_tOverlay);
+			F::Configs.LoadJson(tChild, "ModelStyle", tGroup.m_tModelStyle);
 			F::Configs.LoadJson(tChild, "Glow", tGroup.m_tGlow);
 			F::Configs.LoadJson(tChild, "OffscreenArrows", tGroup.m_bOffscreenArrows);
 			F::Configs.LoadJson(tChild, "OffscreenArrowsOffset", tGroup.m_iOffscreenArrowsOffset);
 			F::Configs.LoadJson(tChild, "OffscreenArrowsMaxDistance", tGroup.m_flOffscreenArrowsMaxDistance);
 			F::Configs.LoadJson(tChild, "PickupTimer", tGroup.m_bPickupTimer);
-			F::Configs.LoadJson(tChild, "Backtrack", tGroup.m_iBacktrack);
-			F::Configs.LoadJson(tChild, "BacktrackChams", tGroup.m_tBacktrackChams);
-			F::Configs.LoadJson(tChild, "BacktrackGlow", tGroup.m_tBacktrackGlow);
+			F::Configs.LoadJson(tChild, "Records", tGroup.m_iRecords);
+			F::Configs.LoadJson(tChild, "RecordsStyle", tGroup.m_tRecordsStyle);
+			F::Configs.LoadJson(tChild, "RecordsGlow", tGroup.m_tRecordsGlow);
 			F::Configs.LoadJson(tChild, "Trajectory", tGroup.m_iTrajectory);
 			F::Configs.LoadJson(tChild, "Sightlines", tGroup.m_iSightlines);
 			F::Groups.m_vGroups.push_back(tGroup);

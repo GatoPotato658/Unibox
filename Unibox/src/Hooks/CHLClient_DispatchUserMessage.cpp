@@ -3,11 +3,11 @@
 
 #include "../Features/Misc/Misc.h"
 #include "../Features/Output/Output.h"
-#include "../Features/NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
+#include "../Features/SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
 #include "../Features/CheatDetection/CheatDetection.h"
 #include "../Features/Misc/AutoVote/AutoVote.h"
 #include "../Features/Misc/AutoTranslate/AutoTranslate.h"
-#include "../Features/Aimbot/AutoHeal/AutoHeal.h"
+#include "../Features/Aim/AutoHeal/AutoHeal.h"
 #include "../Features/Commands/Commands.h"
 #include "../Features/Players/PlayerUtils.h"
 
@@ -96,7 +96,7 @@ MAKE_HOOK(CHLClient_DispatchUserMessage, U::Memory.GetVirtual(I::Client, 36), bo
 		{
 			sMsg.erase(sMsg.begin());
 
-			if (F::NoSpreadHitscan.ParsePlayerPerf(sMsg))
+			if (F::SpreadFixHitscan.ParsePlayerPerf(sMsg))
 				return true;
 
 			if (FNV1A::Hash32(sMsg.c_str()) == FNV1A::Hash32Const("#TF_Autobalance_TeamChangePending"))

@@ -1,7 +1,7 @@
 #include "../SDK/SDK.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/CritHack/CritHack.h"
+#include "../Features/Crits/Crits.h"
 
 static int s_iCurrentSeed = -1;
 

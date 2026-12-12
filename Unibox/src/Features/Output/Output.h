@@ -15,10 +15,10 @@ public:
 	void TagsChanged(const char* sName, const char* sAction, const char* sColor, const char* sTag);
 	void AliasChanged(const char* sName, const char* sAction, const char* sAlias);
 
-	void ReportResolver(int iIndex, const char* sAction, const char* sAxis, float flValue);
-	void ReportResolver(int iIndex, const char* sAction, const char* sAxis, bool bValue);
-	void ReportResolver(int iIndex, const char* sAction, const char* sAxis, const char* sValue);
-	void ReportResolver(const char* sMessage);
+	void ReportPoseSolver(int iIndex, const char* sAction, const char* sAxis, float flValue);
+	void ReportPoseSolver(int iIndex, const char* sAction, const char* sAxis, bool bValue);
+	void ReportPoseSolver(int iIndex, const char* sAction, const char* sAxis, const char* sValue);
+	void ReportPoseSolver(const char* sMessage);
 
 	bool AllInfoOnJoin();
 	void InfoOnJoin(const char* sName, uint32_t uAccountID);

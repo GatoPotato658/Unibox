@@ -1,5 +1,5 @@
 #include "../SDK/SDK.h"
-#include "../Features/Resolver/Resolver.h"
+#include "../Features/PoseSolver/PoseSolver.h"
 #include "../Features/EnginePrediction/EnginePrediction.h"
 
 MAKE_HOOK(CBaseEntity_EstimateAbsVelocity, S::CBaseEntity_EstimateAbsVelocity(), void,
@@ -28,7 +28,7 @@ MAKE_HOOK(CBaseEntity_EstimateAbsVelocity, S::CBaseEntity_EstimateAbsVelocity(),
 	if (pPlayer->IsOnGround() && vel.Length2DSqr() < 2.f)
 	{
 		bool bMinwalk;
-		if (F::Resolver.GetAngles(pPlayer, nullptr, nullptr, &bMinwalk) && bMinwalk)
+		if (F::PoseSolver.GetAngles(pPlayer, nullptr, nullptr, &bMinwalk) && bMinwalk)
 			vel = { 1, 1 };
 	}
 }

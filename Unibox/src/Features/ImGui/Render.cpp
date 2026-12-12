@@ -7,19 +7,19 @@
 #include "Fonts/MaterialDesign/IconDefinitions.h"
 #include "Menu/Menu.h"
 #include "Menu/Components.h"
-#include "../CritHack/CritHack.h"
+#include "../Crits/Crits.h"
 #include "../Ticks/Ticks.h"
-#include "../Backtrack/Backtrack.h"
+#include "../Records/Records.h"
 #include "../Visuals/PlayerConditions/PlayerConditions.h"
-#include "../NoSpread/NoSpreadHitscan/NoSpreadHitscan.h"
+#include "../SpreadFix/SpreadFixHitscan/SpreadFixHitscan.h"
 #include "../Visuals/SpectatorList/SpectatorList.h"
 #include "../NavBot/NavRender.h"
-#include "../Aimbot/AutoHeal/AutoHeal.h"
-#include "../Visuals/ESP/ESP.h"
+#include "../Aim/AutoHeal/AutoHeal.h"
+#include "../Visuals/Overlay/Overlay.h"
 #include "../Visuals/Radar/Radar.h"
 #include "../Visuals/Visuals.h"
 #include "../Visuals/Hitmarker/Hitmarker.h"
-#include "../Aimbot/Aimbot.h"
+#include "../Aim/Aim.h"
 #include "../Misc/Radio/Radio.h"
 #include "Overlay/CaptureOverlay.h"
 
@@ -53,7 +53,7 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 	{
 		LoadFonts();
 		LoadStyle();
-		PrecacheESPIcons();
+		PrecacheOverlayIcons();
 		sStartupStatus = "Preparing menu assets...";
 	}
 	else
@@ -87,11 +87,11 @@ void CRender::Render(IDirect3DDevice9* pDevice)
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 
-	const bool bAntiObs = SDK::AntiObs();
-	const bool bPrivate = bAntiObs && F::CaptureOverlay.Prepare(pDevice);
-	const bool bUnsupported = bAntiObs && !bPrivate && F::CaptureOverlay.Unsupported();
-	const bool bDrawGame = !bAntiObs || bUnsupported;
-	const bool bTransient = bAntiObs && !bPrivate && !bUnsupported;
+	const bool bPrivacyMode = SDK::PrivacyMode();
+	const bool bPrivate = bPrivacyMode && F::CaptureOverlay.Prepare(pDevice);
+	const bool bUnsupported = bPrivacyMode && !bPrivate && F::CaptureOverlay.Unsupported();
+	const bool bDrawGame = !bPrivacyMode || bUnsupported;
+	const bool bTransient = bPrivacyMode && !bPrivate && !bUnsupported;
 
 	const bool bDrawVisuals = !bTransient && (bPrivate || bDrawGame && !SDK::TakingScreenshot());
 	F::Menu.m_bInputReady = !sStartupStatus && !bTransient;
@@ -213,19 +213,19 @@ void CRender::DrawContent(bool bDrawVisuals)
 
 		ImGui::PushFont(F::Render.FontRegular, F::Render.FontRegular->LegacySize / Vars::Menu::Scale.Value * Vars::Menu::IndicatorScale.Value);
 
-		{ PERF_SCOPE("CritHack.Draw"); F::CritHack.Draw(); }
+		{ PERF_SCOPE("Crits.Draw"); F::Crits.Draw(); }
 		{ PERF_SCOPE("Ticks.Draw"); F::Ticks.Draw(); }
 #ifdef DEBUG_VACCINATOR
 		{ PERF_SCOPE("AutoHeal.Draw"); F::AutoHeal.Draw(H::Entities.GetLocal()); }
 #endif
-		{ PERF_SCOPE("NoSpreadHitscan.Draw"); F::NoSpreadHitscan.Draw(); }
+		{ PERF_SCOPE("SpreadFixHitscan.Draw"); F::SpreadFixHitscan.Draw(); }
 		{ PERF_SCOPE("PlayerConditions.Draw"); F::PlayerConditions.Draw(); }
-		{ PERF_SCOPE("Backtrack.Draw"); F::Backtrack.Draw(); }
+		{ PERF_SCOPE("Records.Draw"); F::Records.Draw(); }
 		{ PERF_SCOPE("NavRender.Indicators"); F::NavRender.DrawIndicators(); }
 		{ PERF_SCOPE("Radio.Draw"); F::Radio.Draw(); }
 
-		{ PERF_SCOPE("ESP.Draw"); F::ESP.Draw(pBackground); }
-		{ PERF_SCOPE("Aimbot.Draw"); F::Aimbot.Draw(pBackground); }
+		{ PERF_SCOPE("Overlay.Draw"); F::Overlay.Draw(pBackground); }
+		{ PERF_SCOPE("Aim.Draw"); F::Aim.Draw(pBackground); }
 		{ PERF_SCOPE("Visuals.DrawBestAimPos"); F::Visuals.DrawBestAimPos(pBackground); }
 		{ PERF_SCOPE("Hitmarker.Draw"); F::Hitmarker.Draw(pBackground); }
 

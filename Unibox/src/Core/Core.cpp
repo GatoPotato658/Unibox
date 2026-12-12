@@ -6,7 +6,7 @@
 #include "../Features/Misc/AutoTranslate/AutoTranslate.h"
 
 #include "../SDK/SDK.h"
-#include "../BytePatches/BytePatches.h"
+#include "../ByteFixes/ByteFixes.h"
 #include "../Features/Configs/Configs.h"
 #include "../Features/ImGui/Menu/Menu.h"
 #include "../Features/EnginePrediction/EnginePrediction.h"
@@ -24,7 +24,7 @@
 #ifndef TEXTMODE
 #include "../Features/ImGui/Overlay/CaptureOverlay.h"
 #include "../Features/ImGui/Render.h"
-#include "../Features/Visuals/Chams/D3DMaterials.h"
+#include "../Features/Visuals/ModelStyle/D3DMaterials.h"
 #include "../Features/Visuals/Glow/Glow.h"
 #endif
 #include "../SDK/Events/Events.h"
@@ -229,19 +229,19 @@ void CCore::Load()
 
 	SDK::Output("init", std::format("mat_dxlevel {}", SDK::GetActiveDXLevel()).c_str(), INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_DEBUG);
 
-	bool bBytePatchesInitialized = false;
+	bool bByteFixesInitialized = false;
 	bool bEventsInitialized = false;
 	{
-		SDK::CInitTimingScope tPatches("Core.Load bytepatches");
-		bBytePatchesInitialized = U::BytePatches.Initialize();
+		SDK::CInitTimingScope tFixes("Core.Load bytefixes");
+		bByteFixesInitialized = U::ByteFixes.Initialize();
 	}
 	{
 		SDK::CInitTimingScope tEvents("Core.Load events");
 		bEventsInitialized = H::Events.Initialize();
 	}
-	if (!bBytePatchesInitialized || !bEventsInitialized)
+	if (!bByteFixesInitialized || !bEventsInitialized)
 	{
-		SDK::Output("init", !bBytePatchesInitialized && !bEventsInitialized ? "Byte patch and event initialization failed" : !bBytePatchesInitialized ? "Byte patch initialization failed" : "Event initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
+		SDK::Output("init", !bByteFixesInitialized && !bEventsInitialized ? "Byte fix and event initialization failed" : !bByteFixesInitialized ? "Byte fix initialization failed" : "Event initialization failed", ERROR_COLOR, OUTPUT_DEBUG);
 		FailLoad(nullptr, true);
 		return;
 	}
@@ -249,7 +249,7 @@ void CCore::Load()
 #ifndef TEXTMODE
 	F::Materials.RequestLoad();
 #endif
-	H::ConVars.Modify(Vars::Misc::Exploits::UnlockCVars.Value);
+	H::ConVars.Modify(Vars::Misc::Overrides::UnlockCVars.Value);
 #ifndef TEXTMODE
 	{
 		SDK::CInitTimingScope tFonts("Core.Load fonts");
@@ -362,7 +362,7 @@ CCore::UnloadResult_t CCore::Unload()
 		bUnloadFailed = true;
 	}
 #endif
-	U::BytePatches.Unload();
+	U::ByteFixes.Unload();
 	F::NavEngine.Shutdown();
 #ifdef _DEBUG
 	F::NeuralPred.Shutdown();

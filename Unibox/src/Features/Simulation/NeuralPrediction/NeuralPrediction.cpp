@@ -406,10 +406,10 @@ namespace
 	{
 		switch (iVal)
 		{
-		case Vars::Aimbot::Projectile::NeuralBackendEnum::Cuda: return NeuralCompute::BackendKind::Cuda;
-		case Vars::Aimbot::Projectile::NeuralBackendEnum::DirectML: return NeuralCompute::BackendKind::DirectML;
-		case Vars::Aimbot::Projectile::NeuralBackendEnum::CpuAvx2: return NeuralCompute::BackendKind::CpuAvx2;
-		case Vars::Aimbot::Projectile::NeuralBackendEnum::CpuSse2: return NeuralCompute::BackendKind::CpuSse2;
+		case Vars::Aim::Projectile::NeuralBackendEnum::Cuda: return NeuralCompute::BackendKind::Cuda;
+		case Vars::Aim::Projectile::NeuralBackendEnum::DirectML: return NeuralCompute::BackendKind::DirectML;
+		case Vars::Aim::Projectile::NeuralBackendEnum::CpuAvx2: return NeuralCompute::BackendKind::CpuAvx2;
+		case Vars::Aim::Projectile::NeuralBackendEnum::CpuSse2: return NeuralCompute::BackendKind::CpuSse2;
 		default: return NeuralCompute::BackendKind::Auto;
 		}
 	}
@@ -795,7 +795,7 @@ void CNeuralPrediction::Initialize()
 	{
 		PERF_THREAD("NeuralInfer", true);
 		NeuralCompute::ComputeDispatcher tRt;
-		tRt.init(BackendFromVar(Vars::Aimbot::Projectile::NeuralBackend.Value), 64);
+		tRt.init(BackendFromVar(Vars::Aim::Projectile::NeuralBackend.Value), 64);
 		tRt.load_weights(tInitWeights, 32);
 
 		uint64_t uAppliedVer = m_uWeightVersion.load(std::memory_order_acquire);
@@ -823,7 +823,7 @@ void CNeuralPrediction::Initialize()
 				uAppliedVer = uCurVer;
 			}
 
-			const auto ePref = BackendFromVar(Vars::Aimbot::Projectile::NeuralBackend.Value);
+			const auto ePref = BackendFromVar(Vars::Aim::Projectile::NeuralBackend.Value);
 			if (tRt.preference != ePref)
 				tRt.preference = ePref;
 
@@ -1171,7 +1171,7 @@ void CNeuralPrediction::Initialize()
 				}
 			}
 
-			if (Vars::Aimbot::Projectile::NeuralOnlineLearning.Value
+			if (Vars::Aim::Projectile::NeuralOnlineLearning.Value
 				&& uNewValidSinceStep >= 32
 				&& (vAnchorReservoir.size() + qRecentRing.size()) >= 32)
 			{
@@ -1249,7 +1249,7 @@ void CNeuralPrediction::Initialize()
 				const float flValBefore = fCalcMse(vPred.data(), vTarget.data(), vBatch);
 				const std::vector<float> vSavedPlastic = tRt.weights.plastic_theta;
 
-				tRt.train_cfg.lr = std::clamp(Vars::Aimbot::Projectile::NeuralOnlineLR.Value, 1e-5f, 3e-3f);
+				tRt.train_cfg.lr = std::clamp(Vars::Aim::Projectile::NeuralOnlineLR.Value, 1e-5f, 3e-3f);
 				tRt.train_cfg.lambda_anchor = 1e-2f;
 				tRt.train_cfg.max_grad_norm = 1.f;
 				const auto tMetrics = [&]()
@@ -1287,7 +1287,7 @@ void CNeuralPrediction::Initialize()
 					}
 					m_iTrainSteps.fetch_add(1, std::memory_order_relaxed);
 					++uPromotedSinceSave;
-					if (Vars::Aimbot::Projectile::NeuralSaveCheckpoints.Value && uPromotedSinceSave >= 20)
+					if (Vars::Aim::Projectile::NeuralSaveCheckpoints.Value && uPromotedSinceSave >= 20)
 					{
 						SaveCheckpointsAtomic(tRt.weights, vAnchorReservoir, qRecentRing, F::Configs.m_sConfigPath);
 						uPromotedSinceSave = 0;
@@ -1308,7 +1308,7 @@ void CNeuralPrediction::Initialize()
 
 			if (m_bFlushCheckpoint.exchange(false, std::memory_order_acq_rel))
 			{
-				if (Vars::Aimbot::Projectile::NeuralSaveCheckpoints.Value && (uPromotedSinceSave > 0 || uSamplesSinceSave > 0))
+				if (Vars::Aim::Projectile::NeuralSaveCheckpoints.Value && (uPromotedSinceSave > 0 || uSamplesSinceSave > 0))
 				{
 					SaveCheckpointsAtomic(tRt.weights, vAnchorReservoir, qRecentRing, F::Configs.m_sConfigPath);
 					uPromotedSinceSave = 0;
@@ -1320,7 +1320,7 @@ void CNeuralPrediction::Initialize()
 			std::this_thread::sleep_for(std::chrono::milliseconds(150));
 		}
 
-		if (Vars::Aimbot::Projectile::NeuralSaveCheckpoints.Value && (uPromotedSinceSave > 0 || uSamplesSinceSave > 0))
+		if (Vars::Aim::Projectile::NeuralSaveCheckpoints.Value && (uPromotedSinceSave > 0 || uSamplesSinceSave > 0))
 			SaveCheckpointsAtomic(tRt.weights, vAnchorReservoir, qRecentRing, F::Configs.m_sConfigPath);
 
 		tRt.destroy();
@@ -1402,7 +1402,7 @@ void CNeuralPrediction::OnPlayerUpdate(CTFPlayer* pPlayer, const Vec3& vOrigin, 
 {
 	if (!m_bInitialized.load(std::memory_order_acquire) || !pPlayer)
 		return;
-	if (Vars::Aimbot::Projectile::NeuralPrediction.Value == Vars::Aimbot::Projectile::NeuralPredictionEnum::Off)
+	if (Vars::Aim::Projectile::NeuralPrediction.Value == Vars::Aim::Projectile::NeuralPredictionEnum::Off)
 		return;
 
 	const int iIndex = pPlayer->entindex();
@@ -1602,7 +1602,7 @@ bool CNeuralPrediction::GetPrediction(int iEntIndex, uint32_t uSteamId32, Neural
 
 bool CNeuralPrediction::ShouldFallback() const
 {
-	if (Vars::Aimbot::Projectile::NeuralPrediction.Value == Vars::Aimbot::Projectile::NeuralPredictionEnum::NeuralOnly)
+	if (Vars::Aim::Projectile::NeuralPrediction.Value == Vars::Aim::Projectile::NeuralPredictionEnum::NeuralOnly)
 		return false;
 	const int iSamples = m_iValidationSamples.load(std::memory_order_relaxed);
 	if (iSamples < 20)

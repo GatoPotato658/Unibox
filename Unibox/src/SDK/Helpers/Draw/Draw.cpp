@@ -17,7 +17,7 @@ void CDraw::Start(bool bBadFontCheck)
 		static Timer tTimer = {};
 		if (tTimer.Run(1.f))
 		{
-			if (!GetTextSize("", H::Fonts.GetFont(FONT_ESP)).y)
+			if (!GetTextSize("", H::Fonts.GetFont(FONT_OVERLAY)).y)
 				H::Fonts.Reload();
 		}
 	}

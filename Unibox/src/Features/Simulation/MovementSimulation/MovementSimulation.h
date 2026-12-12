@@ -102,7 +102,7 @@ struct MoveStorage
 	float m_flChargeDrain = 0.f;
 	float m_flChargeExitSpeed = 0.f;
 	float m_flChargeExitCap = 0.f;
-	bool m_bBunnyHop = false;
+	bool m_bAutoJump = false;
 	int m_iHopTicks = -1;
 	int m_iGroundTicks = 0;
 	int m_iMaxHops = 0;

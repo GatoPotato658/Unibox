@@ -10,7 +10,7 @@ void CSpectate::NetUpdateEnd(CTFPlayer* pLocal)
 	if (!pLocal)
 		return;
 
-	if (SDK::AntiObs())
+	if (SDK::PrivacyMode())
 		m_iIntendedTarget = -1;
 	m_iTarget = m_iIntendedTarget;
 	CTFPlayer* pEntity = nullptr;

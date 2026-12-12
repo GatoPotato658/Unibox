@@ -3,13 +3,13 @@
 #include "../../Core/Core.h"
 #include "../../Utils/Log/Log.h"
 #include "../../Utils/Profiler/Profiler.h"
-#include "../../Features/Aimbot/AutoHeal/AutoHeal.h"
-#include "../../Features/Backtrack/Backtrack.h"
-#include "../../Features/CritHack/CritHack.h"
+#include "../../Features/Aim/AutoHeal/AutoHeal.h"
+#include "../../Features/Records/Records.h"
+#include "../../Features/Crits/Crits.h"
 #include "../../Features/Misc/Misc.h"
-#include "../../Features/PacketManip/AntiAim/AntiAim.h"
+#include "../../Features/PManip/Desync/Desync.h"
 #include "../../Features/Output/Output.h"
-#include "../../Features/Resolver/Resolver.h"
+#include "../../Features/PoseSolver/PoseSolver.h"
 #ifdef _DEBUG
 #include "../../Features/Simulation/NeuralPrediction/NeuralPrediction.h"
 #endif
@@ -76,7 +76,7 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 	if (I::EngineClient->IsPlayingDemo())
 		return;
 
-	F::CritHack.Event(pEvent, uHash, pLocal);
+	F::Crits.Event(pEvent, uHash, pLocal);
 	F::AutoHeal.Event(pEvent, uHash);
 	F::Misc.Event(pEvent, uHash);
 	F::WorldTracker.OnGameEvent(pEvent, uHash);
@@ -133,7 +133,7 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 	}
 	case FNV1A::Hash32Const("player_hurt"):
 	{
-		F::Resolver.PlayerHurt(pEvent);
+		F::PoseSolver.PlayerHurt(pEvent);
 #ifdef _DEBUG
 		const int iVictim = I::EngineClient->GetPlayerForUserID(pEvent->GetInt("userid"));
 		if (iVictim > 0 && iVictim < CNeuralPrediction::kMaxPlayers)
@@ -155,7 +155,7 @@ void CEventListener::FireGameEvent(IGameEvent* pEvent)
 		if (I::EngineClient->GetPlayerForUserID(pEvent->GetInt("userid")) != I::EngineClient->GetLocalPlayer())
 			return;
 
-		F::Backtrack.SetLerp();
+		F::Records.SetLerp();
 #ifndef TEXTMODE
 		F::Killstreak.PlayerSpawn(pEvent);
 #endif

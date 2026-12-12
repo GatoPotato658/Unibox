@@ -5,10 +5,10 @@
 #include "Objectives.h"
 #include "../Players/PlayerUtils.h"
 #include "../Misc/Misc.h"
-#include "../Aimbot/Aimbot.h"
-#include "../Aimbot/AutoHeal/AutoHeal.h"
-#include "../Aimbot/AutoRocketJump/AutoRocketJump.h"
-#include "../Aimbot/AimbotGlobal/AimbotGlobal.h"
+#include "../Aim/Aim.h"
+#include "../Aim/AutoHeal/AutoHeal.h"
+#include "../Aim/AutoRocketJump/AutoRocketJump.h"
+#include "../Aim/AimGlobal/AimGlobal.h"
 #include "../Misc/NamedPipe/NamedPipe.h"
 #include "../Ticks/Ticks.h"
 #include "../Simulation/ProjectileSimulation/ProjectileSimulation.h"
@@ -86,7 +86,7 @@ static WeaponSelect::Context_t BuildWeaponContext(CTFPlayer* pLocal, const Close
 
 bool CBotUtils::HasMedigunTargets(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 {
-	if (!pLocal || !pWeapon || !Vars::Aimbot::Healing::AutoHeal.Value)
+	if (!pLocal || !pWeapon || !Vars::Aim::Healing::AutoHeal.Value)
 		return false;
 
 	Vec3 vShootPos = F::Ticks.GetShootPos();
@@ -98,7 +98,7 @@ bool CBotUtils::HasMedigunTargets(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 			continue;
 
 		if (pEntity->As<CTFPlayer>()->InCond(TF_COND_STEALTHED) ||
-			(Vars::Aimbot::Healing::HealPriority.Value == Vars::Aimbot::Healing::HealPriorityEnum::FriendsOnly &&
+			(Vars::Aim::Healing::HealPriority.Value == Vars::Aim::Healing::HealPriorityEnum::FriendsOnly &&
 			!H::Entities.IsFriend(pEntity->entindex()) && !H::Entities.InParty(pEntity->entindex())))
 			continue;
 
@@ -152,19 +152,19 @@ ShouldTargetEnum::ShouldTargetEnum CBotUtils::ShouldTarget(CTFPlayer* pLocal, CT
 	if (F::PlayerUtils.IsIgnored(iEntIdx))
 		return ShouldTargetEnum::DontTarget;
 
-	if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Friends && H::Entities.IsFriend(iEntIdx)
-		|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Party && H::Entities.InParty(iEntIdx)
-		|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Invulnerable && pPlayer->IsInvulnerable() && G::SavedDefIndexes[SLOT_MELEE] != Heavy_t_TheHolidayPunch
-		|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Invisible && pPlayer->IsInvisible(Vars::Aimbot::General::IgnoreInvisible.Value / 100.f)
-		|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::DeadRinger && pPlayer->m_bFeignDeathReady()
-		|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Taunting && pPlayer->IsTaunting()
-		|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Disguised && pPlayer->InCond(TF_COND_DISGUISED))
+	if (Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Friends && H::Entities.IsFriend(iEntIdx)
+		|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Party && H::Entities.InParty(iEntIdx)
+		|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Invulnerable && pPlayer->IsInvulnerable() && G::SavedDefIndexes[SLOT_MELEE] != Heavy_t_TheHolidayPunch
+		|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Invisible && pPlayer->IsInvisible(Vars::Aim::General::IgnoreInvisible.Value / 100.f)
+		|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::DeadRinger && pPlayer->m_bFeignDeathReady()
+		|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Taunting && pPlayer->IsTaunting()
+		|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Disguised && pPlayer->InCond(TF_COND_DISGUISED))
 		return ShouldTargetEnum::DontTarget;
 
 	if (pPlayer->m_iTeamNum() == pLocal->m_iTeamNum())
 		return ShouldTargetEnum::DontTarget;
 
-	if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Vaccinator && SDK::IsResistedByVaccinatorUber(pPlayer, pWeapon))
+	if (Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Vaccinator && SDK::IsResistedByVaccinatorUber(pPlayer, pWeapon))
 		return ShouldTargetEnum::DontTarget;
 
 	return ShouldTargetEnum::Target;
@@ -184,9 +184,9 @@ ShouldTargetEnum::ShouldTargetEnum CBotUtils::ShouldTargetBuilding(CTFPlayer* pL
 		return ShouldTargetEnum::DontTarget;
 
 	auto pBuilding = pEntity->As<CBaseObject>();
-	if (!(Vars::Aimbot::General::Target.Value & Vars::Aimbot::General::TargetEnum::Sentry) && pBuilding->IsSentrygun()
-		|| !(Vars::Aimbot::General::Target.Value & Vars::Aimbot::General::TargetEnum::Dispenser) && pBuilding->IsDispenser()
-		|| !(Vars::Aimbot::General::Target.Value & Vars::Aimbot::General::TargetEnum::Teleporter) && pBuilding->IsTeleporter())
+	if (!(Vars::Aim::General::Target.Value & Vars::Aim::General::TargetEnum::Sentry) && pBuilding->IsSentrygun()
+		|| !(Vars::Aim::General::Target.Value & Vars::Aim::General::TargetEnum::Dispenser) && pBuilding->IsDispenser()
+		|| !(Vars::Aim::General::Target.Value & Vars::Aim::General::TargetEnum::Teleporter) && pBuilding->IsTeleporter())
 		return ShouldTargetEnum::DontTarget;
 
 	if (pLocal->m_iTeamNum() == pBuilding->m_iTeamNum())
@@ -198,8 +198,8 @@ ShouldTargetEnum::ShouldTargetEnum CBotUtils::ShouldTargetBuilding(CTFPlayer* pL
 		if (F::PlayerUtils.IsIgnored(pOwner->entindex()))
 			return ShouldTargetEnum::DontTarget;
 
-		if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Friends && H::Entities.IsFriend(pOwner->entindex())
-			|| Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Party && H::Entities.InParty(pOwner->entindex()))
+		if (Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Friends && H::Entities.IsFriend(pOwner->entindex())
+			|| Vars::Aim::General::Ignore.Value & Vars::Aim::General::IgnoreEnum::Party && H::Entities.InParty(pOwner->entindex()))
 			return ShouldTargetEnum::DontTarget;
 	}
 
@@ -335,7 +335,7 @@ void CBotUtils::SetSlot(CTFPlayer* pLocal, int iSlot, bool bForce)
 	auto pWeapon = pWeaponEntity ? pWeaponEntity->As<CTFWeaponBase>() : nullptr;
 	if (pWeapon && pWeapon->GetSlot() == SLOT_MELEE && pWeapon->m_flSmackTime() > 0.f)
 		return;
-	if (!bForce && I::GlobalVars->curtime <= m_tLegitAim.m_flCommitUntil)
+	if (!bForce && I::GlobalVars->curtime <= m_tNaturalAim.m_flCommitUntil)
 		return;
 	if (iSlot < SLOT_PRIMARY || iSlot > SLOT_PDA2 || (!bForce && F::AutoHeal.m_iAutoSwitch != 0))
 		return;
@@ -409,8 +409,8 @@ void CBotUtils::Reset()
 	ResetBotState();
 	m_vDebugLook = {};
 	m_flDebugLookExpire = 0.f;
-	m_tLegitAim = {};
-	m_tLLAP = {};
+	m_tNaturalAim = {};
+	m_tNaturalLook = {};
 	m_mSeenTimes.clear();
 	m_vLastAngles = I::EngineClient ? I::EngineClient->GetViewAngles() : Vec3{};
 }
@@ -591,14 +591,14 @@ void CBotUtils::HandleSmartJump(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 static bool SmoothAimHasPriority()
 {
-	const auto iAimType = Vars::Aimbot::General::AimType.Value;
-	if (iAimType == Vars::Aimbot::General::AimTypeEnum::LegitForBots)
-		return F::BotUtils.IsLegitAimActive();
-	if (iAimType != Vars::Aimbot::General::AimTypeEnum::Smooth
-		&& iAimType != Vars::Aimbot::General::AimTypeEnum::SmoothVelocity
-		&& iAimType != Vars::Aimbot::General::AimTypeEnum::Assistive)
+	const auto iAimType = Vars::Aim::General::AimType.Value;
+	if (iAimType == Vars::Aim::General::AimTypeEnum::Natural)
+		return F::BotUtils.IsNaturalAimActive();
+	if (iAimType != Vars::Aim::General::AimTypeEnum::Smooth
+		&& iAimType != Vars::Aim::General::AimTypeEnum::SmoothVelocity
+		&& iAimType != Vars::Aim::General::AimTypeEnum::Assistive)
 		return false;
-	return G::AimbotSteering;
+	return G::AimSteering;
 }
 
 static Vec3 GetFlatDirection(Vec3 vDirection, const Vec3& vFallback)
@@ -645,7 +645,7 @@ static Vec3 MakePositionFromYaw(const Vec3& vOrigin, const Vec3& vDirection, flo
 	return vOrigin + vForward * flDistance + Vec3(0.f, 0.f, flHeight);
 }
 
-static bool TraceLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vTarget, float* pDistance = nullptr)
+static bool TraceNaturalLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vTarget, float* pDistance = nullptr)
 {
 	CGameTrace tTrace = {};
 	CTraceFilterWorldAndPropsOnly tFilter(pLocal);
@@ -656,12 +656,12 @@ static bool TraceLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3&
 	return bClear;
 }
 
-float CBotUtils::GetLegitSkill()
+float CBotUtils::GetNaturalSkill()
 {
-	return std::clamp(Vars::Aimbot::General::LegitForBots::SkillLevel.Value / 100.f, 0.f, 1.f);
+	return std::clamp(Vars::Aim::General::Natural::SkillLevel.Value / 100.f, 0.f, 1.f);
 }
 
-void CBotUtils::AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, const Vec3& vGoalVelocity, float flDt, float flResponse, float flMaxRate, float flMaxAcceleration)
+void CBotUtils::AdvanceNaturalView(NaturalMotion_t& tMotion, const Vec3& vGoal, const Vec3& vGoalVelocity, float flDt, float flResponse, float flMaxRate, float flMaxAcceleration)
 {
 	if (flDt <= 0.f)
 		return;
@@ -686,18 +686,18 @@ void CBotUtils::AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, cons
 	tMotion.m_vAngles = vAngles;
 }
 
-float CBotUtils::GetLegitReactionTime()
+float CBotUtils::GetNaturalReactionTime()
 {
-	const float flSkill = GetLegitSkill();
-	const float flCvar = std::max(Vars::Aimbot::General::LegitForBots::ReactionTime.Value, 0.02f);
+	const float flSkill = GetNaturalSkill();
+	const float flCvar = std::max(Vars::Aim::General::Natural::ReactionTime.Value, 0.02f);
 	const float flBase = Math::Lerp(0.30f, 0.13f, flSkill) * (flCvar / 0.16f);
-	const float flVariation = std::clamp(Vars::Aimbot::General::LegitForBots::ReactionVariation.Value / 100.f, 0.f, 1.f);
+	const float flVariation = std::clamp(Vars::Aim::General::Natural::ReactionVariation.Value / 100.f, 0.f, 1.f);
 	return flBase * SDK::RandomFloat(1.f - flVariation, 1.f + flVariation);
 }
 
-bool CBotUtils::IsLegitShotClear(CTFPlayer* pLocal, CBaseEntity* pTarget, const Vec3& vAngles)
+bool CBotUtils::IsNaturalShotClear(CTFPlayer* pLocal, CBaseEntity* pTarget, const Vec3& vAngles)
 {
-	if (!pLocal || !Vars::Aimbot::General::LegitForBots::AvoidFriendlyFire.Value || !SDK::FriendlyFire())
+	if (!pLocal || !Vars::Aim::General::Natural::AvoidFriendlyFire.Value || !SDK::FriendlyFire())
 		return true;
 
 	auto pWeaponEntity = pLocal->m_hActiveWeapon().Get();
@@ -769,7 +769,7 @@ void CBotUtils::LookAtPath(CUserCmd* pCmd, Vec3 vWishAngles, Vec3 vLocalEyePos, 
 	m_vLastAngles = vWishAngles;
 }
 
-Vec3 CBotUtils::GetLegitActorPoint(CBaseEntity* pActor)
+Vec3 CBotUtils::GetNaturalActorPoint(CBaseEntity* pActor)
 {
 	if (!pActor)
 		return {};
@@ -783,9 +783,9 @@ Vec3 CBotUtils::GetLegitActorPoint(CBaseEntity* pActor)
 	return vPoint + vVelocity * flLead;
 }
 
-CBaseEntity* CBotUtils::FindLegitThreat(CTFPlayer* pLocal, const Vec3& vEye)
+CBaseEntity* CBotUtils::FindNaturalThreat(CTFPlayer* pLocal, const Vec3& vEye)
 {
-	if (!pLocal || !Vars::Aimbot::General::LegitForBots::ReactToThreats.Value)
+	if (!pLocal || !Vars::Aim::General::Natural::ReactToThreats.Value)
 		return nullptr;
 
 	CBaseEntity* pBest = nullptr;
@@ -817,9 +817,9 @@ CBaseEntity* CBotUtils::FindLegitThreat(CTFPlayer* pLocal, const Vec3& vEye)
 	return pBest;
 }
 
-CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pHealingTarget, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore)
+CBaseEntity* CBotUtils::FindNaturalAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pHealingTarget, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore)
 {
-	if (!pLocal || !Vars::Aimbot::General::LegitForBots::ReactToEnemies.Value)
+	if (!pLocal || !Vars::Aim::General::Natural::ReactToEnemies.Value)
 		return nullptr;
 
 	struct Candidate_t
@@ -829,7 +829,7 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 	};
 
 	std::vector<Candidate_t> vCandidates;
-	const Vec3& vViewAngles = m_tLLAP.m_tMotion.m_vAngles;
+	const Vec3& vViewAngles = m_tNaturalLook.m_tMotion.m_vAngles;
 	const float flSinceDamage = I::GlobalVars->curtime - pLocal->m_flLastDamageTime();
 	auto AddCandidate = [&](CBaseEntity* pEntity, const Vec3& vPoint, float flBase)
 		{
@@ -847,7 +847,7 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 				+ std::clamp(1.f - flFov / 130.f, 0.f, 1.f) * 2.4f;
 			if (pEntity->entindex() == G::AimTarget.m_iEntIndex)
 				flScore += 3.5f;
-			if (pEntity->entindex() == m_tLLAP.m_iTarget)
+			if (pEntity->entindex() == m_tNaturalLook.m_iTarget)
 				flScore += 3.f;
 			if (pLocal->m_iHealth() < pLocal->GetMaxHealth() * 0.35f)
 				flScore += 0.8f;
@@ -862,7 +862,7 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 		if (!pEnemy || !pEnemy->IsAlive() || ShouldTarget(pLocal, pWeapon, pEnemy->entindex()) != ShouldTargetEnum::Target)
 			continue;
 
-		const Vec3 vPoint = GetLegitActorPoint(pEnemy);
+		const Vec3 vPoint = GetNaturalActorPoint(pEnemy);
 		float flThreat = 0.f;
 		Vec3 vForward;
 		Math::AngleVectors(pEnemy->GetEyeAngles(), &vForward);
@@ -888,11 +888,11 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 			if (pSentry && pSentry->m_hEnemy().Get() == pLocal)
 				flThreat += 4.5f;
 		}
-		AddCandidate(pBuilding, GetLegitActorPoint(pBuilding), flThreat);
+		AddCandidate(pBuilding, GetNaturalActorPoint(pBuilding), flThreat);
 	}
 
 	if (pHealingTarget)
-		AddCandidate(pHealingTarget, GetLegitActorPoint(pHealingTarget), 4.f);
+		AddCandidate(pHealingTarget, GetNaturalActorPoint(pHealingTarget), 4.f);
 
 	const size_t nTraceCount = std::min<size_t>(vCandidates.size(), 5);
 	std::partial_sort(vCandidates.begin(), vCandidates.begin() + nTraceCount, vCandidates.end(), [](const Candidate_t& a, const Candidate_t& b)
@@ -903,7 +903,7 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 	for (size_t i = 0; i < nTraceCount; i++)
 	{
 		CBaseEntity* pEntity = vCandidates[i].m_pEntity;
-		const Vec3 vPoint = GetLegitActorPoint(pEntity);
+		const Vec3 vPoint = GetNaturalActorPoint(pEntity);
 		if (!bAllowSteep && std::fabs(vPoint.z - vEye.z) > 180.f)
 			continue;
 		if (SDK::VisPos(pLocal, pEntity, vEye, vPoint))
@@ -916,9 +916,9 @@ CBaseEntity* CBotUtils::FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWe
 	return nullptr;
 }
 
-Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vDest, const Vec3& vPathDirection, bool bAllowSteep)
+Vec3 CBotUtils::GetNaturalLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vDest, const Vec3& vPathDirection, bool bAllowSteep)
 {
-	auto& tState = m_tLLAP;
+	auto& tState = m_tNaturalLook;
 	const int iTick = I::GlobalVars->tickcount;
 	const float flNow = I::GlobalVars->curtime;
 
@@ -938,7 +938,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 	{
 		if (tState.m_vPathGoal.DistTo2DSqr(vEye) > 60.f * 60.f
 			&& IsPathTargetForward(vOrigin, tState.m_vPathGoal, vPathDirection, -0.25f)
-			&& TraceLegitLookPoint(pLocal, vEye, tState.m_vPathGoal))
+			&& TraceNaturalLookPoint(pLocal, vEye, tState.m_vPathGoal))
 			return tState.m_vPathGoal;
 		tState.m_vPathGoal = {};
 	}
@@ -960,7 +960,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 		if (!bAllowSteep && std::fabs(vPoint.z - vEye.z) > 140.f)
 			continue;
 		float flDist = 0.f;
-		if (!TraceLegitLookPoint(pLocal, vEye, vPoint, &flDist))
+		if (!TraceNaturalLookPoint(pLocal, vEye, vPoint, &flDist))
 			break;
 		if (flDist > flBestDist)
 		{
@@ -975,7 +975,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 	{
 		Vec3 vPoint = vDest;
 		vPoint.z += flEyeLift;
-		if (vPoint.DistTo2DSqr(vEye) >= 110.f * 110.f && TraceLegitLookPoint(pLocal, vEye, vPoint))
+		if (vPoint.DistTo2DSqr(vEye) >= 110.f * 110.f && TraceNaturalLookPoint(pLocal, vEye, vPoint))
 			vBest = vPoint;
 	}
 
@@ -986,7 +986,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 		{
 			Vec3 vPoint = vEye + vPathDirection * flDist;
 			vPoint.z = vEye.z + flSlope * std::min(flDist / 200.f, 1.f);
-			if (TraceLegitLookPoint(pLocal, vEye, vPoint))
+			if (TraceNaturalLookPoint(pLocal, vEye, vPoint))
 			{
 				vBest = vPoint;
 				break;
@@ -999,7 +999,7 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 	for (float flYaw : { 42.f, -42.f, 70.f, -70.f })
 	{
 		const Vec3 vProbe = MakePositionFromYaw(vEye, vPathDirection, flYaw, 180.f, 0.f);
-		if (TraceLegitLookPoint(pLocal, vEye, vProbe))
+		if (TraceNaturalLookPoint(pLocal, vEye, vProbe))
 		{
 			tState.m_vOpening = vProbe;
 			tState.m_flOpeningUntil = flNow + 1.2f;
@@ -1024,9 +1024,9 @@ Vec3 CBotUtils::GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec
 	return vBest;
 }
 
-void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const Vec3& vToAngle)
+void CBotUtils::AimNatural(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const Vec3& vToAngle)
 {
-	auto& tState = m_tLegitAim;
+	auto& tState = m_tNaturalAim;
 	if (!pLocal || !pCmd || tState.m_iLastCommand == pCmd->command_number || iTarget <= 0)
 		return;
 
@@ -1050,7 +1050,7 @@ void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const V
 		tState = {};
 		tState.m_iTarget = iTarget;
 		tState.m_flCommitUntil = flCommitUntil;
-		tState.m_flReactUntil = bCommitted ? flNow : flNow + GetLegitReactionTime() * (bReacquire ? 0.55f : 1.f);
+		tState.m_flReactUntil = bCommitted ? flNow : flNow + GetNaturalReactionTime() * (bReacquire ? 0.55f : 1.f);
 	}
 	m_mSeenTimes[iTarget] = flNow;
 	if (m_mSeenTimes.size() > 96)
@@ -1058,12 +1058,12 @@ void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const V
 
 	tState.m_flLastSeen = flNow;
 	tState.m_iLastCommand = pCmd->command_number;
-	tState.m_bSecondary = F::Aimbot.m_bRunningSecondary;
+	tState.m_bSecondary = F::Aim.m_bRunningSecondary;
 	if (flNow < tState.m_flReactUntil)
 		return;
 
-	using namespace Vars::Aimbot::General::LegitForBots;
-	const float flSkill = GetLegitSkill();
+	using namespace Vars::Aim::General::Natural;
+	const float flSkill = GetNaturalSkill();
 	const bool bZoomed = pLocal->InCond(TF_COND_ZOOMED);
 	const float flTrackRate = std::max(TrackingSpeed.Value, 10.f);
 	const float flCorrection = std::clamp(CorrectionRate.Value, 0.2f, 1.f);
@@ -1107,7 +1107,7 @@ void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const V
 
 	auto& tMotion = tState.m_tMotion;
 	tMotion.m_vAngles = vFrom;
-	AdvanceLegitView(tMotion, vDesired, tState.m_vGoalVelocity, flDt, flResponse, flMaxRate, flMaxAcceleration);
+	AdvanceNaturalView(tMotion, vDesired, tState.m_vGoalVelocity, flDt, flResponse, flMaxRate, flMaxAcceleration);
 	Vec3 vWish = tMotion.m_vAngles;
 
 	const Vec3 vTarget = pTarget->IsPlayer() ? pTarget->As<CTFPlayer>()->GetEyePosition() : pTarget->GetCenter();
@@ -1115,7 +1115,7 @@ void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const V
 	const float flAngularSize = Math::Rad2Deg(std::atan2(24.f, flDistance));
 	const float flTolerance = std::max(FireTolerance.Value * Math::Lerp(1.5f, 0.7f, flSkill), flAngularSize * 0.45f);
 	const float flFireTolerance = bZoomed ? std::max(flTolerance * 0.5f, flAngularSize * 0.4f) : flTolerance;
-	const bool bAligned = Math::CalcFov(vWish, vToAngle) <= flFireTolerance && IsLegitShotClear(pLocal, pTarget, vWish);
+	const bool bAligned = Math::CalcFov(vWish, vToAngle) <= flFireTolerance && IsNaturalShotClear(pLocal, pTarget, vWish);
 	if (bAligned)
 	{
 		if (tState.m_flFireAt <= 0.f)
@@ -1126,39 +1126,39 @@ void CBotUtils::AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const V
 
 	tState.m_bReady = bAligned && flNow >= tState.m_flFireAt;
 	if (vWish.DeltaAngle(vFrom).Length2DSqr() > 0.0001f)
-		G::AimbotSteering = true;
+		G::AimSteering = true;
 	pCmd->viewangles = vWish;
 	I::EngineClient->SetViewAngles(vWish);
 }
 
-bool CBotUtils::IsLegitAimReady(int iTarget) const
+bool CBotUtils::IsNaturalAimReady(int iTarget) const
 {
-	if (m_tLegitAim.m_iTarget != iTarget || !m_tLegitAim.m_bReady || m_tLegitAim.m_bSecondary != F::Aimbot.m_bRunningSecondary)
+	if (m_tNaturalAim.m_iTarget != iTarget || !m_tNaturalAim.m_bReady || m_tNaturalAim.m_bSecondary != F::Aim.m_bRunningSecondary)
 		return false;
 	const int iCommand = G::CurrentUserCmd ? G::CurrentUserCmd->command_number : -1;
-	return m_tLegitAim.m_iLastCommand == iCommand;
+	return m_tNaturalAim.m_iLastCommand == iCommand;
 }
 
-bool CBotUtils::IsLegitAimActive() const
+bool CBotUtils::IsNaturalAimActive() const
 {
-	const float flSinceSeen = I::GlobalVars->curtime - m_tLegitAim.m_flLastSeen;
-	return Vars::Aimbot::General::AimType.Value == Vars::Aimbot::General::AimTypeEnum::LegitForBots
-		&& m_tLegitAim.m_bReacted && flSinceSeen >= 0.f && flSinceSeen <= 0.25f;
+	const float flSinceSeen = I::GlobalVars->curtime - m_tNaturalAim.m_flLastSeen;
+	return Vars::Aim::General::AimType.Value == Vars::Aim::General::AimTypeEnum::Natural
+		&& m_tNaturalAim.m_bReacted && flSinceSeen >= 0.f && flSinceSeen <= 0.25f;
 }
 
-void CBotUtils::LockLegitAim(int iTarget, int iTicks)
+void CBotUtils::LockNaturalAim(int iTarget, int iTicks)
 {
-	if (m_tLegitAim.m_iTarget != iTarget || m_tLegitAim.m_bSecondary != F::Aimbot.m_bRunningSecondary)
+	if (m_tNaturalAim.m_iTarget != iTarget || m_tNaturalAim.m_bSecondary != F::Aim.m_bRunningSecondary)
 		return;
-	m_tLegitAim.m_flCommitUntil = I::GlobalVars->curtime + std::max(iTicks, 1) * I::GlobalVars->interval_per_tick;
-	m_tLegitAim.m_flReactUntil = 0.f;
+	m_tNaturalAim.m_flCommitUntil = I::GlobalVars->curtime + std::max(iTicks, 1) * I::GlobalVars->interval_per_tick;
+	m_tNaturalAim.m_flReactUntil = 0.f;
 }
 
-void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, bool bSilent, bool bFocus)
+void CBotUtils::LookNatural(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, bool bSilent, bool bFocus)
 {
 	if (!pLocal || !pCmd)
 		return;
-	auto& tState = m_tLLAP;
+	auto& tState = m_tNaturalLook;
 	if (tState.m_iLastCommand == pCmd->command_number)
 		return;
 
@@ -1224,7 +1224,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 		tState.m_bTargetValid = false;
 		tState.m_iTarget = -1;
 	}
-	if (!Vars::Aimbot::General::LegitForBots::ReactToEnemies.Value)
+	if (!Vars::Aim::General::Natural::ReactToEnemies.Value)
 	{
 		pTarget = nullptr;
 		tState.m_bTargetValid = false;
@@ -1243,7 +1243,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 
 	if (pTarget)
 	{
-		tState.m_vTargetPoint = GetLegitActorPoint(pTarget);
+		tState.m_vTargetPoint = GetNaturalActorPoint(pTarget);
 		tState.m_bTargetValid = SDK::VisPos(pLocal, pTarget, vEye, tState.m_vTargetPoint);
 		if (tState.m_bTargetValid)
 		{
@@ -1257,7 +1257,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	if (flNow >= tState.m_flNextTargetScan)
 	{
 		float flCandidateScore = 0.f;
-		CBaseEntity* pCandidate = FindLegitAttention(pLocal, pWeapon, pHealingTarget, vEye, vOrigin, vPathDirection, bHasPathTarget, bAllowSteep, &flCandidateScore);
+		CBaseEntity* pCandidate = FindNaturalAttention(pLocal, pWeapon, pHealingTarget, vEye, vOrigin, vPathDirection, bHasPathTarget, bAllowSteep, &flCandidateScore);
 		const bool bImportant = flCandidateScore > tState.m_flTargetScore + 1.5f;
 		if (pCandidate && pCandidate->entindex() == tState.m_iTarget)
 			tState.m_flTargetScore = flCandidateScore;
@@ -1266,12 +1266,12 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 		{
 			const int iPrevious = tState.m_iTarget;
 			tState.m_iTarget = pCandidate->entindex();
-			tState.m_vTargetPoint = GetLegitActorPoint(pCandidate);
+			tState.m_vTargetPoint = GetNaturalActorPoint(pCandidate);
 			tState.m_flTargetSeen = flNow;
 			tState.m_flTargetScore = flCandidateScore;
 			tState.m_flTargetDwell = flNow + SDK::RandomFloat(0.55f, 1.2f);
 			const bool bImmediate = flNow - pLocal->m_flLastDamageTime() < 0.5f;
-			tState.m_flReactionEnd = flNow + GetLegitReactionTime() * (bImmediate ? 0.55f : 1.f);
+			tState.m_flReactionEnd = flNow + GetNaturalReactionTime() * (bImmediate ? 0.55f : 1.f);
 			tState.m_vLastSeenPoint = tState.m_vTargetPoint;
 			tState.m_bTargetValid = true;
 			if (iPrevious != tState.m_iTarget)
@@ -1280,7 +1280,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 		tState.m_flNextTargetScan = flNow + SDK::RandomFloat(0.1f, 0.18f);
 	}
 
-	if (!Vars::Aimbot::General::LegitForBots::ReactToThreats.Value)
+	if (!Vars::Aim::General::Natural::ReactToThreats.Value)
 	{
 		tState.m_iThreat = -1;
 		tState.m_vThreatPoint = {};
@@ -1303,7 +1303,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 		}
 		if (flNow >= tState.m_flNextThreatScan)
 		{
-			if (auto pThreat = FindLegitThreat(pLocal, vEye))
+			if (auto pThreat = FindNaturalThreat(pLocal, vEye))
 			{
 				tState.m_iThreat = pThreat->entindex();
 				tState.m_vThreatPoint = pThreat->GetAbsOrigin();
@@ -1314,7 +1314,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	}
 
 	const bool bTargetMemory = !tState.m_bTargetValid && !tState.m_vLastSeenPoint.IsZero()
-		&& flNow - tState.m_flTargetSeen <= Vars::Aimbot::General::LegitForBots::TargetMemory.Value;
+		&& flNow - tState.m_flTargetSeen <= Vars::Aim::General::Natural::TargetMemory.Value;
 	if (!tState.m_bTargetValid && !bTargetMemory)
 	{
 		tState.m_iTarget = -1;
@@ -1324,9 +1324,9 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 
 	bool bActorFocus = pTarget && tState.m_bTargetValid && flNow >= tState.m_flReactionEnd;
 	bool bMemoryFocus = !bActorFocus && bTargetMemory && flNow >= tState.m_flReactionEnd;
-	const bool bThreatFocus = Vars::Aimbot::General::LegitForBots::ReactToThreats.Value && flNow < tState.m_flThreatUntil;
+	const bool bThreatFocus = Vars::Aim::General::Natural::ReactToThreats.Value && flNow < tState.m_flThreatUntil;
 
-	Vec3 vLook = GetLegitLookPoint(pLocal, vEye, vOrigin, vDest, vPathDirection, bAllowSteep);
+	Vec3 vLook = GetNaturalLookPoint(pLocal, vEye, vOrigin, vDest, vPathDirection, bAllowSteep);
 
 	if (bThreatFocus)
 		vLook = tState.m_vThreatPoint;
@@ -1348,7 +1348,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 				tState.m_flNextGlance = flNow + SDK::RandomFloat(2.8f, 5.6f);
 			}
 		}
-		else if (Vars::Aimbot::General::LegitForBots::IdleScanning.Value && flNow >= tState.m_flNextGlance)
+		else if (Vars::Aim::General::Natural::IdleScanning.Value && flNow >= tState.m_flNextGlance)
 		{
 			tState.m_bGlancing = true;
 			tState.m_flGlanceUntil = flNow + SDK::RandomFloat(0.32f, 0.68f);
@@ -1395,7 +1395,7 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	const float flSpeedScale = bThreatFocus ? 1.7f : bActorFocus ? 1.3f : bFocus ? 1.45f : 1.f;
 	const float flMaxRate = std::max(flBaseSpeed * flSpeedScale * 14.f, 140.f);
 	const float flResponse = std::clamp(12.f + flMaxRate / 70.f, 14.f, 22.f);
-	AdvanceLegitView(tMotion, vDesired, {}, flDt, flResponse, flMaxRate, flMaxRate * 8.f);
+	AdvanceNaturalView(tMotion, vDesired, {}, flDt, flResponse, flMaxRate, flMaxRate * 8.f);
 	Vec3 vWish = tMotion.m_vAngles;
 
 	m_vDebugLook = vLook;
@@ -1406,10 +1406,10 @@ void CBotUtils::LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, 
 	m_vLastAngles = vWish;
 }
 
-void CBotUtils::InvalidateLLAP()
+void CBotUtils::InvalidateNaturalLook()
 {
 	const Vec3 vAngles = I::EngineClient ? I::EngineClient->GetViewAngles() : Vec3{};
-	m_tLLAP = {};
+	m_tNaturalLook = {};
 	m_vLastAngles = vAngles;
 }
 

@@ -4,7 +4,7 @@
 
 enum EFonts
 {
-	FONT_ESP,
+	FONT_OVERLAY,
 	FONT_INDICATORS
 };
 

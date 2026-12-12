@@ -5,16 +5,16 @@
 
 #include <array>
 
-#include "../Backtrack/Backtrack.h"
+#include "../Records/Records.h"
 #include "../Ticks/Ticks.h"
 #include "../Players/PlayerUtils.h"
 #include "../Players/SteamProfileCache.h"
-#include "../Aimbot/AutoRocketJump/AutoRocketJump.h"
-#include "../AntiCheatCompatibility/AntiCheatCompatibility.h"
+#include "../Aim/AutoRocketJump/AutoRocketJump.h"
+#include "../ACcompat/ACcompat.h"
 #include "../EnginePrediction/EnginePrediction.h"
 #include "../NavBot/NavEngine.h"
 #include "../NavBot/Jobs/NavBotJobs.h"
-#include "../PacketManip/AntiAim/AntiAim.h"
+#include "../PManip/Desync/Desync.h"
 #ifdef TEXTMODE
 #include "NamedPipe/NamedPipe.h"
 #endif
@@ -29,7 +29,7 @@ void CMisc::RunPre(CTFPlayer* pLocal, CUserCmd* pCmd)
 	{ PERF_SCOPE("Misc.AutoDisguise"); AutoDisguise(pLocal); }
 	{ PERF_SCOPE("Misc.AchievementSpam"); AchievementSpam(pLocal); }
 	{ PERF_SCOPE("Misc.CallVoteSpam"); CallVoteSpam(pLocal); }
-	{ PERF_SCOPE("Misc.CheatsBypass"); CheatsBypass(); }
+	{ PERF_SCOPE("Misc.DevVarsOverride"); DevVarsOverride(); }
 	{ PERF_SCOPE("Misc.WeaponSway"); WeaponSway(); }
 	{ PERF_SCOPE("Misc.AutoReport"); AutoReport(); }
 	{ PERF_SCOPE("Misc.AutoRetry"); AutoRetry(pLocal); }
@@ -53,7 +53,7 @@ void CMisc::RunPre(CTFPlayer* pLocal, CUserCmd* pCmd)
 	{ PERF_SCOPE("Misc.AutoJumpbug"); AutoJumpbug(pLocal, pCmd); }
 	{ PERF_SCOPE("Misc.AutoRevJump"); AutoRevJump(pLocal, pCmd); }
 	{ PERF_SCOPE("Misc.AutoStrafe"); AutoStrafe(pLocal, pCmd); }
-	{ PERF_SCOPE("Misc.AutoPeek"); AutoPeek(pLocal, pCmd); }
+	{ PERF_SCOPE("Misc.QuickReturn"); QuickReturn(pLocal, pCmd); }
 	{ PERF_SCOPE("Misc.BreakJump"); BreakJump(pLocal, pCmd); }
 }
 
@@ -76,7 +76,7 @@ void CMisc::RunPost(CTFPlayer* pLocal, CUserCmd* pCmd)
 		if (!m_bEdgeBug)
 		{
 			{ PERF_SCOPE("Misc.EdgeJumpPost"); EdgeJump(pLocal, pCmd, true); }
-			{ PERF_SCOPE("Misc.AutoPeekPost"); AutoPeek(pLocal, pCmd, true); }
+			{ PERF_SCOPE("Misc.QuickReturnPost"); QuickReturn(pLocal, pCmd, true); }
 			{ PERF_SCOPE("Misc.FastMovement"); FastMovement(pLocal, pCmd); }
 			{ PERF_SCOPE("Misc.AutoHeatmakerFocus"); AutoHeatmakerFocus(pLocal, pCmd); }
 			{ PERF_SCOPE("Misc.BreakShootSound"); BreakShootSound(pLocal, pCmd); }
@@ -119,7 +119,7 @@ void CMisc::AutoJump(CTFPlayer* pLocal, CUserCmd* pCmd)
 	const bool bPressed = bHeld && !m_bJumpHeld;
 	m_bJumpHeld = bHeld;
 
-	if (!Vars::Misc::Movement::Bunnyhop.Value)
+	if (!Vars::Misc::Movement::AutoJump.Value)
 		return;
 
 	if (auto pWeapon = H::Entities.GetWeapon(); pWeapon && pWeapon->GetWeaponID() == TF_WEAPON_GRAPPLINGHOOK && pWeapon->As<CTFGrapplingHook>()->m_hProjectile())
@@ -143,7 +143,7 @@ void CMisc::AutoJump(CTFPlayer* pLocal, CUserCmd* pCmd)
 			pCmd->buttons &= ~IN_JUMP;
 	}
 
-	F::AntiCheatCompatibility.BunnyHop(pCmd, bValid, bLastValid);
+	F::ACcompat.AutoJump(pCmd, bValid, bLastValid);
 }
 
 struct FallPhysics_t
@@ -549,7 +549,7 @@ void CMisc::AutoEdgebug(CTFPlayer* pLocal, CUserCmd* pCmd)
 	}
 
 	float flYawDelta = 30.f;
-	bool bShouldStrafe = Vars::Misc::Movement::AutoEdgebug.Value > Vars::Misc::Movement::AutoEdgebugEnum::Legit && G::Attacking != 1;
+	bool bShouldStrafe = Vars::Misc::Movement::AutoEdgebug.Value > Vars::Misc::Movement::AutoEdgebugEnum::Natural && G::Attacking != 1;
 	if (bShouldStrafe && std::abs(flCurrentDirDelta) > 1.f)
 		flYawDelta = std::clamp(flCurrentDirDelta, -45.f, 45.f);
 	flYawDelta *= flDirMult;
@@ -917,7 +917,7 @@ void CMisc::BreakShootSound(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
 	static int iOriginalWeaponSlot = -1;
 	auto pWeapon = H::Entities.GetWeapon();
-	if (!Vars::Misc::Exploits::BreakShootSound.Value || F::Ticks.m_bDoubletap || pLocal->m_iClass() != TF_CLASS_SOLDIER || !pWeapon)
+	if (!Vars::Misc::Overrides::BreakShootSound.Value || F::Ticks.m_bShiftAttack || pLocal->m_iClass() != TF_CLASS_SOLDIER || !pWeapon)
 		return;
 
 	static bool bLastWasInAttack = false;
@@ -1155,15 +1155,15 @@ void CMisc::CallVoteSpam(CTFPlayer* pLocal)
 	I::ClientState->SendStringCmd(strSelectedVote.c_str());
 }
 
-void CMisc::CheatsBypass()
+void CMisc::DevVarsOverride()
 {
-	static bool bCheatSet = false;
+	static bool bDevVarsSet = false;
 	static auto sv_cheats = H::ConVars.FindVar("sv_cheats");
-	const bool bShouldBypass = Vars::Misc::Exploits::CheatsBypass.Value;
+	const bool bShouldBypass = Vars::Misc::Overrides::DevVarsOverride.Value;
 	if (bShouldBypass)
-		bCheatSet = sv_cheats->m_nValue = 1;
-	else if (bCheatSet)
-		bCheatSet = false;
+		bDevVarsSet = sv_cheats->m_nValue = 1;
+	else if (bDevVarsSet)
+		bDevVarsSet = false;
 }
 
 void CMisc::WeaponSway()
@@ -1231,7 +1231,7 @@ void CMisc::FastMovement(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
 	static float flChargeGuard = 0.f;
 	if (pLocal->m_bShieldEquipped() && pCmd->buttons & (IN_ATTACK2 | IN_ATTACK3) && pLocal->m_flChargeMeter() >= 100.f)
-		flChargeGuard = I::GlobalVars->realtime + F::Backtrack.GetReal() + 0.25f;
+		flChargeGuard = I::GlobalVars->realtime + F::Records.GetReal() + 0.25f;
 	if (I::GlobalVars->realtime < flChargeGuard)
 		return;
 
@@ -1261,8 +1261,8 @@ void CMisc::FastMovement(CTFPlayer* pLocal, CUserCmd* pCmd)
 	{
 		const bool bDucking = pLocal->IsDucking() || (pCmd->buttons & IN_DUCK);
 		if ((bDucking ? !Vars::Misc::Movement::DuckSpeed.Value : !Vars::Misc::Movement::FastAccelerate.Value)
-			|| F::AntiCheatCompatibility.Active()
-			|| G::Attacking == 1 || F::Ticks.m_bDoubletap || F::Ticks.m_bRecharge)
+			|| F::ACcompat.Active()
+			|| G::Attacking == 1 || F::Ticks.m_bShiftAttack || F::Ticks.m_bRecharge)
 			return;
 
 		if (!(pCmd->buttons & (IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT))
@@ -1310,11 +1310,11 @@ void CMisc::AutoHeatmakerFocus(CTFPlayer* pLocal, CUserCmd* pCmd)
 	pCmd->buttons |= IN_RELOAD;
 }
 
-void CMisc::AutoPeek(CTFPlayer* pLocal, CUserCmd* pCmd, bool bPost)
+void CMisc::QuickReturn(CTFPlayer* pLocal, CUserCmd* pCmd, bool bPost)
 {
 	if (!bPost)
 	{
-		if (Vars::AutoPeek::Enabled.Value)
+		if (Vars::QuickReturn::Enabled.Value)
 		{
 			Vec3 vLocalPos = pLocal->m_vecOrigin();
 
@@ -1386,7 +1386,7 @@ void CMisc::Event(IGameEvent* pEvent, uint32_t uHash)
 		m_bAutoBalanceTeamChangePending = false;
 		ResetBuyBot();
 		F::NavBotMVMSniper.Reset();
-		F::AntiAim.OnLevelInit();
+		F::Desync.OnLevelInit();
 
 		m_bPeekPlaced = m_bPeekReturning = false;
 		m_bEdgeBug = m_bEdgeBugCrouch = false;
@@ -1511,9 +1511,9 @@ weapon_taunt:
 	}
 }
 
-int CMisc::AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd)
+int CMisc::BackstabGuard(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
-	if (!Vars::Misc::Automation::AntiBackstab.Value || !G::SendPacket || G::Attacking == 1 || !pLocal || pLocal->m_MoveType() != MOVETYPE_WALK || pLocal->InCond(TF_COND_HALLOWEEN_KART))
+	if (!Vars::Misc::Automation::BackstabGuard.Value || !G::SendPacket || G::Attacking == 1 || !pLocal || pLocal->m_MoveType() != MOVETYPE_WALK || pLocal->InCond(TF_COND_HALLOWEEN_KART))
 		return 0;
 
 	std::vector<std::pair<Vec3, CBaseEntity*>> vTargets = {};
@@ -1533,7 +1533,7 @@ int CMisc::AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 		Vec3 vLocalPos = pLocal->GetCenter();
 		Vec3 vTargetPos1 = pPlayer->GetCenter();
-		Vec3 vTargetPos2 = vTargetPos1 + pPlayer->m_vecVelocity() * F::Backtrack.GetReal();
+		Vec3 vTargetPos2 = vTargetPos1 + pPlayer->m_vecVelocity() * F::Records.GetReal();
 		if (pWeapon->GetWeaponID() == TF_WEAPON_KNIFE)
 		{
 			const Vec3 vBounds = { 18.f, 18.f, 18.f };
@@ -1541,7 +1541,7 @@ int CMisc::AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd)
 			const Vec3 vMaxs = pLocal->m_vecOrigin() + pLocal->m_vecMaxs() + vBounds;
 			const Vec3 vSpyEye = pPlayer->GetShootPos();
 			const float flGap = vSpyEye.DistTo(vSpyEye.Clamp(vMins, vMaxs)) - 48.f;
-			const float flTime = F::Backtrack.GetReal() + TICKS_TO_TIME(I::ClientState->chokedcommands + 1);
+			const float flTime = F::Records.GetReal() + TICKS_TO_TIME(I::ClientState->chokedcommands + 1);
 			if (flGap > std::max(SDK::MaxSpeed(pPlayer), pPlayer->m_vecVelocity().Length()) * flTime
 				|| !SDK::VisPosWorld(pLocal, pPlayer, vLocalPos, vTargetPos1) && !SDK::VisPosWorld(pLocal, pPlayer, vLocalPos, vTargetPos2))
 				continue;
@@ -1566,9 +1566,9 @@ int CMisc::AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd)
 	});
 
 	auto& pTargetPos = vTargets.front();
-	switch (Vars::Misc::Automation::AntiBackstab.Value)
+	switch (Vars::Misc::Automation::BackstabGuard.Value)
 	{
-	case Vars::Misc::Automation::AntiBackstabEnum::Yaw:
+	case Vars::Misc::Automation::BackstabGuardEnum::Yaw:
 	{
 		Vec3 vAngleTo = Math::CalcAngle(pLocal->m_vecOrigin(), pTargetPos.first);
 		vAngleTo.x = pCmd->viewangles.x;
@@ -1577,8 +1577,8 @@ int CMisc::AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd)
 
 		return 1;
 	}
-	case Vars::Misc::Automation::AntiBackstabEnum::Pitch:
-	case Vars::Misc::Automation::AntiBackstabEnum::Fake:
+	case Vars::Misc::Automation::BackstabGuardEnum::Pitch:
+	case Vars::Misc::Automation::BackstabGuardEnum::Shown:
 	{
 		bool bCheater = F::PlayerUtils.HasTag(pTargetPos.second->entindex(), F::PlayerUtils.TagToIndex(CHEATER_TAG));
 		// if the closest spy is a cheater, assume auto stab is being used, otherwise don't do anything if target is in front
@@ -1609,7 +1609,7 @@ int CMisc::AntiBackstab(CTFPlayer* pLocal, CUserCmd* pCmd)
 				return 0;
 		}
 
-		if (!bCheater || Vars::Misc::Automation::AntiBackstab.Value == Vars::Misc::Automation::AntiBackstabEnum::Pitch)
+		if (!bCheater || Vars::Misc::Automation::BackstabGuard.Value == Vars::Misc::Automation::BackstabGuardEnum::Pitch)
 		{
 			pCmd->forwardmove *= -1;
 			pCmd->viewangles.x = 269.f;
@@ -1639,7 +1639,7 @@ void CMisc::PingReducer()
 	static auto cl_cmdrate = H::ConVars.FindVar("cl_cmdrate");
 	const int iCmdRate = cl_cmdrate->GetInt();
 	const int Ping = pResource->m_iPing(I::EngineClient->GetLocalPlayer());
-	const int iTarget = Vars::Misc::Exploits::PingReducer.Value && (Ping > Vars::Misc::Exploits::PingTarget.Value) ? -1 : iCmdRate;
+	const int iTarget = Vars::Misc::Overrides::PingReducer.Value && (Ping > Vars::Misc::Overrides::PingTarget.Value) ? -1 : iCmdRate;
 
 	NET_SetConVar cmd("cl_cmdrate", std::to_string(m_iWishCmdrate = iTarget).c_str());
 	pNetChan->SendNetMsg(cmd);

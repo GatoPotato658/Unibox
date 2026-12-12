@@ -1,7 +1,7 @@
 #include "../SDK/SDK.h"
 #include "../Utils/Profiler/Profiler.h"
 
-#include "../Features/Visuals/Chams/Chams.h"
+#include "../Features/Visuals/ModelStyle/ModelStyle.h"
 #include "../Features/Visuals/Glow/Glow.h"
 #include "../Features/Visuals/Materials/Materials.h"
 #include "../Features/Visuals/CameraWindow/CameraWindow.h"
@@ -27,10 +27,10 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 		return CALL_ORIGINAL(rcx, pState, pInfo, pBoneToWorld);
 	}
 
-	if (F::Chams.m_bRendering)
+	if (F::ModelStyle.m_bRendering)
 	{
-		PERF_SCOPE("Chams.RenderHandler");
-		return F::Chams.RenderHandler(rcx, pState, pInfo, pBoneToWorld);
+		PERF_SCOPE("ModelStyle.RenderHandler");
+		return F::ModelStyle.RenderHandler(rcx, pState, pInfo, pBoneToWorld);
 	}
 	if (F::Glow.m_bRendering)
 	{
@@ -38,7 +38,7 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 		return F::Glow.RenderHandler(rcx, pState, pInfo, pBoneToWorld);
 	}
 
-	if (F::Chams.m_mEntities.contains(pInfo.entity_index))
+	if (F::ModelStyle.m_mEntities.contains(pInfo.entity_index))
 		return;
 
 	auto pEntityBase = I::ClientEntityList->GetClientEntity(pInfo.entity_index);
@@ -47,7 +47,7 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 	{
 		{ PERF_SCOPE("Glow.RenderViewmodel"); F::Glow.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld); }
 		bool bDrawn = false;
-		{ PERF_SCOPE("Chams.RenderViewmodel"); bDrawn = F::Chams.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld); }
+		{ PERF_SCOPE("ModelStyle.RenderViewmodel"); bDrawn = F::ModelStyle.RenderViewmodel(rcx, pState, pInfo, pBoneToWorld); }
 		if (bDrawn)
 			return;
 	}
@@ -168,7 +168,7 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 	int iReturn;
 	{ PERF_SCOPE("Glow.RenderViewmodel"); F::Glow.RenderViewmodel(rcx, flags); }
 	bool bDrawn = false;
-	{ PERF_SCOPE("Chams.RenderViewmodel"); bDrawn = F::Chams.RenderViewmodel(rcx, flags, &iReturn); }
+	{ PERF_SCOPE("ModelStyle.RenderViewmodel"); bDrawn = F::ModelStyle.RenderViewmodel(rcx, flags, &iReturn); }
 	if (bDrawn)
 		return iReturn;
 

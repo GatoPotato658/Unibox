@@ -2,24 +2,24 @@
 #include "../../Utils/Profiler/Profiler.h"
 
 #include "../Simulation/ProjectileSimulation/ProjectileSimulation.h"
-#include "../Aimbot/AimbotProjectile/AimbotProjectile.h"
-#include "../Aimbot/Aimbot.h"
+#include "../Aim/AimProjectile/AimProjectile.h"
+#include "../Aim/Aim.h"
 #include "CameraWindow/CameraWindow.h"
 #include "Groups/Groups.h"
 #include "Materials/Materials.h"
-#include "Chams/Chams.h"
-#include "../Backtrack/Backtrack.h"
+#include "ModelStyle/ModelStyle.h"
+#include "../Records/Records.h"
 #include "../Spectate/Spectate.h"
-#include "../CritHack/CritHack.h"
+#include "../Crits/Crits.h"
 #include "../Ticks/Ticks.h"
-#include "FakeAngle/FakeAngle.h"
+#include "AngleOffset/AngleOffset.h"
 #include "../World/World.h"
 #include "../ImGui/IndicatorPanel.h"
 
 
 enum ECritBoostUpdateType { kCritBoost_Ignore, kCritBoost_ForceRefresh };
 
-void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags)
+void RenderRecordsModel(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags)
 {
 	auto pEntityBase = I::ClientEntityList->GetClientEntity(pInfo.entity_index);
 	if (!pEntityBase)
@@ -30,7 +30,7 @@ void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& p
 		return;
 
 	static thread_local std::vector<TickRecord*> vRecords;
-	F::Backtrack.GetValidRecords(pEntity, vRecords);
+	F::Records.GetValidRecords(pEntity, vRecords);
 	if (vRecords.empty())
 		return;
 
@@ -41,7 +41,7 @@ void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& p
 				return;
 
 			I::RenderView->SetBlend(flBlend * flOriginalBlend);
-			if (F::Chams.RenderMaterial(pState, pInfo, pBoneToWorld))
+			if (F::ModelStyle.RenderMaterial(pState, pInfo, pBoneToWorld))
 				return;
 
 			static auto IVModelRender_DrawModelExecute = U::Hooks.Get("IVModelRender_DrawModelExecute");
@@ -49,7 +49,7 @@ void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& p
 		};
 
 	Vector vEntityOrigin = pEntity->GetAbsOrigin();
-	if (!(iFlags & (BacktrackEnum::Last | BacktrackEnum::First)))
+	if (!(iFlags & (RecordsEnum::Last | RecordsEnum::First)))
 	{
 		for (auto pRecord : vRecords)
 		{
@@ -59,13 +59,13 @@ void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& p
 	}
 	else
 	{
-		if (iFlags & BacktrackEnum::Last)
+		if (iFlags & RecordsEnum::Last)
 		{
 			auto pRecord = vRecords.back();
 			if (float flBlend = Math::RemapVal(vEntityOrigin.DistToSqr(pRecord->m_vOrigin), 1.f, 576.f, 0.f, 1.f))
 				fDrawModel(pRecord->m_vOrigin, pRecord->GetRenderBones(), flBlend);
 		}
-		if (iFlags & BacktrackEnum::First)
+		if (iFlags & RecordsEnum::First)
 		{
 			auto pRecord = vRecords.front();
 			if (float flBlend = Math::RemapVal(vEntityOrigin.DistToSqr(pRecord->m_vOrigin), 1.f, 576.f, 0.f, 1.f))
@@ -76,7 +76,7 @@ void RenderBacktrackModel(IVModelRender* pModelRender, const DrawModelState_t& p
 	I::RenderView->SetBlend(flOriginalBlend);
 }
 
-void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags, const std::vector<CChams::ActiveLayer_t>& vVisible, const std::vector<CChams::ActiveLayer_t>& vOccluded, IMatRenderContext* pRenderContext, int iStencilRef, int iPhase, std::vector<CChams::PendingD3DOccluded_t>* pPendingOccluded, bool* pNeedsPhase2Fallback)
+void RenderRecordsStyle(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo, int iFlags, const std::vector<CModelStyle::ActiveLayer_t>& vVisible, const std::vector<CModelStyle::ActiveLayer_t>& vOccluded, IMatRenderContext* pRenderContext, int iStencilRef, int iPhase, std::vector<CModelStyle::PendingD3DOccluded_t>* pPendingOccluded, bool* pNeedsPhase2Fallback)
 {
 	auto pEntityBase = I::ClientEntityList->GetClientEntity(pInfo.entity_index);
 	if (!pEntityBase)
@@ -87,7 +87,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		return;
 
 	static thread_local std::vector<TickRecord*> vRecords;
-	F::Backtrack.GetValidRecords(pEntity, vRecords);
+	F::Records.GetValidRecords(pEntity, vRecords);
 	if (vRecords.empty())
 		return;
 
@@ -110,7 +110,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 			vEntries.push_back({ pBones, flBlend, {} });
 		};
 
-	if (!(iFlags & (BacktrackEnum::Last | BacktrackEnum::First)))
+	if (!(iFlags & (RecordsEnum::Last | RecordsEnum::First)))
 	{
 		vEntries.reserve(vRecords.size());
 		for (auto pRecord : vRecords)
@@ -118,9 +118,9 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 	}
 	else
 	{
-		if (iFlags & BacktrackEnum::Last)
+		if (iFlags & RecordsEnum::Last)
 			fPushRecord(vRecords.back());
-		if (iFlags & BacktrackEnum::First)
+		if (iFlags & RecordsEnum::First)
 			fPushRecord(vRecords.front());
 	}
 	if (vEntries.empty())
@@ -169,20 +169,20 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 	auto fOriginalDME = IVModelRender_DrawModelExecute ? IVModelRender_DrawModelExecute->As<DrawModelExecuteFn>() : nullptr;
 	const bool bCanUseD3D = bGeomOk && !bNeedsFallback;
 
-	auto fDrawSourceRecordList = [&](const CChams::ActiveLayer_t& tLayer, bool bOccluded)
+	auto fDrawSourceRecordList = [&](const CModelStyle::ActiveLayer_t& tLayer, bool bOccluded)
 		{
 			if (!fOriginalDME)
 				return;
 			F::D3DMaterials.FlushBatch(pRenderContext);
 			if (bTwoModel)
-				CChams::ConfigureSourceStencil(pRenderContext, bOccluded, iStencilRef, tLayer.m_bBlockOccluded);
+				CModelStyle::ConfigureSourceStencil(pRenderContext, bOccluded, iStencilRef, tLayer.m_bBlockOccluded);
 			if (bOccluded)
 			{
 				pRenderContext->OverrideDepthEnable(true, false);
 				pRenderContext->DepthRange(0.f, 0.2f);
 			}
 			F::Materials.SetColor(tLayer.m_pMaterial, tLayer.m_tMaterial.tColor);
-			F::Chams.ForceMaterialOverride(
+			F::ModelStyle.ForceMaterialOverride(
 				tLayer.m_pMaterial ? tLayer.m_pMaterial->m_pMaterial : pInitialMaterial,
 				tLayer.m_pMaterial ? OVERRIDE_NORMAL : eInitialOverride);
 			if (tLayer.m_bInvertCull)
@@ -223,8 +223,8 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		{
 			if (bCanUseD3D)
 			{
-				D3DStencilState_t stMask = CChams::MakeD3DStencil(true, false, iStencilRef);
-				ChamsMaterial_t tDummy = {};
+				D3DStencilState_t stMask = CModelStyle::MakeD3DStencil(true, false, iStencilRef);
+				StyleLayer_t tDummy = {};
 				tDummy.iEffect = 1;
 				for (const auto& tEntry : vEntries)
 					F::D3DMaterials.DrawPrepared(pRenderContext, pGeometry, tEntry.m_pPose, tDummy, false, 0, &stMask, true);
@@ -232,13 +232,13 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 			else if (fOriginalDME)
 			{
 				F::D3DMaterials.FlushBatch(pRenderContext);
-				CChams::ConfigureSourceStencil(pRenderContext, false, iStencilRef);
+				CModelStyle::ConfigureSourceStencil(pRenderContext, false, iStencilRef);
 				if (auto pMask = F::Materials.GetMaterial(FNV1A::Hash32Const("None")); pMask && pMask->m_pMaterial)
 				{
 					pRenderContext->OverrideColorWriteEnable(true, false);
 					pRenderContext->OverrideAlphaWriteEnable(true, false);
 					I::RenderView->SetBlend(1.f);
-					F::Chams.ForceMaterialOverride(pMask->m_pMaterial);
+					F::ModelStyle.ForceMaterialOverride(pMask->m_pMaterial);
 					for (const auto& tEntry : vEntries)
 						fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 					pRenderContext->OverrideColorWriteEnable(false, false);
@@ -252,18 +252,18 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		{
 			if (tLayer.m_tMaterial.iEffect != 0 && bGeomOk)
 			{
-				D3DStencilState_t stVisible = CChams::MakeD3DStencil(bTwoModel, false, iStencilRef, tLayer.m_bBlockOccluded);
+				D3DStencilState_t stVisible = CModelStyle::MakeD3DStencil(bTwoModel, false, iStencilRef, tLayer.m_bBlockOccluded);
 				const float flBaseAlpha = tLayer.m_tMaterial.tColor.a / 255.f;
 				for (const auto& tEntry : vEntries)
 				{
-					ChamsMaterial_t tMat = tLayer.m_tMaterial;
+					StyleLayer_t tMat = tLayer.m_tMaterial;
 					tMat.tColor.a = static_cast<byte>(std::clamp(tEntry.m_flBlend * flBaseAlpha, 0.f, 1.f) * 255.f);
 					if (bNeedsFallback && fOriginalDME)
 					{
 						F::D3DMaterials.FlushBatch(pRenderContext);
 						if (bTwoModel)
-							CChams::ConfigureSourceStencil(pRenderContext, false, iStencilRef, tLayer.m_bBlockOccluded);
-						F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
+							CModelStyle::ConfigureSourceStencil(pRenderContext, false, iStencilRef, tLayer.m_bBlockOccluded);
+						F::ModelStyle.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 						fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 						if (bTwoModel)
 							pRenderContext->SetStencilEnable(false);
@@ -279,7 +279,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		{
 			if (bCanUseD3D && pPendingOccluded)
 			{
-				CChams::PendingD3DOccluded_t tPending;
+				CModelStyle::PendingD3DOccluded_t tPending;
 				tPending.m_pGeometry = pGeometry;
 				tPending.m_bScaleAlpha = true;
 				tPending.m_vPoses.reserve(vEntries.size());
@@ -290,7 +290,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 			else if (pNeedsPhase2Fallback)
 				*pNeedsPhase2Fallback = true;
 		}
-		F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
+		F::ModelStyle.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 		return;
 	}
 
@@ -298,20 +298,20 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 	{
 		if (tLayer.m_tMaterial.iEffect != 0 && bGeomOk)
 		{
-			D3DStencilState_t stOccluded = CChams::MakeD3DStencil(bTwoModel, true, iStencilRef);
+			D3DStencilState_t stOccluded = CModelStyle::MakeD3DStencil(bTwoModel, true, iStencilRef);
 			const float flBaseAlpha = tLayer.m_tMaterial.tColor.a / 255.f;
 			for (const auto& tEntry : vEntries)
 			{
-				ChamsMaterial_t tMat = tLayer.m_tMaterial;
+				StyleLayer_t tMat = tLayer.m_tMaterial;
 				tMat.tColor.a = static_cast<byte>(std::clamp(tEntry.m_flBlend * flBaseAlpha, 0.f, 1.f) * 255.f);
 				if (bNeedsFallback && fOriginalDME)
 				{
 					F::D3DMaterials.FlushBatch(pRenderContext);
 					if (bTwoModel)
-						CChams::ConfigureSourceStencil(pRenderContext, true, iStencilRef);
+						CModelStyle::ConfigureSourceStencil(pRenderContext, true, iStencilRef);
 					pRenderContext->OverrideDepthEnable(true, false);
 					pRenderContext->DepthRange(0.f, 0.2f);
-					F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
+					F::ModelStyle.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 					fOriginalDME(pModelRender, pState, pInfo, tEntry.m_pBones);
 					pRenderContext->DepthRange(0.f, 1.f);
 					pRenderContext->OverrideDepthEnable(false, false);
@@ -324,7 +324,7 @@ void RenderBacktrackChams(IVModelRender* pModelRender, const DrawModelState_t& p
 		else
 			fDrawSourceRecordList(tLayer, true);
 	}
-	F::Chams.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
+	F::ModelStyle.ForceMaterialOverride(pInitialMaterial, eInitialOverride);
 }
 
 static std::vector<Vec3> SplashTrace(Vec3 vOrigin, float flRadius, Vec3 vNormal = { 0, 0, 1 }, bool bTrace = true, int iSegments = 100)
@@ -427,7 +427,7 @@ void CVisuals::ProjectileTrace(CTFPlayer* pPlayer, CTFWeaponBase* pWeapon, const
 		return;
 
 	ProjectileInfo tProjInfo = {};
-	if (!F::ProjSim.GetInfo(pPlayer, pWeapon, vAngles, tProjInfo, iFlags, (bInterp && Vars::Aimbot::Projectile::AutoRelease.Value) ? Vars::Aimbot::Projectile::AutoRelease.Value / 100 : -1.f)
+	if (!F::ProjSim.GetInfo(pPlayer, pWeapon, vAngles, tProjInfo, iFlags, (bInterp && Vars::Aim::Projectile::AutoRelease.Value) ? Vars::Aim::Projectile::AutoRelease.Value / 100 : -1.f)
 		|| !F::ProjSim.Initialize(tProjInfo))
 		return;
 
@@ -560,9 +560,9 @@ void CVisuals::ProjectileTrace(CTFPlayer* pPlayer, CTFWeaponBase* pWeapon, const
 		G::PathStorage.clear();
 
 		if (Vars::Colors::ShotPathIgnoreZ.Value.a)
-			G::PathStorage.emplace_back(tProjInfo.m_vPath, -float(tProjInfo.m_vPath.size()) - TIME_TO_TICKS(F::Backtrack.GetReal()), Vars::Colors::ShotPathIgnoreZ.Value, Vars::Visuals::Simulation::ShotPath.Value);
+			G::PathStorage.emplace_back(tProjInfo.m_vPath, -float(tProjInfo.m_vPath.size()) - TIME_TO_TICKS(F::Records.GetReal()), Vars::Colors::ShotPathIgnoreZ.Value, Vars::Visuals::Simulation::ShotPath.Value);
 		if (Vars::Colors::ShotPath.Value.a)
-			G::PathStorage.emplace_back(tProjInfo.m_vPath, -float(tProjInfo.m_vPath.size()) - TIME_TO_TICKS(F::Backtrack.GetReal()), Vars::Colors::ShotPath.Value, Vars::Visuals::Simulation::ShotPath.Value, true);
+			G::PathStorage.emplace_back(tProjInfo.m_vPath, -float(tProjInfo.m_vPath.size()) - TIME_TO_TICKS(F::Records.GetReal()), Vars::Colors::ShotPath.Value, Vars::Visuals::Simulation::ShotPath.Value, true);
 
 		if (Vars::Visuals::Simulation::Box.Value && pNormal)
 		{
@@ -571,9 +571,9 @@ void CVisuals::ProjectileTrace(CTFPlayer* pPlayer, CTFWeaponBase* pWeapon, const
 			Vec3 vAngles = Math::VectorAngles(*pNormal);
 
 			if (Vars::Colors::ShotPathIgnoreZ.Value.a)
-				G::BoxStorage.emplace_back(trace.endpos, -vSize, vSize, vAngles, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Backtrack.GetReal(), Vars::Colors::ShotPathIgnoreZ.Value, Color_t(0, 0, 0, 0));
+				G::BoxStorage.emplace_back(trace.endpos, -vSize, vSize, vAngles, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Records.GetReal(), Vars::Colors::ShotPathIgnoreZ.Value, Color_t(0, 0, 0, 0));
 			if (Vars::Colors::ShotPath.Value.a)
-				G::BoxStorage.emplace_back(trace.endpos, -vSize, vSize, vAngles, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Backtrack.GetReal(), Vars::Colors::ShotPath.Value, Color_t(0, 0, 0, 0), true);
+				G::BoxStorage.emplace_back(trace.endpos, -vSize, vSize, vAngles, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Records.GetReal(), Vars::Colors::ShotPath.Value, Color_t(0, 0, 0, 0), true);
 		}
 
 		if (flRadius)
@@ -582,16 +582,16 @@ void CVisuals::ProjectileTrace(CTFPlayer* pPlayer, CTFWeaponBase* pWeapon, const
 			{
 				std::vector<Vec3> vPoints = SplashTrace(vEndPos, flRadius, pNormal ? *pNormal : Vec3(0, 0, 1), Vars::Visuals::Simulation::SplashRadius.Value & Vars::Visuals::Simulation::SplashRadiusEnum::Trace);
 				if (Vars::Colors::SplashRadiusIgnoreZ.Value.a)
-					G::PathStorage.emplace_back(vPoints, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Backtrack.GetReal(), Vars::Colors::SplashRadiusIgnoreZ.Value, Vars::Visuals::Path::StyleEnum::Line);
+					G::PathStorage.emplace_back(vPoints, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Records.GetReal(), Vars::Colors::SplashRadiusIgnoreZ.Value, Vars::Visuals::Path::StyleEnum::Line);
 				if (Vars::Colors::SplashRadius.Value.a)
-					G::PathStorage.emplace_back(vPoints, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Backtrack.GetReal(), Vars::Colors::SplashRadius.Value, Vars::Visuals::Path::StyleEnum::Line, true);
+					G::PathStorage.emplace_back(vPoints, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Records.GetReal(), Vars::Colors::SplashRadius.Value, Vars::Visuals::Path::StyleEnum::Line, true);
 			}
 			else
 			{
 				if (Vars::Colors::SplashRadiusIgnoreZ.Value.a)
-					G::SphereStorage.emplace_back(vEndPos, flRadius, 36, 36, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Backtrack.GetReal(), Color_t(), Vars::Colors::SplashRadiusIgnoreZ.Value);
+					G::SphereStorage.emplace_back(vEndPos, flRadius, 36, 36, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Records.GetReal(), Color_t(), Vars::Colors::SplashRadiusIgnoreZ.Value);
 				if (Vars::Colors::SplashRadius.Value.a)
-					G::SphereStorage.emplace_back(vEndPos, flRadius, 36, 36, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Backtrack.GetReal(), Color_t(), Vars::Colors::SplashRadius.Value, true);
+					G::SphereStorage.emplace_back(vEndPos, flRadius, 36, 36, I::GlobalVars->curtime + TICKS_TO_TIME(tProjInfo.m_vPath.size()) + F::Records.GetReal(), Color_t(), Vars::Colors::SplashRadius.Value, true);
 			}
 		}
 	}
@@ -650,7 +650,7 @@ void CVisuals::DrawPickupTimers()
 
 		Vec3 vScreen;
 		if (SDK::W2S(tPickup.m_vLocation, vScreen))
-			H::Draw.StringOutlined(H::Fonts.GetFont(FONT_ESP), vScreen.x, vScreen.y, pGroup->m_tColor, Vars::Menu::Theme::Background.Value, ALIGN_CENTER, std::format("{:.1f}s", flTime).c_str());
+			H::Draw.StringOutlined(H::Fonts.GetFont(FONT_OVERLAY), vScreen.x, vScreen.y, pGroup->m_tColor, Vars::Menu::Theme::Background.Value, ALIGN_CENTER, std::format("{:.1f}s", flTime).c_str());
 
 		it++;
 	}
@@ -828,11 +828,11 @@ std::vector<DrawBox_t> CVisuals::GetHitboxes(matrix3x4* aBones, CBaseAnimating* 
 
 		if (Vars::Debug::Info.Value)
 		{
-			float flBoneScale = Vars::Aimbot::Hitscan::BoneSizeMinimumScale.Value;
-			float flBoneSubtract = Vars::Aimbot::Hitscan::BoneSizeSubtract.Value;
+			float flBoneScale = Vars::Aim::Hitscan::BoneSizeMinimumScale.Value;
+			float flBoneSubtract = Vars::Aim::Hitscan::BoneSizeSubtract.Value;
 
-			if (F::AimbotGlobal.ShouldMultipoint(pEntity, nHitbox, Vars::Aimbot::Hitscan::MultipointHitboxes.Value))
-				flBoneScale = std::max(flBoneScale, Vars::Aimbot::Hitscan::MultipointScale.Value / 100.f);
+			if (F::AimGlobal.ShouldMultipoint(pEntity, nHitbox, Vars::Aim::Hitscan::MultipointHitboxes.Value))
+				flBoneScale = std::max(flBoneScale, Vars::Aim::Hitscan::MultipointScale.Value / 100.f);
 
 			vMins = (pBox->bbmin + flBoneSubtract / pEntity->m_flModelScale()) * flBoneScale * pEntity->m_flModelScale();
 			vMaxs = (pBox->bbmax - flBoneSubtract / pEntity->m_flModelScale()) * flBoneScale * pEntity->m_flModelScale();
@@ -944,7 +944,7 @@ void CVisuals::DrawEffects()
 
 		H::Draw.RenderTriangle(tTriangle.m_aOrigin[0], tTriangle.m_aOrigin[1], tTriangle.m_aOrigin[2], tTriangle.m_tColor, tTriangle.m_bZBuffer);
 	}
-	for (auto& [tPath, _] :F::Aimbot.m_mRealPaths | std::views::values)
+	for (auto& [tPath, _] :F::Aim.m_mRealPaths | std::views::values)
 	{
 		H::Draw.RenderPath(tPath.m_vPath, Vars::Colors::RealPath.Value, true, tPath.m_iStyle, tPath.m_flTime);
 		H::Draw.RenderPath(tPath.m_vPath, Vars::Colors::RealPathIgnoreZ.Value, false, tPath.m_iStyle, tPath.m_flTime);
@@ -1035,7 +1035,7 @@ void CVisuals::DrawHitboxes(int iStore)
 			if (pPlayer->entindex() == I::EngineClient->GetLocalPlayer() && !I::Input->CAM_IsThirdPerson() || pPlayer->IsDormant() || !pPlayer->IsAlive())
 				continue;
 
-			if (auto aBones = F::Backtrack.GetBones(pEntity))
+			if (auto aBones = F::Records.GetBones(pEntity))
 			{
 				auto vBoxes = GetHitboxes(aBones, pPlayer);
 				for (auto& tBox : vBoxes)
@@ -1060,10 +1060,10 @@ void CVisuals::DrawHitboxes(int iStore)
 			break;
 
 		auto pLocal = H::Entities.GetLocal();
-			if (!pLocal || !pLocal->SetupBones(F::Backtrack.m_tRecord.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, pLocal->m_flSimulationTime()))
+			if (!pLocal || !pLocal->SetupBones(F::Records.m_tRecord.m_aBones, MAXSTUDIOBONES, BONE_USED_BY_HITBOX, pLocal->m_flSimulationTime()))
 			break;
 
-		auto vBoxes = GetHitboxes(F::Backtrack.m_tRecord.m_aBones, pLocal);
+		auto vBoxes = GetHitboxes(F::Records.m_tRecord.m_aBones, pLocal);
 		for (auto& tBox : vBoxes)
 			tBox.m_tColorEdge = { 255, 255, 255, 255 };
 		s_vLocalHitboxes.insert(s_vLocalHitboxes.end(), vBoxes.begin(), vBoxes.end());
@@ -1073,9 +1073,9 @@ void CVisuals::DrawHitboxes(int iStore)
 
 void CVisuals::CacheBestAimPos(CTFPlayer* pLocal)
 {
-	if (!pLocal || !Vars::Visuals::Prediction::BestAimPos.Value || !Vars::Colors::AimPosColor.Value.a || F::AimbotProjectile.m_flAimAnglesSetTime < I::GlobalVars->curtime - TICK_INTERVAL)
+	if (!pLocal || !Vars::Visuals::Prediction::BestAimPos.Value || !Vars::Colors::AimPosColor.Value.a || F::AimProjectile.m_flAimAnglesSetTime < I::GlobalVars->curtime - TICK_INTERVAL)
 	{
-		if (!pLocal || I::GlobalVars->curtime - F::AimbotProjectile.m_flAimAnglesSetTime > 0.5f)
+		if (!pLocal || I::GlobalVars->curtime - F::AimProjectile.m_flAimAnglesSetTime > 0.5f)
 			m_vPrevAimAngles = {};
 		m_tAimPosCache.Set(AimPos_t{});
 		return;
@@ -1083,10 +1083,10 @@ void CVisuals::CacheBestAimPos(CTFPlayer* pLocal)
 
 	if (!m_vPrevAimAngles.IsZero())
 	{
-		float flFov = Math::CalcFov(m_vPrevAimAngles, F::AimbotProjectile.m_vAimAngles);
-		m_vPrevAimAngles = m_vPrevAimAngles.LerpAngle(F::AimbotProjectile.m_vAimAngles, Math::RemapVal(flFov, 180.f, 5.f, 0.6f, 0.05f));
+		float flFov = Math::CalcFov(m_vPrevAimAngles, F::AimProjectile.m_vAimAngles);
+		m_vPrevAimAngles = m_vPrevAimAngles.LerpAngle(F::AimProjectile.m_vAimAngles, Math::RemapVal(flFov, 180.f, 5.f, 0.6f, 0.05f));
 	}
-	else m_vPrevAimAngles = F::AimbotProjectile.m_vAimAngles;
+	else m_vPrevAimAngles = F::AimProjectile.m_vAimAngles;
 	
 	Vec3 vPoint;
 	{
@@ -1328,7 +1328,7 @@ void CVisuals::Event(IGameEvent* pEvent, uint32_t uHash)
 			if (!bBones)
 				return;
 
-			auto aBones = F::Backtrack.GetBones(pEntity);
+			auto aBones = F::Records.GetBones(pEntity);
 			if (!aBones)
 				return;
 
@@ -1415,7 +1415,7 @@ void CVisuals::Store()
 
 				tProjectile.m_tColor = F::Groups.GetColor(pEntity, pGroup.get());
 			tProjectile.m_iFlags = pGroup->m_iTrajectory;
-			tProjectile.m_flRadius = F::AimbotProjectile.GetSplashRadius(pEntity, tProjInfo.m_pWeapon, tProjInfo.m_pOwner);
+			tProjectile.m_flRadius = F::AimProjectile.GetSplashRadius(pEntity, tProjInfo.m_pWeapon, tProjInfo.m_pOwner);
 
 			if (tProjInfo.m_flVelocity < 1.5f)
 			{
@@ -1726,7 +1726,7 @@ public:
 
 void CVisuals::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)
 {
-	if (Vars::Visuals::Simulation::ShotPath.Value && G::Attacking == 1 && F::Aimbot.m_eRanType != EWeaponType::PROJECTILE)
+	if (Vars::Visuals::Simulation::ShotPath.Value && G::Attacking == 1 && F::Aim.m_eRanType != EWeaponType::PROJECTILE)
 	{
 		switch (pWeapon->GetWeaponID())
 		{
@@ -1746,7 +1746,7 @@ void CVisuals::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* p
 		}
 	}
 
-	bool bEffects = F::CritHack.ShouldForceEffects(pLocal);
+	bool bEffects = F::Crits.ShouldForceEffects(pLocal);
 	if (!bEffects && !pLocal->IsCritBoosted() && pLocal->m_pCritBoostSoundLoop())
 		S::CTFPlayerShared_UpdateCritBoostEffect.Call<void>(pLocal->m_Shared(), kCritBoost_Ignore);
 	else if (bEffects && !pLocal->m_pCritBoostSoundLoop())
@@ -1774,7 +1774,7 @@ void CVisuals::CreateMove(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* p
 
 	const bool bLocalPlayer = pLocal && pLocal->IsAlive() && !pLocal->IsDormant() && I::EngineClient->IsConnected() && I::EngineClient->IsInGame();
 
-	if (Vars::Visuals::Effects::SpellFootsteps.Value && (F::Ticks.m_bDoubletap || F::Ticks.m_bWarp) && bLocalPlayer)
+	if (Vars::Visuals::Effects::SpellFootsteps.Value && (F::Ticks.m_bShiftAttack || F::Ticks.m_bBurst) && bLocalPlayer)
 		pLocal->FireEvent(pLocal->GetAbsOrigin(), QAngle(), 7001, nullptr);
 
 	DrawHitboxes(2);
@@ -1845,7 +1845,7 @@ void CVisuals::LocalAnimations(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserC
 	I::GlobalVars->curtime = flOldCurtime;
 	m_vAngles.clear();
 
-	F::FakeAngle.Run(pLocal);
+	F::AngleOffset.Run(pLocal);
 }
 
 void CVisuals::Precipitation()

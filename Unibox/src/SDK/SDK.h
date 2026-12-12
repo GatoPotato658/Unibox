@@ -185,7 +185,7 @@ namespace SDK
 
 	bool CleanScreenshot();
 	bool TakingScreenshot();
-	bool AntiObs();
+	bool PrivacyMode();
 	void NotifyCleanScreenshot();
 	void TickCleanScreenshot();
 	void UpdateSteamScreenshotHook();

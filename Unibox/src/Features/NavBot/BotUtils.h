@@ -47,7 +47,7 @@ private:
 
 	EJumpState m_eJumpState = STATE_AWAITING_JUMP;
 
-	struct LegitMotion_t
+	struct NaturalMotion_t
 	{
 		Vec3 m_vAngles = {};
 		Vec3 m_vVelocity = {};
@@ -55,7 +55,7 @@ private:
 		bool m_bInitialized = false;
 	};
 
-	struct LegitAim_t
+	struct NaturalAim_t
 	{
 		int m_iTarget = 0;
 		int m_iLastCommand = -1;
@@ -69,13 +69,13 @@ private:
 		float m_flLastSeen = 0.f;
 		float m_flFireAt = 0.f;
 		float m_flCommitUntil = 0.f;
-		LegitMotion_t m_tMotion = {};
+		NaturalMotion_t m_tMotion = {};
 		bool m_bSecondary = false;
 		bool m_bReacted = false;
 		bool m_bReady = false;
 	};
 
-	struct LegitLook_t
+	struct NaturalLook_t
 	{
 		int m_iTarget = -1;
 		int m_iLastCommand = -1;
@@ -104,21 +104,21 @@ private:
 		bool m_bTargetValid = false;
 		bool m_bGlancing = false;
 		bool m_bSilent = false;
-		LegitMotion_t m_tMotion = {};
+		NaturalMotion_t m_tMotion = {};
 	};
 
-	LegitAim_t m_tLegitAim = {};
-	LegitLook_t m_tLLAP = {};
+	NaturalAim_t m_tNaturalAim = {};
+	NaturalLook_t m_tNaturalLook = {};
 	std::unordered_map<int, float> m_mSeenTimes;
 
-	float GetLegitSkill();
-	void AdvanceLegitView(LegitMotion_t& tMotion, const Vec3& vGoal, const Vec3& vGoalVelocity, float flDt, float flResponse, float flMaxRate, float flMaxAcceleration);
-	float GetLegitReactionTime();
-	bool IsLegitShotClear(CTFPlayer* pLocal, CBaseEntity* pTarget, const Vec3& vAngles);
-	CBaseEntity* FindLegitThreat(CTFPlayer* pLocal, const Vec3& vEye);
-	CBaseEntity* FindLegitAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pHealingTarget, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore = nullptr);
-	Vec3 GetLegitLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vDest, const Vec3& vPathDirection, bool bAllowSteep);
-	Vec3 GetLegitActorPoint(CBaseEntity* pActor);
+	float GetNaturalSkill();
+	void AdvanceNaturalView(NaturalMotion_t& tMotion, const Vec3& vGoal, const Vec3& vGoalVelocity, float flDt, float flResponse, float flMaxRate, float flMaxAcceleration);
+	float GetNaturalReactionTime();
+	bool IsNaturalShotClear(CTFPlayer* pLocal, CBaseEntity* pTarget, const Vec3& vAngles);
+	CBaseEntity* FindNaturalThreat(CTFPlayer* pLocal, const Vec3& vEye);
+	CBaseEntity* FindNaturalAttention(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CBaseEntity* pHealingTarget, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vPathDirection, bool bHasPathTarget, bool bAllowSteep, float* pScore = nullptr);
+	Vec3 GetNaturalLookPoint(CTFPlayer* pLocal, const Vec3& vEye, const Vec3& vOrigin, const Vec3& vDest, const Vec3& vPathDirection, bool bAllowSteep);
+	Vec3 GetNaturalActorPoint(CBaseEntity* pActor);
 
 public:
 	Vector m_vPredictedJumpPos = {};
@@ -143,12 +143,12 @@ public:
 
 	void LookAtPath(CUserCmd* pCmd, Vec2 vDest, Vec3 vLocalEyePos, bool bSilent);
 	void LookAtPath(CUserCmd* pCmd, Vec3 vWishAngles, Vec3 vLocalEyePos, bool bSilent, bool bSmooth = true);
-	void LookLegit(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, bool bSilent, bool bFocus = false);
-	void AimLegit(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const Vec3& vToAngle);
-	bool IsLegitAimReady(int iTarget) const;
-	bool IsLegitAimActive() const;
-	void LockLegitAim(int iTarget, int iTicks);
-	void InvalidateLLAP();
+	void LookNatural(CTFPlayer* pLocal, CUserCmd* pCmd, const Vec3& vDest, bool bSilent, bool bFocus = false);
+	void AimNatural(CTFPlayer* pLocal, CUserCmd* pCmd, int iTarget, const Vec3& vToAngle);
+	bool IsNaturalAimReady(int iTarget) const;
+	bool IsNaturalAimActive() const;
+	void LockNaturalAim(int iTarget, int iTicks);
+	void InvalidateNaturalLook();
 
 	void HandleSmartJump(CTFPlayer* pLocal, CUserCmd* pCmd);
 

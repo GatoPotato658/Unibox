@@ -28,7 +28,7 @@ private:
 
 	void DrawModel(CBaseEntity* pEntity);
 
-	void RenderFakeAngle(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo);
+	void RenderAngleOffset(IVModelRender* pModelRender, const DrawModelState_t& pState, const ModelRenderInfo_t& pInfo);
 
 	IMaterial* m_pMatGlowColor = nullptr;
 	IMaterial* m_pMatGlowVisible = nullptr;
