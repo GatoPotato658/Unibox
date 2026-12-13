@@ -6,6 +6,10 @@
 
 #include "libc.hpp"
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 namespace estra
 {
 #if ESTRA_ARCH_X64
@@ -18,6 +22,7 @@ namespace estra
 #endif
 
     static detail::spin_lock g_list_lock;
+    static detail::spin_lock g_patch_lock;
     static inline_hook      *g_head;
 
     static u8 *follow_existing_hook( u8 *p )
@@ -269,6 +274,7 @@ namespace estra
 
         const auto apply_patch = [&]( )
         {
+            detail::scoped_lock patch_lk( g_patch_lock );
             u32 old_acc = 0;
             if ( !detail::vm_protect( m_target, stolen, detail::va_rwx, &old_acc ) ) return false;
 
@@ -327,6 +333,7 @@ namespace estra
 
         const auto restore = [&]( )
         {
+            detail::scoped_lock patch_lk( g_patch_lock );
             u32 old_acc = 0;
             if ( !detail::vm_protect( m_target, m_patch_size, detail::va_rwx, &old_acc ) ) return false;
             detail::memcpy( m_target, m_original, m_patch_size );
@@ -378,22 +385,75 @@ namespace estra
         return g_head;
     }
 
+    struct batch_state
+    {
+        inline_hook  **items;
+        volatile long  next;
+        long           count;
+        volatile long  succeeded;
+        bool           enabling;
+    };
+    static batch_state g_batch;
+
+    static long batch_inc( volatile long *v )
+    {
+#if defined(_WIN32)
+        return InterlockedIncrement( v );
+#else
+        return __sync_add_and_fetch( v, 1 );
+#endif
+    }
+
+    void inline_hook::batch_pull( )
+    {
+        for ( ;; )
+        {
+            const long i = batch_inc( &g_batch.next ) - 1;
+            if ( i >= g_batch.count ) break;
+            inline_hook *h = g_batch.items[i];
+            const bool ok = g_batch.enabling ? h->enable( ) : h->disable( );
+            if ( ok ) batch_inc( &g_batch.succeeded );
+        }
+    }
+
+    usize inline_hook::batch_all( bool enabling )
+    {
+        detail::scoped_lock lk( g_list_lock );
+
+        inline_hook *items[1024];
+        usize total = 0;
+        for ( ;; )
+        {
+            usize n = 0;
+            for ( inline_hook *h = g_head; h && n < 1024; h = h->m_next )
+                if ( h->enabled( ) != enabling )
+                    items[n++] = h;
+            if ( !n ) return total;
+
+            g_batch.items = items;
+            g_batch.next = 0;
+            g_batch.count = static_cast<long>( n );
+            g_batch.succeeded = 0;
+            g_batch.enabling = enabling;
+
+            detail::freeze_set_batch( &inline_hook::batch_pull );
+            {
+                detail::freeze_guard freeze;
+                batch_pull( );
+            }
+            detail::freeze_clear_batch( );
+            total += static_cast<usize>( g_batch.succeeded );
+        }
+    }
+
     usize inline_hook::disable_all( )
     {
-        detail::freeze_guard freeze;
-        usize n = 0;
-        for ( inline_hook *h = g_head; h; h = h->m_next )
-            if ( h->enabled( ) && h->disable( ) ) ++n;
-        return n;
+        return batch_all( false );
     }
 
     usize inline_hook::enable_all( )
     {
-        detail::freeze_guard freeze;
-        usize n = 0;
-        for ( inline_hook *h = g_head; h; h = h->m_next )
-            if ( !h->enabled( ) && h->enable( ) ) ++n;
-        return n;
+        return batch_all( true );
     }
 
     void inline_hook::reset_all( )

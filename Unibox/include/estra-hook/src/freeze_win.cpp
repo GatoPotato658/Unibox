@@ -54,7 +54,8 @@ namespace estra::detail
                 if ( count >= cap ) { CloseHandle( nxt ); break; }
 
                 cur = nxt;
-                if ( GetThreadId( nxt ) == self ) continue;
+                const DWORD tid = GetThreadId( nxt );
+                if ( tid == self ) continue;
                 out[count++] = nxt;
                 cur_owned_by_out = true;
             }
@@ -83,14 +84,33 @@ namespace estra::detail
     {
         HANDLE        *handles;
         volatile long  next;
+        volatile long  done;
         long           count;
+        volatile long  entered;
+        volatile long  spawned;
+        void        ( *batch_fn )( void );
     };
 
     static swarm_work g_work;
     static HANDLE     g_handles[max_threads];
+    static void    ( *g_batch_fn )( void );
+
+    void freeze_set_batch( void ( *fn )( void ) )
+    {
+        g_batch_fn = fn;
+    }
+
+    void freeze_clear_batch( )
+    {
+        g_batch_fn = nullptr;
+    }
 
     static DWORD WINAPI suspend_worker( void * )
     {
+        InterlockedIncrement( &g_work.entered );
+        while ( g_work.entered < g_work.spawned )
+            SwitchToThread( );
+
         for ( ;; )
         {
             const long i = InterlockedIncrement( &g_work.next ) - 1;
@@ -105,45 +125,55 @@ namespace estra::detail
             if ( SuspendThread( h ) == static_cast<DWORD>( -1 ) )
             {
                 CloseHandle( h );
-                continue;
             }
-
-            ft.ctx.ContextFlags = CONTEXT_CONTROL;
-            if ( !GetThreadContext( h, &ft.ctx ) )
+            else
             {
-                ResumeThread( h );
-                CloseHandle( h );
-                continue;
+                ft.ctx.ContextFlags = CONTEXT_CONTROL;
+                if ( !GetThreadContext( h, &ft.ctx ) )
+                {
+                    ResumeThread( h );
+                    CloseHandle( h );
+                }
+                else
+                {
+                    ft.handle = h;
+                    ft.suspended = true;
+                }
             }
-
-            ft.handle = h;
-            ft.suspended = true;
+            InterlockedIncrement( &g_work.done );
         }
+
+        while ( g_work.done < g_work.count )
+            SwitchToThread( );
+
+        if ( g_work.batch_fn )
+            g_work.batch_fn( );
         return 0;
     }
 
-    static DWORD WINAPI resume_worker( void * )
+    static void resume_all( )
     {
-        for ( ;; )
+        for ( usize i = 0; i < g_thread_count; ++i )
         {
-            const long i = InterlockedIncrement( &g_work.next ) - 1;
-            if ( i >= g_work.count ) break;
             frozen_thread &ft = g_threads[i];
             if ( !ft.handle ) continue;
             if ( ft.suspended ) ResumeThread( ft.handle );
             CloseHandle( ft.handle );
             ft.handle = nullptr;
         }
-        return 0;
     }
 
     static void swarm( DWORD ( WINAPI *fn )( void * ), long count )
     {
         g_work.next = 0;
+        g_work.done = 0;
         g_work.count = count;
+        g_work.entered = 0;
+        g_work.batch_fn = g_batch_fn;
 
         if ( count <= 4 )
         {
+            g_work.spawned = 1;
             fn( nullptr );
             return;
         }
@@ -155,16 +185,23 @@ namespace estra::detail
         if ( nw < 2 ) nw = 2;
         if ( static_cast<long>( nw ) > count / 4 ) nw = count / 4 + 1;
 
+        g_work.spawned = static_cast<long>( nw );
+
         HANDLE workers[max_workers];
         usize spawned = 0;
         for ( usize i = 0; i < nw; ++i )
         {
             HANDLE h = CreateThread( nullptr, 0, fn, nullptr, 0, nullptr );
-            if ( !h ) break;
+            if ( !h )
+            {
+                InterlockedDecrement( &g_work.spawned );
+                continue;
+            }
             workers[spawned++] = h;
         }
         if ( spawned == 0 )
         {
+            g_work.spawned = 1;
             fn( nullptr );
             return;
         }
@@ -175,7 +212,7 @@ namespace estra::detail
 
     freeze_guard::freeze_guard( )
     {
-        if ( g_freeze_depth++ == 0 )
+        if ( InterlockedIncrement( reinterpret_cast<volatile long *>( &g_freeze_depth ) ) == 1 )
         {
             g_work.handles = g_handles;
             g_thread_count = enumerate_threads( g_handles, max_threads );
@@ -198,9 +235,9 @@ namespace estra::detail
 
     freeze_guard::~freeze_guard( )
     {
-        if ( --g_freeze_depth == 0 )
+        if ( InterlockedDecrement( reinterpret_cast<volatile long *>( &g_freeze_depth ) ) == 0 )
         {
-            swarm( resume_worker, static_cast<long>( g_thread_count ) );
+            resume_all( );
             g_thread_count = 0;
         }
     }

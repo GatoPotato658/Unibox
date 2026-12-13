@@ -71,4 +71,7 @@ namespace estra::detail
         void  *m_state{ nullptr };
         usize  m_state_size{ 0 };
     };
+
+    void freeze_set_batch( void ( *fn )( void ) );
+    void freeze_clear_batch( );
 }

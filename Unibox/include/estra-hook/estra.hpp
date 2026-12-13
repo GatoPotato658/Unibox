@@ -102,6 +102,8 @@ namespace estra
         void  unlink( );
         void  link( );
         bool  build( );
+        static void  batch_pull( );
+        static usize batch_all( bool enabling );
 
         u8   *m_target{ };
         u8   *m_destination{ };

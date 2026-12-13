@@ -177,6 +177,9 @@ namespace estra::detail
         }
         return true;
     }
+
+    void freeze_set_batch( void ( * )( void ) ) { }
+    void freeze_clear_batch( ) { }
 }
 
 #endif

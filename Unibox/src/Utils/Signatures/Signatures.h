@@ -15,6 +15,12 @@ public:
 	CSignature(const char* sDLLName, const char* sSignature, int8_t nOffset, const char* sName);
 
 	bool Initialize();
+	bool Scan();
+	void ReportFailure();
+	void ReportSlowScan();
+
+	double m_flScanMs = 0.0;
+	bool m_bScanOK = false;
 
 	inline uintptr_t operator()()
 	{

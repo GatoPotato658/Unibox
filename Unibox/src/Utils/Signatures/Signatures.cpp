@@ -7,6 +7,8 @@
 #include <string>
 #include <format>
 #include <vector>
+#include <atomic>
+#include <thread>
 
 static std::vector<CSignature*>& SignatureRegistry()
 {
@@ -25,17 +27,12 @@ CSignature::CSignature(const char* sDLLName, const char* sSignature, int8_t nOff
 	SignatureRegistry().push_back(this);
 }
 
-bool CSignature::Initialize()
+bool CSignature::Scan()
 {
 	m_dwVal = 0x0;
-	const auto Fail = [this]()
-	{
-		U::Core.AppendFailText(std::format("CSignature::Initialize() failed to initialize:\n  {}\n  {}\n  {}", m_sName ? m_sName : "", m_sDLLName ? m_sDLLName : "", m_sSignature ? m_sSignature : "").c_str());
-		return false;
-	};
-
+	m_flScanMs = 0.0;
 	if (!m_sDLLName || !m_sSignature)
-		return Fail();
+		return false;
 
 	const double flScanStart = SDK::InitNowMs();
 	const auto vModules = SplitModuleList(m_sDLLName);
@@ -46,20 +43,40 @@ bool CSignature::Initialize()
 		if (dwAddress)
 			break;
 	}
-	const double flScanMs = SDK::InitNowMs() - flScanStart;
-	if (flScanMs >= 20.0)
-		SDK::LogInitTiming(m_sName ? m_sName : "signature", flScanMs);
+	m_flScanMs = SDK::InitNowMs() - flScanStart;
 	if (!dwAddress)
-		return Fail();
+		return false;
 
 	uintptr_t dwValue = dwAddress;
 	if (!U::Memory.ApplySignedOffset(dwValue, m_nOffset))
-		return Fail();
+		return false;
 
 	if (!dwValue)
-		return Fail();
+		return false;
 
 	m_dwVal = dwValue;
+	return true;
+}
+
+void CSignature::ReportFailure()
+{
+	U::Core.AppendFailText(std::format("CSignature::Initialize() failed to initialize:\n  {}\n  {}\n  {}", m_sName ? m_sName : "", m_sDLLName ? m_sDLLName : "", m_sSignature ? m_sSignature : "").c_str());
+}
+
+void CSignature::ReportSlowScan()
+{
+	if (m_flScanMs >= 20.0)
+		SDK::LogInitTiming(m_sName ? m_sName : "signature", m_flScanMs);
+}
+
+bool CSignature::Initialize()
+{
+	if (!Scan())
+	{
+		ReportFailure();
+		return false;
+	}
+	ReportSlowScan();
 	return true;
 }
 
@@ -68,19 +85,52 @@ bool CSignatures::Initialize()
 	SDK::CInitTimingScope tTotal("Signatures.Initialize");
 
 	m_bFailed = false;
+
+	auto& vRegistry = SignatureRegistry();
+	const size_t uCount = vRegistry.size();
+
+	{
+		SDK::CInitTimingScope tScan("Signatures.Initialize scan");
+		std::atomic<size_t> uNext{ 0 };
+		const auto ScanWork = [&]()
+		{
+			for (;;)
+			{
+				const size_t i = uNext.fetch_add(1, std::memory_order_relaxed);
+				if (i >= uCount)
+					break;
+				if (CSignature* pSignature = vRegistry[i])
+					pSignature->m_bScanOK = pSignature->Scan();
+			}
+		};
+
+		const unsigned uHW = std::thread::hardware_concurrency();
+		const unsigned uWorkers = uHW > 2 ? uHW - 1 : 1;
+		std::vector<std::thread> vPool;
+		vPool.reserve(uWorkers);
+		for (unsigned i = 1; i < uWorkers; ++i)
+			vPool.emplace_back(ScanWork);
+		ScanWork();
+		for (auto& t : vPool)
+			t.join();
+	}
+
 	size_t uTotal = 0;
 	size_t uFailed = 0;
-	for (CSignature* pSignature : SignatureRegistry())
+	for (CSignature* pSignature : vRegistry)
 	{
 		if (!pSignature)
 			continue;
 
 		++uTotal;
-		if (!pSignature->Initialize())
+		if (!pSignature->m_bScanOK)
 		{
 			m_bFailed = true;
 			++uFailed;
+			pSignature->ReportFailure();
+			continue;
 		}
+		pSignature->ReportSlowScan();
 	}
 
 	if (uFailed)
