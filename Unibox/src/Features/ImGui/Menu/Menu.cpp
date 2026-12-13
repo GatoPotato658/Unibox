@@ -4314,15 +4314,21 @@ void CMenu::Render()
 
 		if (!DisabledVec.empty())
 		{
+			for (const auto& tLoc : DisabledLocVec)
+				SDK::Output("Menu", std::format("Leaked PushDisabled from {}:{}", tLoc.file_name(), tLoc.line()).c_str(), ERROR_COLOR, OUTPUT_MENU | OUTPUT_DEBUG);
 			IM_ASSERT_USER_ERROR(0, "Calling PopDisabled() too little times: stack overflow.");
 			Disabled = false;
 			DisabledVec.clear();
+			DisabledLocVec.clear();
 		}
 		if (!TransparentVec.empty())
 		{
+			for (const auto& tLoc : TransparentLocVec)
+				SDK::Output("Menu", std::format("Leaked PushTransparent from {}:{}", tLoc.file_name(), tLoc.line()).c_str(), ERROR_COLOR, OUTPUT_MENU | OUTPUT_DEBUG);
 			IM_ASSERT_USER_ERROR(0, "Calling PopTransparent() too little times: stack overflow.");
 			Transparent = false;
 			TransparentVec.clear();
+			TransparentLocVec.clear();
 		}
 	}
 	else

@@ -8,6 +8,7 @@
 #include <deque>
 #include <functional>
 #include <numeric>
+#include <source_location>
 #include <string_view>
 #include <tuple>
 
@@ -48,9 +49,11 @@ namespace ImGui
 	inline bool Hovered = false;
 
 	inline std::vector<bool> DisabledVec = {}, TransparentVec = {};
-	inline void PushDisabled(bool bDisabled)
+	inline std::vector<std::source_location> DisabledLocVec = {}, TransparentLocVec = {};
+	inline void PushDisabled(bool bDisabled, const std::source_location& tLoc = std::source_location::current())
 	{
 		DisabledVec.push_back(Disabled = bDisabled);
+		DisabledLocVec.push_back(tLoc);
 	}
 	inline void PopDisabled(int count = 1)
 	{
@@ -61,12 +64,16 @@ namespace ImGui
 			count = iSize;
 		}
 		for (int i = 0; i < count; i++)
+		{
 			DisabledVec.pop_back();
+			DisabledLocVec.pop_back();
+		}
 		Disabled = !DisabledVec.empty() ? DisabledVec.back() : false;
 	}
-	inline void PushTransparent(bool bTransparent, bool bPushAlpha = false)
+	inline void PushTransparent(bool bTransparent, bool bPushAlpha = false, const std::source_location& tLoc = std::source_location::current())
 	{
 		TransparentVec.push_back(Transparent = bTransparent);
+		TransparentLocVec.push_back(tLoc);
 
 		if (bPushAlpha)
 			PushStyleVar(ImGuiStyleVar_Alpha, !bTransparent ? 1.f : 0.5f);
@@ -80,7 +87,10 @@ namespace ImGui
 			count = iSize;
 		}
 		for (int i = 0; i < count; i++)
+		{
 			TransparentVec.pop_back();
+			TransparentLocVec.pop_back();
+		}
 		Transparent = !TransparentVec.empty() ? TransparentVec.back() : false;
 
 		if (iPopAlpha)

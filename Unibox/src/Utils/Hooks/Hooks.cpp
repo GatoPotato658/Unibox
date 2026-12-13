@@ -33,17 +33,11 @@ bool CHooks::Initialize()
 {
 	SDK::CInitTimingScope tTotal("Hooks.Initialize total");
 
-	if (m_bMinHookInitialized || m_bWndProcInstalled || m_bCleanupFailed)
+	if (m_bHooksCreated || m_bWndProcInstalled || m_bCleanupFailed)
 		return false;
 
 	m_bFailed = false;
 	m_bInitialized = false;
-	if (MH_Initialize() != MH_OK)
-	{
-		U::Core.AppendFailText("MinHook failed to initialize!");
-		return false;
-	}
-	m_bMinHookInitialized = true;
 
 #ifndef TEXTMODE
 	{
@@ -70,18 +64,27 @@ bool CHooks::Initialize()
 			const bool bOK = reinterpret_cast<bool(__cdecl*)()>(pHook->m_pInitFunc)();
 			m_bFailed = m_bFailed || !bOK;
 		}
+		m_bHooksCreated = true;
 	}
 
+	if (!m_bFailed)
 	{
-		SDK::CInitTimingScope tEnable("Hooks.Initialize MH_EnableHook");
-		if (!m_bFailed && MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
-			m_bFailed = true;
+		SDK::CInitTimingScope tEnable("Hooks.Initialize enable");
+		estra::inline_hook::enable_all();
+		for (CHook* pHook : HookRegistry())
+		{
+			if (pHook && pHook->m_Hook.valid() && !pHook->m_Hook.enabled())
+				m_bFailed = true;
+		}
 	}
 
 	if (m_bFailed)
 	{
-		if (MH_DisableHook(MH_ALL_HOOKS) != MH_OK)
-			m_bCleanupFailed = true;
+		for (CHook* pHook : HookRegistry())
+		{
+			if (pHook && pHook->m_Hook.enabled() && !pHook->Disable())
+				m_bCleanupFailed = true;
+		}
 		U::Core.AppendFailText("Hook initialization failed!");
 		Log::Error("hooks", "Hook initialization failed ({} registered)", HookRegistry().size());
 		return false;
@@ -94,14 +97,22 @@ bool CHooks::Initialize()
 
 bool CHooks::Unload()
 {
-	if (!m_bMinHookInitialized && !m_bWndProcInstalled && !m_bWndProcMayBeChained)
+	if (!m_bHooksCreated && !m_bWndProcInstalled && !m_bWndProcMayBeChained)
 		return !m_bCleanupFailed;
 
 	const bool bPreviouslyFailed = m_bCleanupFailed;
 	m_bFailed = false;
 	m_bInitialized = false;
-	if (m_bMinHookInitialized && MH_DisableHook(MH_ALL_HOOKS) != MH_OK)
-		m_bFailed = true;
+	if (m_bHooksCreated)
+	{
+		estra::inline_hook::disable_all();
+		for (CHook* pHook : HookRegistry())
+		{
+			if (pHook && pHook->m_Hook.enabled())
+				m_bFailed = true;
+		}
+		m_bHooksCreated = false;
+	}
 #ifndef TEXTMODE
 	if (m_bWndProcInstalled || m_bWndProcMayBeChained)
 	{
@@ -134,18 +145,10 @@ bool CHooks::Unload()
 		return false;
 	}
 
-	if (m_bMinHookInitialized)
-	{
-		if (MH_Uninitialize() == MH_OK)
-			m_bMinHookInitialized = false;
-		else
-			m_bFailed = true;
-	}
-
-	if (bPreviouslyFailed || m_bFailed || m_bMinHookInitialized || m_bWndProcInstalled || m_bWndProcMayBeChained)
+	if (bPreviouslyFailed || m_bFailed || m_bHooksCreated || m_bWndProcInstalled || m_bWndProcMayBeChained)
 	{
 		m_bCleanupFailed = true;
-		U::Core.AppendFailText("MinHook failed to unload all hooks!");
+		U::Core.AppendFailText("Failed to unload all hooks!");
 		Log::Error("hooks", "Failed to unload hooks");
 		return false;
 	}

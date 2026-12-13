@@ -13,39 +13,6 @@ BytePatch::BytePatch(const char* sModule, const char* sSignature, int iOffset, c
 
 	m_vPatch = U::Memory.PatternToByte(sPatch);
 	m_iSize = m_vPatch.size();
-	m_vOriginal.resize(m_iSize);
-}
-
-BytePatch::EWriteResult BytePatch::Write(const std::vector<byte>& vBytes)
-{
-	if (!m_pAddress || !m_iSize || vBytes.size() != m_iSize)
-		return EWriteResult::Failed;
-
-	DWORD flOldProtect;
-	if (!VirtualProtect(m_pAddress, m_iSize, PAGE_EXECUTE_READWRITE, &flOldProtect))
-		return EWriteResult::Failed;
-
-	std::vector<byte> vPrevious(m_iSize);
-	std::memcpy(vPrevious.data(), m_pAddress, m_iSize);
-	std::memcpy(m_pAddress, vBytes.data(), m_iSize);
-	const auto bFlushed = FlushInstructionCache(GetCurrentProcess(), m_pAddress, m_iSize) != FALSE;
-	DWORD flRestoredProtect;
-	const auto bRestored = VirtualProtect(m_pAddress, m_iSize, flOldProtect, &flRestoredProtect) != FALSE;
-	if (bFlushed && bRestored)
-		return EWriteResult::Applied;
-
-	DWORD flRollbackProtect;
-	bool bRestoredBytes = false;
-	if (VirtualProtect(m_pAddress, m_iSize, PAGE_EXECUTE_READWRITE, &flRollbackProtect))
-	{
-		std::memcpy(m_pAddress, vPrevious.data(), m_iSize);
-		FlushInstructionCache(GetCurrentProcess(), m_pAddress, m_iSize);
-		DWORD flRollbackRestoredProtect;
-		VirtualProtect(m_pAddress, m_iSize, flOldProtect, &flRollbackRestoredProtect);
-		bRestoredBytes = std::memcmp(m_pAddress, vPrevious.data(), m_iSize) == 0;
-	}
-
-	return bRestoredBytes ? EWriteResult::RolledBack : EWriteResult::Applied;
 }
 
 bool BytePatch::Initialize()
@@ -93,16 +60,8 @@ bool BytePatch::Initialize()
 		|| m_iSize > tMemoryInfo.RegionSize - (uPatchAddress - uRegionBase))
 		return Fail();
 
-	DWORD flOldProtect;
-	if (!VirtualProtect(m_pAddress, m_iSize, PAGE_EXECUTE_READWRITE, &flOldProtect))
-		return Fail();
-
-	std::memcpy(m_vOriginal.data(), m_pAddress, m_iSize);
-	DWORD flRestoredProtect;
-	if (!VirtualProtect(m_pAddress, m_iSize, flOldProtect, &flRestoredProtect))
-		return Fail();
-
-	if (Write(m_vPatch) != EWriteResult::Applied)
+	m_Hook = estra::byte_patch::create(m_pAddress, m_vPatch.data(), m_iSize);
+	if (!m_Hook.valid() || !m_Hook.enable())
 		return Fail();
 
 	return m_bIsPatched = true;
@@ -113,7 +72,7 @@ void BytePatch::Unload()
 	if (!m_bIsPatched)
 		return;
 
-	if (Write(m_vOriginal) == EWriteResult::Applied)
+	if (m_Hook.disable())
 		m_bIsPatched = false;
 	else
 		U::Core.AppendFailText(std::format("BytePatch::Unload() failed to unload:\n  {}\n  {}", m_sModule ? m_sModule : "", m_sSignature ? m_sSignature : "").c_str());
@@ -123,16 +82,15 @@ void BytePatch::Unload()
 
 bool CBytePatches::Initialize()
 {
-	m_vPatches = {
-		BytePatch("engine.dll", "83 78 58 00 4C 89 74 24 48 0F 84 ? ? ? ? 48 8B 01 FF 90 98 04 00 00 4C 8B F0 48 85 C0 0F 84", 0x9, "90 E9"),
-		BytePatch("engine.dll", "0F 87 ? ? ? ? 4A 63 84 2F", 0x0, "90 90 90 90 90 90"), // skybox fix
-		BytePatch("vguimatsurface.dll", "66 83 FE ? 0F 84", 0x0, "66 83 FE 00"), // include '&' in text size
+	m_vPatches.reserve(6);
+	m_vPatches.emplace_back("engine.dll", "83 78 58 00 4C 89 74 24 48 0F 84 ? ? ? ? 48 8B 01 FF 90 98 04 00 00 4C 8B F0 48 85 C0 0F 84", 0x9, "90 E9");
+	m_vPatches.emplace_back("engine.dll", "0F 87 ? ? ? ? 4A 63 84 2F", 0x0, "90 90 90 90 90 90"); // skybox fix
+	m_vPatches.emplace_back("vguimatsurface.dll", "66 83 FE ? 0F 84", 0x0, "66 83 FE 00"); // include '&' in text size
 
-		BytePatch("client.dll", "40 53 48 81 EC ? ? ? ? 0F B7 DA", 0xe8, "A7"),
-		// Removes loadout switch delay
-		BytePatch("client.dll", "76 ? 48 8D 0D ? ? ? ? FF 15 ? ? ? ? 32 C0", 0x0, "EB"),
-		BytePatch("client.dll", "80 7C 24 20 7B 0F 85 ? ? ? ? 48 8B C8 E8", 0x5, "75 0C 90 90 90 90"),
-	};
+	m_vPatches.emplace_back("client.dll", "40 53 48 81 EC ? ? ? ? 0F B7 DA", 0xe8, "A7");
+	// Removes loadout switch delay
+	m_vPatches.emplace_back("client.dll", "76 ? 48 8D 0D ? ? ? ? FF 15 ? ? ? ? 32 C0", 0x0, "EB");
+	m_vPatches.emplace_back("client.dll", "80 7C 24 20 7B 0F 85 ? ? ? ? 48 8B C8 E8", 0x5, "75 0C 90 90 90 90");
 
 	bool bFail = false;
 	for (auto& tPatch : m_vPatches)

@@ -152,7 +152,8 @@ void CSpectatorList::Draw()
 	if (flAnim < 1.0f)
 		iWindowFlags |= ImGuiWindowFlags_NoInputs;
 
-	if (Begin("Spectators", nullptr, iWindowFlags))
+	const bool bBegun = Begin("Spectators", nullptr, iWindowFlags);
+	if (bBegun)
 	{
 		const ImVec2 vWindowPos = GetWindowPos();
 
@@ -161,8 +162,6 @@ void CSpectatorList::Draw()
 		if (flAnim >= 1.0f)
 		{
 			tDragBox.x = vWindowPos.x; tDragBox.y = vWindowPos.y; tOld = tDragBox;
-			if (F::Menu.m_bIsOpen)
-				FSet(Vars::Menu::SpectatorsDisplay, tDragBox);
 		}
 
 		ImDrawList* pDrawList = GetWindowDrawList();
@@ -190,13 +189,15 @@ void CSpectatorList::Draw()
 			i++;
 		}
 
-		End();
+	}
+	End();
 
-		if (flAnim < 1.0f)
-		{
-			if (ImGuiWindow* pWindow = FindWindowByName("Spectators"))
-				TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
-		}
+	if (bBegun && flAnim < 1.0f)
+	{
+		if (ImGuiWindow* pWindow = FindWindowByName("Spectators"))
+			TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
 	}
 	PopStyleVar();
+	if (F::Menu.m_bIsOpen)
+		FSet(Vars::Menu::SpectatorsDisplay, tDragBox);
 }

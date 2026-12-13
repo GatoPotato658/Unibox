@@ -1,6 +1,6 @@
 #pragma once
 #include "../Macros/Macros.h"
-#include <MinHook/MinHook.h>
+#include <estra/estra.hpp>
 #include <atomic>
 #include <chrono>
 #include <string>
@@ -44,14 +44,22 @@ public:
 	std::string m_sName;
 	void* m_pOriginal = nullptr;
 	void* m_pInitFunc = nullptr;
+	estra::inline_hook m_Hook;
 
 public:
 	CHook(const std::string& sName, void* pInitFunc);
 
-	inline MH_STATUS Create(void* pSrc, void* pDst)
+	inline bool Create(void* pSrc, void* pDst)
 	{
 		m_pOriginal = nullptr;
-		return MH_CreateHook(pSrc, pDst, &m_pOriginal);
+		m_Hook = estra::inline_hook::create(pSrc, pDst, estra::flag_start_disabled);
+		m_pOriginal = m_Hook.original<void*>();
+		return m_Hook.valid() && m_pOriginal != nullptr;
+	}
+
+	inline bool Disable()
+	{
+		return m_Hook.disable();
 	}
 
 	template <typename T>
@@ -74,7 +82,7 @@ namespace Hooks \
 } \
 bool Hooks::name::Init() \
 { \
-	if (const auto pAddress = reinterpret_cast<void*>(address); pAddress && Hook.Create(pAddress, Func) == MH_OK && Hook.m_pOriginal) \
+	if (const auto pAddress = reinterpret_cast<void*>(address); pAddress && Hook.Create(pAddress, Func) && Hook.m_pOriginal) \
 		return true; \
 	SDK::Output("unibox", std::format("Failed to initialize hook: {}", #name).c_str(), { 255, 150, 175, 255 }, OUTPUT_CONSOLE | OUTPUT_DEBUG); \
 	return false; \
@@ -111,7 +119,7 @@ class CHooks
 private:
 	bool m_bFailed = false;
 	bool m_bInitialized = false;
-	bool m_bMinHookInitialized = false;
+	bool m_bHooksCreated = false;
 	bool m_bWndProcInstalled = false;
 	bool m_bWndProcMayBeChained = false;
 	bool m_bCleanupFailed = false;
@@ -119,7 +127,7 @@ private:
 public:
 	bool Initialize();
 	bool Unload();
-	bool IsInitialized() const { return m_bInitialized || m_bMinHookInitialized || m_bWndProcInstalled || m_bWndProcMayBeChained; }
+	bool IsInitialized() const { return m_bInitialized || m_bHooksCreated || m_bWndProcInstalled || m_bWndProcMayBeChained; }
 	CHook* Get(const std::string& sName) const;
 };
 
