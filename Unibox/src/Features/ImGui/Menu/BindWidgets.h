@@ -360,14 +360,17 @@ namespace ImGui
 		const char* sFormat = sFormatOverride ? sFormatOverride : tSliderVar.m_sExtra;
 
 		auto bVal = FGet(tToggleVar, true);
+		const bool bTogglePushedDisabled = bPushedDisabled, bTogglePushedTransparent = bPushedTransparent;
 		auto tSliderVal = FGet(tSliderVar, true);
 		bool bHovered = false;
 
 		const char* sLabel = tToggleVar.m_vNames.front();
 		bool bReturn = FToggleSlider(std::format("{}## {}", sLabel, tToggleVar.Name()).c_str(), &bVal, &tSliderVal, tMin, tMax, tStep, sFormat, iToggleFlags, iSliderFlags, &bHovered);
 
-		FSet(tToggleVar, bVal);
 		FSet(tSliderVar, tSliderVal);
+		bPushedDisabled = bTogglePushedDisabled;
+		bPushedTransparent = bTogglePushedTransparent;
+		FSet(tToggleVar, bVal);
 
 		if (pHovered)
 			*pHovered = bHovered;

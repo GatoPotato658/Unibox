@@ -1,3 +1,4 @@
+# Python 3; offline Source asset tooling; MDL v48, VVD v4, VTX v7.
 import argparse
 from collections import Counter, defaultdict
 from math import dist, isfinite
@@ -9,6 +10,7 @@ VTX_HEADER = Struct('<iiHHiiiiii')
 VTX_BODY = Struct('<ii')
 VTX_MODEL = Struct('<ii')
 VTX_LOD = Struct('<iif')
+VTX_SWITCH_POINT = Struct('<f')
 VTX_MESH = Struct('<iiB')
 VTX_GROUP = Struct('<iiiiiiB')
 VTX_STRIP = Struct('<iiiihBii')
@@ -89,19 +91,23 @@ def simplify(triangles, positions, bones, target, keep_boundaries):
         shared = incident[a] & incident[b]
         if not 1 <= len(shared) <= 2 or len(faces) - len(shared) < target:
             continue
-        neighbors_a = {vertex for idx in incident[a] for vertex in faces[idx]}
-        neighbors_b = {vertex for idx in incident[b] for vertex in faces[idx]}
-        opposite = {vertex for idx in shared for vertex in faces[idx]}
-        if neighbors_a & neighbors_b != opposite or (a in boundary and b in boundary):
-            continue
         if b in boundary or (a not in boundary and len(incident[a]) < len(incident[b])):
             a, b = b, a
-        rewrites = {idx: tuple(a if vertex == b else vertex for vertex in faces[idx])
-                    for idx in incident[b] - shared}
-        existing = {frozenset(faces[idx]) for idx in incident[a] - shared}
-        replacement = {frozenset(face) for face in rewrites.values()}
-        if existing & replacement or len(replacement) != len(rewrites):
+        remaining = incident[b] - shared
+        opposite = {vertex for idx in shared for vertex in faces[idx]}
+        if any(not incident[a].isdisjoint(incident[vertex])
+               for idx in remaining for vertex in faces[idx] if vertex not in opposite):
             continue
+        rewrites = {idx: tuple(a if vertex == b else vertex for vertex in faces[idx])
+                    for idx in remaining}
+        if len({frozenset(face) for face in rewrites.values()}) != len(rewrites):
+            continue
+        # After the link check only the two opposite vertices can form a duplicate.
+        if len(opposite) == 4 and rewrites:
+            u, v = opposite - {a, b}
+            common = incident[u] & incident[v]
+            if not common.isdisjoint(incident[a]) and not common.isdisjoint(incident[b]):
+                continue
         if any(sum(old * new for old, new in zip(normal(faces[idx], positions), normal(face, positions))) <= 0
                for idx, face in rewrites.items()):
             continue
@@ -216,13 +222,24 @@ def reserve(data, size):
     return offset
 
 
+def checked_switch_point(value):
+    try:
+        rounded, = VTX_SWITCH_POINT.unpack(VTX_SWITCH_POINT.pack(value))
+    except OverflowError:
+        rounded = 0.0
+    if not isfinite(rounded) or rounded <= 0:
+        raise ValueError('LOD switch point must round to a positive, finite float32')
+    return rounded
+
+
 def append_lod(mdl, vvd, vtx, simplified, distance):
+    distance = checked_switch_point(distance)
     lod_count, material_offset, body_count, body_offset = unpack('<iiii', vtx, 20)
     vvd_lod_count, = unpack('<i', vvd, 12)
     if lod_count != 1 or vvd_lod_count != 1:
         raise ValueError('Appending requires an input model with exactly one LOD')
 
-    material_count, replacements = VTX_MATERIAL_REPLACEMENTS.unpack_from(vtx, material_offset)
+    material_count, replacements = unpack(VTX_MATERIAL_REPLACEMENTS.format, vtx, material_offset)
     table(vtx, material_offset + replacements, material_count, 6)
     result = bytearray(vtx[:VTX_HEADER.size])
     new_materials = reserve(result, 2 * VTX_MATERIAL_REPLACEMENTS.size)
@@ -313,8 +330,13 @@ def main():
     args = parser.parse_args()
     if not 0 < args.ratio < 1:
         parser.error('--ratio must be between 0 and 1, exclusive')
-    if args.append_lod is not None and (args.lod is not None or not isfinite(args.append_lod) or args.append_lod <= 0):
-        parser.error('--append-lod requires a positive finite switch point and cannot be combined with --lod')
+    if args.append_lod is not None:
+        if args.lod is not None:
+            parser.error('--append-lod cannot be combined with --lod')
+        try:
+            args.append_lod = checked_switch_point(args.append_lod)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.model.suffix.lower() != '.mdl' or (args.output and args.append_lod is None and not args.output.name.lower().endswith('.dx90.vtx')):
         parser.error('Expected a .mdl input and a .dx90.vtx output')
     try:

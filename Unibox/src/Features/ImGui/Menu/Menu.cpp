@@ -3803,7 +3803,6 @@ void CMenu::AddDraggable(const char* sLabel, ConfigVar<DragBox_t>& tVar, bool bS
 		{
 			tDragBox.x = vWindowPos.x + vSize.x / 2, tDragBox.y = vWindowPos.y;
 			tStorage = { tDragBox, vSize };
-			FSet(tVar, tDragBox);
 		}
 
 		ImFont* pFont = F::Render.FontRegular;
@@ -3820,6 +3819,7 @@ void CMenu::AddDraggable(const char* sLabel, ConfigVar<DragBox_t>& tVar, bool bS
 	}
 	PopStyleVar(3);
 	PopStyleColor();
+	FSet(tVar, tDragBox);
 }
 
 struct WindowBoxStorage_t
@@ -3871,7 +3871,6 @@ void CMenu::AddResizableDraggable(const char* sLabel, ConfigVar<WindowBox_t>& tV
 			tWindowBox.w = vWinSize.x, tWindowBox.h = vWinSize.y;
 			tWindowBox.x = vWindowPos.x + tWindowBox.w / 2, tWindowBox.y = vWindowPos.y;
 			tStorage = { tWindowBox, Vars::Menu::Scale.Value };
-			FSet(tVar, tWindowBox);
 		}
 
 		const ImVec2 vLabelSize = FCalcTextSize(sLabel);
@@ -3886,6 +3885,7 @@ void CMenu::AddResizableDraggable(const char* sLabel, ConfigVar<WindowBox_t>& tV
 	}
 	PopStyleVar(2);
 	PopStyleColor();
+	FSet(tVar, tWindowBox);
 }
 
 struct BindInfo_t
@@ -4061,8 +4061,6 @@ void CMenu::DrawBinds()
 		if (flAnim >= 1.0f)
 		{
 			tDragBox.x = vWindowPos.x; tDragBox.y = vWindowPos.y; tOld = tDragBox;
-			if (m_bIsOpen)
-				FSet(Vars::Menu::BindsDisplay, tDragBox);
 		}
 
 		ImDrawList* pDrawList = GetWindowDrawList();
@@ -4132,6 +4130,8 @@ void CMenu::DrawBinds()
 			TransformWindowDrawList(pWindow, flAnim, bOpening, GetIO().DisplaySize);
 	}
 	PopStyleVar();
+	if (m_bIsOpen)
+		FSet(Vars::Menu::BindsDisplay, tDragBox);
 }
 #pragma endregion
 
