@@ -341,10 +341,13 @@ static inline int ArmTicks(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 
 	static auto tf_grenadelauncher_livetime = H::ConVars.FindVar("tf_grenadelauncher_livetime");
 	float flLiveTime = SDK::AttribHookValue(tf_grenadelauncher_livetime->GetFloat(), "sticky_arm_time", pWeapon);
-	if (pLocal->InCond(TF_COND_RUNE_HASTE))
-		flLiveTime *= 0.5f;
-	else if (pLocal->InCond(TF_COND_RUNE_KING) || pLocal->InCond(TF_COND_KING_BUFFED))
-		flLiveTime *= 0.75f;
+	if (auto pRules = I::TFGameRules(); pRules && pRules->m_bPowerupMode())
+	{
+		if (pLocal->InCond(TF_COND_RUNE_HASTE))
+			flLiveTime *= 0.5f;
+		else if (pLocal->InCond(TF_COND_RUNE_KING) || pLocal->InCond(TF_COND_KING_BUFFED))
+			flLiveTime *= 0.75f;
+	}
 
 	return int(flLiveTime / TICK_INTERVAL) + 1;
 }
@@ -666,7 +669,7 @@ Splashes_t CAimbotProjectile::GetSplashes()
 static inline std::vector<Vec3> ComputePoints(float flRadius, int iSamples)
 {
 	std::vector<Vec3> vPoints = { { Vec3(0.f, 0.f, -1.f) * flRadius } };
-	if (!iSamples)
+	if (iSamples <= 0)
 		return vPoints;
 
 	vPoints.reserve(iSamples + 1);
@@ -678,8 +681,8 @@ static inline std::vector<Vec3> ComputePoints(float flRadius, int iSamples)
 	for (int n = 0; n < iSamples; n++)
 	{
 		float t = a * n;
-		float y = 1 - (n / (iSamples - 1.f)) * 2;
-		float r = sqrtf(1 - powf(y, 2));
+		float y = iSamples == 1 ? 0.f : 1 - (n / (iSamples - 1.f)) * 2;
+		float r = sqrtf(std::max(0.f, 1.f - y * y));
 		float x = cosf(t) * r;
 		float z = sinf(t) * r;
 
@@ -1324,10 +1327,42 @@ public:
 	CBaseEntity* m_pTarget;
 };
 
+static constexpr float flClearanceMargin = 0.125f;
+
+static Vec3 FlightTraceHull(const Vec3* pPath, int iTicks, const Vec3& vEnd, const Vec3& vHull)
+{
+	const Vec3 vStep = (vEnd - pPath[0]) / float(iTicks);
+	Vec3 vDeviation = {};
+	for (int i = 1; i < iTicks; ++i)
+	{
+		const Vec3 vDelta = (pPath[i] - pPath[0]) - vStep * float(i);
+		vDeviation = vDeviation.Max(vDelta).Max(-vDelta);
+	}
+	return vHull + vDeviation + Vec3::Get(flClearanceMargin + DIST_EPSILON);
+}
+
+static int AdvanceClearFlight(ProjectileInfo& tProjInfo, int iTicks, int nMask, CTraceFilterCollideable& filter)
+{
+	const auto tStart = F::ProjSim.m_tObj;
+	const size_t iStart = tProjInfo.m_vPath.size();
+	for (int i = 0; i < iTicks; ++i)
+		F::ProjSim.RunTick(tProjInfo);
+	const Vec3 vEnd = F::ProjSim.GetOrigin();
+	const Vec3 vHull = FlightTraceHull(tProjInfo.m_vPath.data() + iStart, iTicks, vEnd, tProjInfo.m_vHull);
+	CGameTrace trace = {};
+	SDK::TraceHull(tStart.m_vOrigin, vEnd, -vHull, vHull, nMask, &filter, &trace);
+	if (!trace.DidHit())
+		return iTicks;
+
+	F::ProjSim.m_tObj = tStart;
+	tProjInfo.m_vPath.resize(iStart);
+	return 0;
+}
+
 static bool TraceProjectileClearance(const Vec3& vStart, const Vec3& vEnd, const Vec3& vHull, int nMask,
 	CTraceFilterProjectileClearance& filter, const CGameTrace& impact, bool& bFinished)
 {
-	const Vec3 vMargin = Vec3::Get(0.125f);
+	const Vec3 vMargin = Vec3::Get(flClearanceMargin);
 	const Vec3 vClearanceHull = vHull + vMargin;
 	CGameTrace trace = {};
 	SDK::TraceHull(vStart, vEnd, -vClearanceHull, vClearanceHull, nMask, &filter, &trace);
@@ -1368,6 +1403,7 @@ static inline void HandleFace(Face_t& tFace, const FacePlan_t& tPlan, std::vecto
 	}
 
 	std::vector<Vec3> vCandidates;
+	vCandidates.reserve(iBudget);
 	auto fCandidate = [&](const Vec3& vPoint)
 	{
 		if (int(vCandidates.size()) >= iBudget)
@@ -1456,7 +1492,8 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 	vSplashPoints.clear();
 
 	m_tInfo.m_pTarget->m_vPos = vOrigin;
-	const Vec3 vTargetSpot = IsSplashJar(m_tInfo) ? vOrigin : vOrigin + m_tInfo.m_vTargetEye;
+	const bool bJar = IsSplashJar(m_tInfo);
+	const Vec3 vTargetSpot = bJar ? vOrigin : vOrigin + m_tInfo.m_vTargetEye;
 	const Vec3 vTargetCenter = vOrigin + m_tInfo.m_pTarget->m_pEntity->GetOffset() / 2;
 	const float flRadius = m_tInfo.m_flRadius + m_tInfo.m_pTarget->m_pEntity->GetSize().Length() / 2;
 	const bool bAirSplash = AirSplash(m_tInfo.m_pWeapon, m_tInfo);
@@ -1491,7 +1528,7 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 	std::vector<Face_t> vFaces = {};
 	std::vector<FacePlan_t> vPlans = {};
 	if (float flDensity = !m_tInfo.m_flGravity ? Vars::Aimbot::Projectile::SplashDensityDirect.Value : Vars::Aimbot::Projectile::SplashDensityArc.Value;
-		bFace && flDensity)
+		bFace && flDensity && !m_tInfo.m_bAirOnly)
 	{
 		Vec3 vMins = vTargetCenter - flRadius, vMaxs = vTargetCenter + flRadius;
 
@@ -1542,12 +1579,11 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 	}
 
 	const int iSphere = int(vSphere.size()), iJobs = iSphere + int(vFaceJobs.size());
-	std::vector<std::vector<SplashTrace_t>> vOutputs(iJobs);
+	std::vector<SplashTrace_t> vOutput;
+	vOutput.reserve(iJobs);
 
 	auto fJob = [&](int iIndex, int)
 		{
-			auto& vOutput = vOutputs[iIndex];
-			SplashRandom_t tRandom = { std::default_random_engine(0x9E3779B9u + uint32_t(iIndex)) };
 			CGameTrace trace = {};
 			CTraceFilterWorldAndPropsOnly filter = {};
 
@@ -1573,32 +1609,37 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 				{
 					if (bAirSplash && !trace.DidHit())
 					{
-						if (!Vars::Aimbot::Projectile::SplashAirCount.Value)
+						const int iCount = Vars::Aimbot::Projectile::SplashAirCount.Value;
+						if (!iCount)
+						{
+							SplashRandom_t tRandom = { std::default_random_engine(0x9E3779B9u + uint32_t(iIndex)) };
 							vOutput.push_back({ { vSphere[iIndex] * tRandom.Float() + vTargetCenter, PointTypeEnum::Air } });
-						else for (float r = 1; r < Vars::Aimbot::Projectile::SplashAirCount.Value; r++)
-							vOutput.push_back({ { vSphere[iIndex] * r / Vars::Aimbot::Projectile::SplashAirCount.Value + vTargetCenter, PointTypeEnum::Air } });
+						}
+						else if (iCount == 1)
+							vOutput.push_back({ { vSphere[iIndex] * 0.5f + vTargetCenter, PointTypeEnum::Air } });
+						else for (int r = 1; r < iCount; ++r)
+							vOutput.push_back({ { vSphere[iIndex] * (float(r) / iCount) + vTargetCenter, PointTypeEnum::Air } });
 					}
-					return bFace && iIndex || !trace.DidHit();
+					return m_tInfo.m_bAirOnly || (bFace && iIndex) || !trace.DidHit();
 				};
 
-			HandleTrace(vPoint, vOutput, IsSplashJar(m_tInfo) ? vTargetCenter : vTargetSpot, m_tInfo, fCheckPointTrace, fCheckPointAir, trace, filter);
+			HandleTrace(vPoint, vOutput, bJar ? vTargetCenter : vTargetSpot, m_tInfo, fCheckPointTrace, fCheckPointAir, trace, filter);
 		};
 
 	for (int i = 0; i < iJobs; i++)
 		fJob(i, 0);
 
-	for (auto& vOutput : vOutputs)
+	vSplashPoints.reserve(vOutput.size());
+	for (const auto& tTrace : vOutput)
 	{
-		for (auto& tTrace : vOutput)
-		{
-			if (!tTrace.m_pEntity || tTrace.m_pEntity->entindex() == 0 || tTrace.m_pEntity->GetAbsVelocity().IsZero())
-				vSplashPoints.push_back(tTrace.m_tSetup);
-		}
+		if (!tTrace.m_pEntity || tTrace.m_pEntity->entindex() == 0 || tTrace.m_pEntity->GetAbsVelocity().IsZero())
+			vSplashPoints.push_back(tTrace.m_tSetup);
 	}
 
 	if (vSplashPoints.size() > 1)
 		std::shuffle(vSplashPoints.begin() + 1, vSplashPoints.end(), SDK::Random);
-	AddBrushSeamSplashPoints(m_tInfo, vOrigin, vSplashPoints);
+	if (!m_tInfo.m_bAirOnly)
+		AddBrushSeamSplashPoints(m_tInfo, vOrigin, vSplashPoints);
 	PROJ_COUNT_N(SplashSetupPoints, int64_t(vSplashPoints.size()));
 
 #ifdef SPLASH_DEBUG3
@@ -1610,8 +1651,7 @@ void CAimbotProjectile::SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& v
 static float SplashRadiusSqr(const Info_t& tInfo, uint8_t iType, int iSimTime)
 {
 	float flRadius = tInfo.m_flRadius;
-	if (iType == PointTypeEnum::Air && !tInfo.m_pProjectile && tInfo.m_pWeapon->GetWeaponID() == TF_WEAPON_PIPEBOMBLAUNCHER
-		&& (Vars::Aimbot::Projectile::Modifiers.Value & Vars::Aimbot::Projectile::ModifiersEnum::AirSplash))
+	if (iType == PointTypeEnum::Air && tInfo.m_bStickyRadiusRamp)
 	{
 		static auto tf_grenadelauncher_livetime = H::ConVars.FindVar("tf_grenadelauncher_livetime");
 		static auto tf_sticky_radius_ramp_time = H::ConVars.FindVar("tf_sticky_radius_ramp_time");
@@ -1624,7 +1664,7 @@ static float SplashRadiusSqr(const Info_t& tInfo, uint8_t iType, int iSimTime)
 
 static bool ValidateSplashImpact(const Info_t& tInfo, const Vec3& vPosition, const Vec3& vNormal, const Vec3& vTargetOrigin, uint8_t iType, int iSimTime)
 {
-	const Vec3 vExplosion = vPosition + vNormal * tInfo.m_flNormalOffset;
+	const Vec3 vExplosion = iType == PointTypeEnum::Air ? vPosition : vPosition + vNormal * tInfo.m_flNormalOffset;
 	const auto& tTarget = *tInfo.m_pTarget;
 	auto pEntity = tTarget.m_pEntity;
 	const Vec3 vShifted = vExplosion + pEntity->GetAbsOrigin() - vTargetOrigin;
@@ -1660,7 +1700,7 @@ static bool ValidSplashSurface(const Info_t& tInfo, const CGameTrace& trace)
 	return trace.m_pEnt && (trace.m_pEnt->entindex() == 0 || trace.m_pEnt->GetClassID() == ETFClassID::CDynamicProp);
 }
 
-void CAimbotProjectile::GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>& vSplashPoints, int iSimTime, uint8_t iFlags, bool bFirst, float flLowestDistance, std::vector<SplashCandidate_t>& vOut)
+void CAimbotProjectile::GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>& vSplashPoints, int iSimTime, uint8_t iFlags, bool bFirst, float flLowestDistance, std::vector<SplashCandidate_t>& vOut, SplashRanking_t* pRanked)
 {
 	PROJ_ZONE(SplashPoints);
 
@@ -1671,86 +1711,82 @@ void CAimbotProjectile::GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>
 	const float flRadiusSqr = SplashRadiusSqr(m_tInfo, PointTypeEnum::Geometry, iSimTime);
 	const float flRadiusAirSqr = SplashRadiusSqr(m_tInfo, PointTypeEnum::Air, iSimTime);
 	bool bLob = iFlags & CalculateFlagsEnum::LobAngle;
-	int iTolerance = m_tInfo.m_bIgnoreTiming && bLob ? std::numeric_limits<int>::max() : m_tInfo.m_iArmTime ? -1 : 0;
+	const bool bIgnoreTiming = m_tInfo.m_bIgnoreTiming && bLob;
 	int iLimit = !bFirst ? m_tInfo.m_iSplashRestrict : std::max(m_tInfo.m_iSplashRestrict, Vars::Aimbot::Projectile::SplashRestrictFirst.Value);
-	bool bSort = !bLob || !m_tInfo.m_bIgnoreTiming;
-	int iSeamCount = 0;
-
-	for (int i = 0, n = int(vSplashPoints.size()); i < n; i++)
-	{
-		const auto& tPoint = vSplashPoints[i];
-		int iTimeTo = tPoint.m_iFirstTimeTicks;
-		bool bReachable = iTolerance != -1 ? abs(iTimeTo - iSimTime) <= iTolerance : iTimeTo <= iSimTime;
-		if (!bReachable)
-			continue;
-
-			const Vec3 vCandidatePoint = tPoint.m_bSeam
-				? tPoint.m_vPoint + tPoint.m_vSeamNormal * s_flSplashNearPush
-				: tPoint.m_vPoint;
-			float flDistSqr = vCandidatePoint.DistToSqr(vOrigin);
-		if (flDistSqr > flLowestDistance)
-			continue;
-
-		vOut.push_back({ i, flDistSqr });
-		if (tPoint.m_bSeam)
-			++iSeamCount;
-	}
-	if (vOut.empty())
+	const bool bSort = !bIgnoreTiming;
+	if (iLimit <= 0 || iSimTime < m_tInfo.m_iArmTime)
 		return;
-	const int iSeamLimit = std::min(iSeamCount, iLimit);
-	const int iTotalLimit = iLimit + iSeamLimit;
-
-	if (bSort)
+	auto fReachable = [&](const Point_t& tPoint)
 	{
-		std::vector<SplashCandidate_t> vNormal, vSeam;
-		vNormal.reserve(vOut.size() - iSeamCount);
-		vSeam.reserve(iSeamCount);
-		for (const auto& tCandidate : vOut)
-			(vSplashPoints[size_t(tCandidate.m_iIndex)].m_bSeam ? vSeam : vNormal).push_back(tCandidate);
-		auto fCmp = [&](const SplashCandidate_t& a, const SplashCandidate_t& b) -> bool
+		const bool bPersistent = m_tInfo.m_iArmTime && tPoint.m_iType == PointTypeEnum::Geometry;
+		return bIgnoreTiming || (bPersistent ? tPoint.m_iFlightTicks <= iSimTime : tPoint.m_iFlightTicks == iSimTime);
+	};
+	auto fCmp = [&](const SplashCandidate_t& a, const SplashCandidate_t& b)
+	{
+		const auto& tPointA = vSplashPoints[a.m_iIndex];
+		const auto& tPointB = vSplashPoints[b.m_iIndex];
+		if (tPointA.m_bSeamBlocked != tPointB.m_bSeamBlocked)
+			return !tPointA.m_bSeamBlocked;
+		return a.m_flDistSqr != b.m_flDistSqr ? a.m_flDistSqr < b.m_flDistSqr : a.m_iIndex < b.m_iIndex;
+	};
+	auto& vPool = pRanked ? pRanked->m_vPoints : vOut;
+	bool bHasSeams = pRanked && pRanked->m_bHasSeams;
+	if (!pRanked || vPool.empty())
+	{
+		for (int i = 0, n = int(vSplashPoints.size()); i < n; i++)
 		{
-			const auto& tPointA = vSplashPoints[size_t(a.m_iIndex)];
-			const auto& tPointB = vSplashPoints[size_t(b.m_iIndex)];
-			if (tPointA.m_bSeamBlocked != tPointB.m_bSeamBlocked)
-				return !tPointA.m_bSeamBlocked;
-			if (a.m_flDistSqr != b.m_flDistSqr)
-				return a.m_flDistSqr < b.m_flDistSqr;
-			return a.m_iIndex < b.m_iIndex;
-		};
-		if (int(vNormal.size()) > iLimit)
-		{
-			std::partial_sort(vNormal.begin(), vNormal.begin() + iLimit, vNormal.end(), fCmp);
-			vNormal.resize(iLimit);
+			const auto& tPoint = vSplashPoints[i];
+			if (!pRanked && !fReachable(tPoint))
+				continue;
+			const Vec3 vPoint = tPoint.m_bSeam ? tPoint.m_vPoint + tPoint.m_vSeamNormal * s_flSplashNearPush : tPoint.m_vPoint;
+			const float flDistSqr = vPoint.DistToSqr(vOrigin);
+			if (flDistSqr > flLowestDistance)
+				continue;
+			vPool.push_back({ i, flDistSqr });
+			bHasSeams |= tPoint.m_bSeam;
 		}
-		else
-			std::sort(vNormal.begin(), vNormal.end(), fCmp);
-		if (int(vSeam.size()) > iSeamLimit)
+		if (pRanked)
+			pRanked->m_bHasSeams = bHasSeams;
+		if (pRanked || (bSort && bHasSeams))
+			std::sort(vPool.begin(), vPool.end(), fCmp);
+	}
+	if (pRanked || (bSort && bHasSeams))
+	{
+		int iRemaining[2] = { iLimit, bHasSeams ? iLimit : 0 };
+		size_t iKeep = 0;
+		for (const auto& tCandidate : vPool)
 		{
-			std::partial_sort(vSeam.begin(), vSeam.begin() + iSeamLimit, vSeam.end(), fCmp);
-			vSeam.resize(iSeamLimit);
+			const auto& tPoint = vSplashPoints[tCandidate.m_iIndex];
+			int& iBudget = iRemaining[tPoint.m_bSeam];
+			if (!iBudget || tCandidate.m_flDistSqr > flLowestDistance || (pRanked && !fReachable(tPoint)))
+				continue;
+			--iBudget;
+			if (!pRanked)
+				vOut[iKeep++] = tCandidate;
+			else if (!tPoint.m_bStationaryTested)
+				vOut.push_back(tCandidate);
+			if (!iRemaining[0] && !iRemaining[1])
+				break;
 		}
-		else
-			std::sort(vSeam.begin(), vSeam.end(), fCmp);
-		vOut.clear();
-		vOut.reserve(iTotalLimit);
-		std::merge(vNormal.begin(), vNormal.end(), vSeam.begin(), vSeam.end(), std::back_inserter(vOut), fCmp);
+		if (!pRanked)
+			vOut.resize(iKeep);
+	}
+	else if (!bHasSeams)
+	{
+		const size_t iKeep = std::min(vOut.size(), size_t(iLimit));
+		if (bSort)
+			std::partial_sort(vOut.begin(), vOut.begin() + iKeep, vOut.end(), fCmp);
+		vOut.resize(iKeep);
 	}
 	else
 	{
-		LimitUnsortedSplashCandidates(vOut, size_t(iLimit), size_t(iSeamLimit), [&](const SplashCandidate_t& tCandidate)
-			{
-				return vSplashPoints[size_t(tCandidate.m_iIndex)].m_bSeam;
-			}, [&](const SplashCandidate_t& a, const SplashCandidate_t& b)
-				{
-					const auto& tPointA = vSplashPoints[size_t(a.m_iIndex)];
-					const auto& tPointB = vSplashPoints[size_t(b.m_iIndex)];
-					if (tPointA.m_bSeamBlocked != tPointB.m_bSeamBlocked)
-						return !tPointA.m_bSeamBlocked;
-					if (a.m_flDistSqr != b.m_flDistSqr)
-						return a.m_flDistSqr < b.m_flDistSqr;
-					return a.m_iIndex < b.m_iIndex;
-				});
+		LimitUnsortedSplashCandidates(vOut, iLimit, iLimit, [&](const SplashCandidate_t& tCandidate)
+		{
+			return vSplashPoints[tCandidate.m_iIndex].m_bSeam;
+		}, fCmp);
 	}
+	if (vOut.empty())
+		return;
 
 	const Vec3 vDelta = m_tInfo.m_pTarget->m_pEntity->GetAbsOrigin() - vOrigin;
 	size_t iWrite = 0;
@@ -1761,8 +1797,9 @@ void CAimbotProjectile::GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>
 		Vec3 vShifted = tPoint.m_vPoint + vDelta + (tPoint.m_bSeam ? tPoint.m_vSeamNormal * s_flSplashFarPush : Vec3());
 		Vec3 vPos = {};
 		m_tInfo.m_pTarget->m_pEntity->m_Collision()->CalcNearestPoint(vShifted, &vPos);
-		float flRadiusSqrCheck = tPoint.m_iType == PointTypeEnum::Geometry ? flRadiusSqr : flRadiusAirSqr;
-		if (vShifted.DistToSqr(vPos) < flRadiusSqrCheck)
+		const float flRadiusSqrCheck = tPoint.m_iType == PointTypeEnum::Geometry ? flRadiusSqr
+			: bIgnoreTiming ? SplashRadiusSqr(m_tInfo, PointTypeEnum::Air, tPoint.m_iFlightTicks) : flRadiusAirSqr;
+		if (vShifted.DistToSqr(vPos) <= flRadiusSqrCheck)
 			vOut[iWrite++] = tCand;
 	}
 	vOut.resize(iWrite);
@@ -1833,7 +1870,10 @@ static inline float GetDrag(float flVelocity, ProjectileInfo* pInfo, int iFlags)
 	if (Vars::Aimbot::Projectile::DragOverride.Value)
 		return Vars::Aimbot::Projectile::DragOverride.Value;
 
-	const bool bNoSpin = pInfo->m_pWeapon && SDK::AttribHookValue(0, "grenade_no_spin", pInfo->m_pWeapon);
+	const bool bNoSpin = (pInfo->m_uType == FNV1A::Hash32Const("models/weapons/w_models/w_grenade_grenadelauncher.mdl")
+		|| pInfo->m_uType == FNV1A::Hash32Const("models/workshop/weapons/c_models/c_quadball/w_quadball_grenade.mdl"))
+		&& (pInfo->m_bGrenadeSpinKnown ? pInfo->m_bGrenadeNoSpin
+			: pInfo->m_pWeapon && SDK::AttribHookValue(0, "grenade_no_spin", pInfo->m_pWeapon));
 	if (!(iFlags & CalculateFlagsEnum::LobAngle))
 	{
 		switch (pInfo->m_uType)
@@ -1936,7 +1976,11 @@ bool SolveLaunch(const Vec3& vDelta, float flSpeed, const Vec3& vAdd, float flGr
 			if (flNow >= 0.f)
 				flLob = flRoot;
 			else if (flFlat < 0.f)
+			{
 				flFlat = flRoot;
+				if (!bLob)
+					break;
+			}
 		}
 		flLast = flNow;
 	}
@@ -1980,7 +2024,89 @@ static inline bool GetSpecialAngle(const Vec3& vLocalPos, const Vec3& vTargetPos
 	return true;
 }
 
-static inline bool GetAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iFlags, Info_t& tInfo, float& flPitch, float& flYaw, float& flTime)
+bool ProjectileFlightTable_t::Prepare(const ProjectileInfo& tShot, const Info_t& tInfo)
+{
+	const auto& tSpread = tShot.m_tGrenadeSpread;
+	const Key_t tKey = {
+		tShot.m_uType, tInfo.m_flVelocity, tInfo.m_vAngFix.x, tShot.m_flGravity, TICK_INTERVAL,
+		tSpread.m_flUpRand, tSpread.m_flRightRand, tSpread.m_iAngYawRand, tSpread.m_bValid, tShot.m_bGrenadeNoSpin
+	};
+	if (m_bValid && m_tKey == tKey)
+		return true;
+
+	m_bValid = false;
+	CProjectileSimulation tSim;
+	ProjectileInfo tSample = tShot;
+	tSample.m_vPos = {};
+	tSample.m_vPath.clear();
+	for (int i = 0; i < Rows; ++i)
+	{
+		const float flPitch = (i - Rows / 2) * PitchStep;
+		tSample.m_vAng = { -flPitch - tKey.m_flPitchFix, 0.f, 0.f };
+		if (!tSim.Initialize(tSample) || !tSim.m_bPhysics || tSim.m_bVPhysics)
+			return false;
+
+		const float flInvCos = 1.f / cosf(Math::Deg2Rad(flPitch));
+		const float flSlope = tanf(Math::Deg2Rad(flPitch));
+		for (int n = 1; n <= MaxTicks; ++n)
+		{
+			tSim.RunTick(tSample, false);
+			const Vec3 vPos = tSim.GetOrigin();
+			m_aSamples[i][n] = { vPos.x * flInvCos, vPos.x * flSlope - vPos.z };
+		}
+	}
+
+	m_tKey = tKey;
+	m_bValid = true;
+	return true;
+}
+
+bool ProjectileFlightTable_t::Solve(float flDist, float flHeight, bool bLob, float& flPitch, float& flTime) const
+{
+	if (!m_bValid || !(flDist > 0.f) || !std::isfinite(flDist) || !std::isfinite(flHeight) || !std::isfinite(flTime))
+		return false;
+
+	float flTick = std::min(flTime / TICK_INTERVAL, float(MaxTicks));
+	float flAngle = flPitch;
+	for (int j = 0; j < 5; ++j)
+	{
+		if (!(flTick > 0.f && flTick <= MaxTicks) || !std::isfinite(flAngle))
+			return false;
+		const float flRow = std::clamp(Math::Rad2Deg(flAngle) / PitchStep + Rows / 2, 0.f, float(Rows - 1));
+		const int i = std::min(int(flRow), Rows - 2), n = std::min(int(flTick), MaxTicks - 1);
+		auto fSample = [&](int k) -> Sample_t
+		{
+			const auto& a = m_aSamples[i][k];
+			const auto& b = m_aSamples[i + 1][k];
+			return { Math::Lerp(a.m_flReach, b.m_flReach, flRow - i), Math::Lerp(a.m_flDrop, b.m_flDrop, flRow - i) };
+		};
+		const auto a = fSample(n), b = fSample(n + 1);
+		const float flReachStep = b.m_flReach - a.m_flReach, flDropStep = b.m_flDrop - a.m_flDrop;
+		const float flZ = flHeight + a.m_flDrop + (flTick - n) * flDropStep;
+		const float flReach = a.m_flReach + (flTick - n) * flReachStep;
+		const float flLength = sqrtf(flDist * flDist + flZ * flZ);
+		if (!(flLength > 0.f))
+			return false;
+		const float flRate = flReachStep - flDropStep * flZ / flLength;
+		if (!std::isfinite(flRate) || (bLob ? flRate >= 0.f : flRate <= 0.f) || fabsf(flRate) < 1e-5f)
+			return false;
+
+		const float flStep = (flLength - flReach) / flRate;
+		if (!std::isfinite(flStep))
+			return false;
+		flTick += flStep;
+		flAngle = atan2f(flZ + flStep * flDropStep, flDist);
+		if (fabsf(flStep) < 0.05f && flTick > 0.f && flTick <= MaxTicks)
+		{
+			flPitch = flAngle;
+			flTime = flTick * TICK_INTERVAL;
+			return true;
+		}
+	}
+	return false;
+}
+
+static inline bool GetAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iFlags, Info_t& tInfo, float& flPitch, float& flYaw, float& flTime, const ProjectileFlightTable_t* pFlightTable = nullptr)
 {
 	if (tInfo.m_pSpecial)
 		return GetSpecialAngle(vLocalPos, vTargetPos, iFlags, tInfo, flPitch, flYaw, flTime);
@@ -1989,16 +2115,15 @@ static inline bool GetAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int i
 	const float flGrav = tInfo.m_flGravity;
 	const Vec3 vDelta = vTargetPos - vLocalPos;
 	const float flDist = vDelta.Length2D();
-	const float flDrag = GetDrag(flVelocity, F::ProjSim.m_pCurrent, iFlags);
 	const bool bLob = iFlags & CalculateFlagsEnum::LobAngle;
+	const float flDrag = (iFlags & CalculateFlagsEnum::AccountDrag) ? (bLob ? tInfo.m_flLobDrag : tInfo.m_flDrag) : 0.f;
 
-	const Vec3 vAngleTo = Math::CalcAngle(vLocalPos, vTargetPos);
-	flYaw = vAngleTo.y;
+	flYaw = Math::Rad2Deg(atan2f(vDelta.y, vDelta.x));
 
 	if (!flGrav)
 	{
-		flPitch = -Math::Deg2Rad(vAngleTo.x);
-		flTime = flVelocity > 0.f ? vDelta.Length() / flVelocity : 0.f;
+		flPitch = atan2f(vDelta.z, flDist);
+		flTime = vDelta.Length() / flVelocity;
 	}
 	else if (flDist < 1e-4f)
 	{
@@ -2029,7 +2154,7 @@ static inline bool GetAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int i
 		const float flCos = cosf(flPitch);
 		flTime = fabsf(flCos) > 1e-5f ? flDist / (flVelocity * flCos) : 0.f;
 
-		if (flDrag > 0.f)
+		if (flDrag > 0.f && !(pFlightTable && pFlightTable->Solve(flDist, vDelta.z, bLob, flPitch, flTime)))
 		{
 			const float flTime0 = flTime;
 			const float flX = std::clamp(flDrag * flTime0, 0.f, 4.f);
@@ -2052,7 +2177,7 @@ static inline bool GetAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int i
 	if (Vars::Aimbot::Projectile::TimeOverride.Value)
 		flTime *= Vars::Aimbot::Projectile::TimeOverride.Value;
 
-	return true;
+	return std::isfinite(flTime) && flTime >= 0.f && std::isfinite(flPitch) && std::isfinite(flYaw);
 }
 
 const FireSetup_t& CAimbotProjectile::GetFireSetup(uint8_t iFlags)
@@ -2067,25 +2192,25 @@ const FireSetup_t& CAimbotProjectile::GetFireSetup(uint8_t iFlags)
 	return m_aFireSetup[iIndex];
 }
 
-void CAimbotProjectile::CalculateAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iSimTime, Solution_t& tOut, uint8_t iFlags, int iTolerance, float* pFirstTime)
+void CAimbotProjectile::CalculateAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iSimTime, Solution_t& tOut, uint8_t iFlags, int iTolerance)
 {
 	if (tOut.m_iCalculated != CalculateResultEnum::Pending)
 		return;
 
 	PROJ_ZONE(CalcAngle);
 	PROJ_COUNT(CalcAngles);
+	const bool bUseFlightTable = m_tInfo.m_flGravity && (m_tInfo.m_flDrag > 0.f || m_tInfo.m_flLobDrag > 0.f) && !m_tInfo.m_pSpecial
+		&& m_tFlightTable.Prepare(m_tProjInfo, m_tInfo);
 
 	float flPitch, flYaw;
 	{
-		if (!GetAngle(vLocalPos, vTargetPos, iFlags, m_tInfo, flPitch, flYaw, tOut.m_flTime))
+		if (!GetAngle(vLocalPos, vTargetPos, iFlags, m_tInfo, flPitch, flYaw, tOut.m_flTime, bUseFlightTable ? &m_tFlightTable : nullptr))
 		{
 			tOut.m_iCalculated = CalculateResultEnum::Bad;
 			return;
 		}
 
 		tOut.m_flTime -= m_tInfo.m_flOffsetTime;
-		if (pFirstTime)
-			*pFirstTime = tOut.m_flTime;
 		tOut.m_flPitch = flPitch = -Math::Rad2Deg(flPitch) - m_tInfo.m_vAngFix.x;
 		tOut.m_flYaw = flYaw -= m_tInfo.m_vAngFix.y;
 	}
@@ -2148,7 +2273,7 @@ void CAimbotProjectile::CalculateAngle(const Vec3& vLocalPos, const Vec3& vTarge
 	}
 
 	{	// calculate trajectory from projectile origin
-		if (!GetAngle(vProjPos, vTargetPos, iFlags, m_tInfo, tOut.m_flPitch, tOut.m_flYaw, tOut.m_flTime))
+		if (!GetAngle(vProjPos, vTargetPos, iFlags, m_tInfo, tOut.m_flPitch, tOut.m_flYaw, tOut.m_flTime, bUseFlightTable ? &m_tFlightTable : nullptr))
 		{
 			tOut.m_iCalculated = CalculateResultEnum::Bad;
 			return;
@@ -2160,12 +2285,12 @@ void CAimbotProjectile::CalculateAngle(const Vec3& vLocalPos, const Vec3& vTarge
 			Vec3 vForward; Math::AngleVectors(vProjAng, &vForward); vForward.Normalize2D();
 			float flB = 2 * (vShootPos.x * vForward.x + vShootPos.y * vForward.y);
 			float flC = vShootPos.Length2DSqr() - vTarget.Length2DSqr();
-			auto vSolutions = Math::SolveQuadratic(1.f, flB, flC);
-			if (!vSolutions.empty())
+			if (const float flDisc = flB * flB - 4.f * flC; flDisc >= 0.f)
 			{
-				vShootPos += vForward * vSolutions.front();
-				tOut.m_flYaw = flYaw - (Math::Rad2Deg(atan2(vShootPos.y, vShootPos.x)) - flYaw);
-				flYaw = Math::Rad2Deg(atan2(vShootPos.y, vShootPos.x));
+				vShootPos += vForward * ((sqrtf(flDisc) - flB) * 0.5f);
+				const float flShootYaw = Math::Rad2Deg(atan2f(vShootPos.y, vShootPos.x));
+				tOut.m_flYaw = Math::NormalizeAngle(2.f * flYaw - flShootYaw);
+				flYaw = flShootYaw;
 			}
 		}
 
@@ -2182,10 +2307,9 @@ void CAimbotProjectile::CalculateAngle(const Vec3& vLocalPos, const Vec3& vTarge
 				Vec3 vForward; Math::AngleVectors(vProjAng - Vec3(0, flYaw, 0), &vForward); vForward.y = 0; vForward.Normalize();
 				float flB = 2 * (vShootPos.x * vForward.x + vShootPos.z * vForward.z);
 				float flC = (powf(vShootPos.x, 2) + powf(vShootPos.z, 2)) - (powf(vTarget.x, 2) + powf(vTarget.z, 2));
-				auto vSolutions = Math::SolveQuadratic(1.f, flB, flC);
-				if (!vSolutions.empty())
+				if (const float flDisc = flB * flB - 4.f * flC; flDisc >= 0.f)
 				{
-					vShootPos += vForward * vSolutions.front();
+					vShootPos += vForward * ((sqrtf(flDisc) - flB) * 0.5f);
 					tOut.m_flPitch = flPitch - (Math::Rad2Deg(atan2(-vShootPos.z, vShootPos.x)) - flPitch);
 				}
 			}
@@ -2206,38 +2330,25 @@ std::vector<Point_t> CAimbotProjectile::SolveSplashPoints(Vec3 vOrigin, std::vec
 
 	m_tInfo.m_pTarget->m_vPos = vOrigin;
 
-	const int iCount = int(vSplashPoints.size());
-	std::vector<Point_t> vSolved(iCount);
-	std::vector<uint8_t> vValid(iCount);
-	auto fSolve = [&](int i, int)
-		{
-			auto& tSetup = vSplashPoints[i];
-			auto& tPoint = vSolved[i];
-			tPoint.m_vPoint = tSetup.m_vPoint, tPoint.m_iType = tSetup.m_iType, tPoint.m_bSeam = tSetup.m_bSeam,
-				tPoint.m_bSeamBlocked = tSetup.m_bSeamBlocked, tPoint.m_vSeamNormal = tSetup.m_vSeamNormal;
-
-			CalculateAngle(m_tInfo.m_vLocalEye, tPoint.m_vPoint, 0, tPoint.m_tSolution, iFlags, std::numeric_limits<int>::max(), &tPoint.m_flFirstTime);
-			if (tPoint.m_tSolution.m_iCalculated != CalculateResultEnum::Good)
-				return;
-			if (tPoint.m_iType == PointTypeEnum::Air && tPoint.m_tSolution.m_flTime < TICKS_TO_TIME(m_tInfo.m_iArmTime))
-				return;
-			tPoint.m_iFirstTimeTicks = int(ceilf(tPoint.m_flFirstTime / TICK_INTERVAL));
-
-			vValid[i] = true;
-		};
-
-	for (int i = 0; i < iCount; i++)
-		fSolve(i, 0);
-
-	std::vector<Point_t> vPoints = {};
-	vPoints.reserve(iCount);
-	for (int i = 0; i < iCount; i++)
+	std::vector<Point_t> vPoints;
+	vPoints.reserve(vSplashPoints.size());
+	for (const auto& tSetup : vSplashPoints)
 	{
-		if (!vValid[i])
+		Solution_t tSolution;
+		CalculateAngle(m_tInfo.m_vLocalEye, tSetup.m_vPoint, 0, tSolution, iFlags, std::numeric_limits<int>::max());
+		if (tSolution.m_iCalculated != CalculateResultEnum::Good || tSolution.m_flTime <= 0.f || tSolution.m_flTime > m_tInfo.m_flLifetime)
 			continue;
-
-		vSolved[i].m_iIndex = int(vPoints.size());
-		vPoints.push_back(std::move(vSolved[i]));
+		const int iFlightTicks = int(ceilf(tSolution.m_flTime / TICK_INTERVAL));
+		if (tSetup.m_iType == PointTypeEnum::Air && iFlightTicks < m_tInfo.m_iArmTime)
+			continue;
+		auto& tPoint = vPoints.emplace_back();
+		tPoint.m_vPoint = tSetup.m_vPoint;
+		tPoint.m_iType = tSetup.m_iType;
+		tPoint.m_bSeam = tSetup.m_bSeam;
+		tPoint.m_bSeamBlocked = tSetup.m_bSeamBlocked;
+		tPoint.m_vSeamNormal = tSetup.m_vSeamNormal;
+		tPoint.m_tSolution = tSolution;
+		tPoint.m_iFlightTicks = iFlightTicks;
 	}
 
 	return vPoints;
@@ -2245,15 +2356,15 @@ std::vector<Point_t> CAimbotProjectile::SolveSplashPoints(Vec3 vOrigin, std::vec
 
 bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSecondTest)
 {
-	PROJ_ZONE(TestAngle);
-	PROJ_COUNT(TestAngles);
-
 	return TestAngle(vPoint, vAngles, iSimTime, iType, iFlags, bSecondTest, nullptr);
 }
 
 bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSecondTest, Point_t* pCache)
 {
+	PROJ_ZONE(TestAngle);
 	PROJ_COUNT(TestAngles);
+	if (iSimTime <= 0)
+		return false;
 
 	auto pLocal = m_tInfo.m_pLocal;
 	auto pWeapon = m_tInfo.m_pWeapon;
@@ -2265,12 +2376,13 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 	const bool bTargetPath = iType == PointTypeEnum::Direct && !m_vTargetPath.empty();
 	const bool bWrangler = m_iWeaponID == TF_WEAPON_LASER_POINTER;
 	const bool bSeam = pCache && pCache->m_bSeam;
-	const bool bCanCache = pCache && !bSecondTest && iType != PointTypeEnum::Direct && tTarget.m_nAimedHitbox != HITBOX_HEAD;
+	const bool bMovingCarts = F::CartSim.HasMovingCarts();
+	const bool bCanCache = pCache && !bSecondTest && !bMovingCarts && iType != PointTypeEnum::Direct && tTarget.m_nAimedHitbox != HITBOX_HEAD;
 
 	if (bCanCache && pCache->m_iFlightState != FlightCacheStateEnum::Untested)
 	{
 		const bool bCacheApplies = pCache->m_iCachedSimTime == iSimTime
-			|| (pCache->m_iFlightState == FlightCacheStateEnum::Failed && pCache->m_iHitTick == -1 && iSimTime <= pCache->m_iCachedSimTime)
+			|| (iType != PointTypeEnum::Air && pCache->m_iFlightState == FlightCacheStateEnum::Failed && pCache->m_iHitTick == -1 && iSimTime <= pCache->m_iCachedSimTime)
 			|| (pCache->m_iFlightState == FlightCacheStateEnum::Failed && pCache->m_iHitTick > 0 && iSimTime >= pCache->m_iHitTick)
 			|| (iType != PointTypeEnum::Air && pCache->m_iHitTick > 0 && pCache->m_iHitTick <= iSimTime);
 		if (bCacheApplies)
@@ -2395,7 +2507,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 	}
 	F::ProjSim.SetupTrace(filter, nMask, pWeapon);
 
-	const bool bMovingCarts = F::CartSim.HasMovingCarts();
 	CartPoseGuard_t tCartGuard;
 
 #ifdef SPLASH_DEBUG4
@@ -2463,7 +2574,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 				pCache->m_vImpactNormal = trace.plane.normal;
 				pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
 				pCache->m_vPath = m_tProjInfo.m_vPath;
-				pCache->m_bPathSet = true;
 			}
 			m_tProjInfo.m_vPath.push_back(trace.endpos);
 			PROJ_COUNT(TestAnglesHit);
@@ -2521,7 +2631,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 					pCache->m_vImpactNormal = trace.plane.normal;
 					pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
 					pCache->m_vPath = m_tProjInfo.m_vPath;
-					pCache->m_bPathSet = true;
 				}
 				return false;
 			}
@@ -2540,7 +2649,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 			pCache->m_vImpactNormal = trace.plane.normal;
 			pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
 			pCache->m_vPath = m_tProjInfo.m_vPath;
-			pCache->m_bPathSet = true;
 		}
 		if (iType == PointTypeEnum::Direct)
 			trace.endpos = vStart + vVel * TICKS_TO_TIME(n);
@@ -2576,11 +2684,22 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 
 	bool bDidHit = false;
 	bool bCacheUpdated = false;
+	int iClearTicks = 0;
+	if (iType != PointTypeEnum::Direct && !bMovingCarts && !F::ProjSim.m_bVPhysics && !bSeam)
+	{
+		while (iSimTime - iClearTicks > 4)
+		{
+			const int iAdvance = AdvanceClearFlight(m_tProjInfo, std::min(12, iSimTime - iClearTicks - 1), nMask, filter);
+			if (!iAdvance)
+				break;
+			iClearTicks += iAdvance;
+		}
+	}
 	Vec3 vNew = F::ProjSim.GetOrigin();
 	int iTimingTolerance = TIME_TO_TICKS(m_tInfo.m_flBoundsTime);
 	float flRadiusSqr = iType != PointTypeEnum::Direct ? powf(m_tProjInfo.m_flVelocity * TICK_INTERVAL + m_tProjInfo.m_vHull.z, 2) : std::numeric_limits<float>::max();
 
-	for (int n = 1; n <= iSimTime; n++)
+	for (int n = iClearTicks + 1; n <= iSimTime; n++)
 	{
 		F::ProjSim.RunTick(m_tProjInfo);
 
@@ -2636,7 +2755,7 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 			if (bValid && !bSeam)
 			{
 				CTraceFilterProjectileClearance clearanceFilter(filter, tTarget.m_pEntity);
-				for (size_t i = 0; i < m_tProjInfo.m_vPath.size(); i++)
+				for (size_t i = iClearTicks; i < m_tProjInfo.m_vPath.size(); i++)
 				{
 					if (bMovingCarts)
 						F::CartSim.PoseCarts(TICKS_TO_TIME(int(i) + 1 + m_tInfo.m_iLaunchDelay));
@@ -2680,7 +2799,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 					pCache->m_vImpactNormal = trace.plane.normal;
 					pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
 					pCache->m_vPath = m_tProjInfo.m_vPath;
-					pCache->m_bPathSet = true;
 					bCacheUpdated = true;
 				}
 			}
@@ -2718,7 +2836,6 @@ bool CAimbotProjectile::TestAngle(const Vec3& vPoint, const Vec3& vAngles, int i
 					pCache->m_vImpactNormal = trace.plane.normal;
 					pCache->m_vLaunchAng = m_tProjInfo.m_vAng;
 					pCache->m_vPath = m_tProjInfo.m_vPath;
-					pCache->m_bPathSet = true;
 					bCacheUpdated = true;
 				}
 			}
@@ -2762,10 +2879,10 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 	PROJ_COUNT(HandlePoints);
 
 	iSimTime -= m_tInfo.m_iLaunchDelay;
-	m_vPlainAngles = { flPitch, flYaw, 0.f };
+	const Vec3 vPlainAngles = { flPitch, flYaw, 0.f };
 	if (!m_bBlockAimAnglesDraw && m_flAimAnglesSetTime != I::GlobalVars->curtime)
 	{
-		m_vAimAngles = m_vPlainAngles;
+		m_vAimAngles = vPlainAngles;
 		m_flAimAnglesSetTime = I::GlobalVars->curtime;
 	}
 
@@ -2781,7 +2898,7 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 			return false;
 	}
 
-	Vec3 vAngles; Aim(G::CurrentUserCmd->viewangles, m_vPlainAngles, vAngles);
+	Vec3 vAngles; Aim(G::CurrentUserCmd->viewangles, vPlainAngles, vAngles);
 	m_tInfo.m_pTarget->m_vPos = vOrigin;
 
 	int iOriginalSimTime = iSimTime;
@@ -2815,9 +2932,11 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 		bReturn = bTested = true;
 		m_iResult = 1;
 		m_flTimeTo = flTime;
-		m_iHitSimTime = iOriginalSimTime + m_tInfo.m_iLaunchDelay;
+		const bool bDelayed = m_tInfo.m_iArmTime && iType != PointTypeEnum::Air;
+		const int iHitTick = bDelayed || m_tProjInfo.m_vPath.empty() ? iOriginalSimTime : int(m_tProjInfo.m_vPath.size()) - 1;
+		m_iHitSimTime = iHitTick + m_tInfo.m_iLaunchDelay;
 	}
-	else if (!bTested && !m_iResult && !m_tInfo.m_pProjectile && vAngles != m_vPlainAngles)
+	else if (!bTested && !m_iResult && !m_tInfo.m_pProjectile && vAngles != vPlainAngles)
 	{
 		switch (m_iMethod)
 		{
@@ -2829,7 +2948,7 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 		case Vars::Aimbot::General::AimTypeEnum::Assistive:
 		{
 			PROJ_COUNT(SecondTests);
-			if (TestAngle(vPoint, m_vPlainAngles, iSimTime, iType, iFlags, true, pCache))
+			if (TestAngle(vPoint, vPlainAngles, iSimTime, iType, iFlags, true, pCache))
 			{
 				bReturn = true;
 				m_iResult = 2;
@@ -2841,6 +2960,7 @@ bool CAimbotProjectile::HandlePoint(const Vec3& vOrigin, int iSimTime, float flP
 
 	if (bReturn && m_bUpdate)
 	{
+		m_vPlainAngles = vPlainAngles;
 		// We need to align the laser beam so we can hit airborne targets
 		if (m_iWeaponID == TF_WEAPON_LASER_POINTER)
 		{
@@ -3023,61 +3143,27 @@ bool CAimbotProjectile::HandleSplash(SplashHistory_t& mSplashHistory)
 		iFlags |= CalculateFlagsEnum::Accuracy;
 		std::vector<Point_t> vSolvedPoints = SolveSplashPoints(vSplashHistory.front().m_vOrigin, m_vSplashPoints, iFlags);
 		std::vector<SplashCandidate_t> vCandidates = {};
-		vCandidates.reserve(vSolvedPoints.size());
 		const bool bLob = iFlags & CalculateFlagsEnum::LobAngle;
-		const int iTolerance = m_tInfo.m_bIgnoreTiming && bLob ? std::numeric_limits<int>::max() : m_tInfo.m_iArmTime ? -1 : 0;
 		const bool bSort = !bLob || !m_tInfo.m_bIgnoreTiming;
+		const bool bStationary = bSort && m_tInfo.m_iArmTime && vSplashHistory.size() > 1
+			&& std::all_of(vSplashHistory.begin() + 1, vSplashHistory.end(), [&](const Splash_t& tHistory)
+				{ return tHistory.m_vOrigin == vSplashHistory.front().m_vOrigin; });
+		SplashRanking_t tRanking;
+		(bStationary ? tRanking.m_vPoints : vCandidates).reserve(vSolvedPoints.size());
 		float flLowestDistance = std::numeric_limits<float>::max();
 		bool bFirst = true;
-		bool bHasPrev = false;
-		Vec3 vPrevOrigin = {};
-		float flPrevRadiusAirSqr = -1.f;
-		int iMaxTestedSimTime = -1;
 		for (auto& tHistory : vSplashHistory)
 		{
-			const int iAdjSimTime = tHistory.m_iSimtime - m_tInfo.m_iLaunchDelay;
-			const float flRadiusAirSqr = SplashRadiusSqr(m_tInfo, PointTypeEnum::Air, iAdjSimTime);
-			if (iTolerance == -1 && bHasPrev && tHistory.m_vOrigin == vPrevOrigin && flRadiusAirSqr == flPrevRadiusAirSqr)
-			{
-				bool bAnyNew = false;
-				if (iAdjSimTime > iMaxTestedSimTime)
-				{
-					for (const auto& tPoint : vSolvedPoints)
-					{
-						if (tPoint.m_iFirstTimeTicks > iMaxTestedSimTime && tPoint.m_iFirstTimeTicks <= iAdjSimTime)
-						{
-							bAnyNew = true;
-							break;
-						}
-					}
-				}
-				if (!bAnyNew)
-					continue;
-			}
-			if (!bHasPrev || tHistory.m_vOrigin != vPrevOrigin || flRadiusAirSqr != flPrevRadiusAirSqr)
-			{
-				bHasPrev = true;
-				vPrevOrigin = tHistory.m_vOrigin;
-				flPrevRadiusAirSqr = flRadiusAirSqr;
-				iMaxTestedSimTime = iAdjSimTime;
-			}
-			else
-				iMaxTestedSimTime = std::max(iMaxTestedSimTime, iAdjSimTime);
-
-			GetSplashPoints(tHistory.m_vOrigin, vSolvedPoints, tHistory.m_iSimtime, iFlags, bFirst, flLowestDistance, vCandidates);
+			GetSplashPoints(tHistory.m_vOrigin, vSolvedPoints, tHistory.m_iSimtime, iFlags, bFirst, flLowestDistance, vCandidates, bStationary ? &tRanking : nullptr);
 			bFirst = false;
 			PROJ_COUNT_N(SplashPointsGenerated, int64_t(vCandidates.size()));
 
 			for (const auto& tCand : vCandidates)
 			{
-				if (tCand.m_flDistSqr > flLowestDistance)
-				{
-					if (bSort)
-						break;
-					continue;
-				}
-
 				auto& tPoint = vSolvedPoints[size_t(tCand.m_iIndex)];
+				if (tCand.m_flDistSqr > flLowestDistance)
+					continue;
+				tPoint.m_bStationaryTested = bStationary;
 				if (HandlePoint(tHistory.m_vOrigin, tHistory.m_iSimtime, tPoint.m_tSolution.m_flPitch, tPoint.m_tSolution.m_flYaw, tPoint.m_tSolution.m_flTime, tPoint.m_vPoint, tPoint.m_iType, iType, &tPoint))
 				{
 					bReturn = true;
@@ -3100,12 +3186,13 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 	ProjTargetScope_t tProf(tTarget.m_pEntity->entindex(), tTarget.m_iTargetType, tTarget.m_nAimedHitbox, tTarget.m_flDistTo);
 	PROJ_ZONE(CanHit);
 	PROJ_COUNT(CanHits);
+	if (!bUpdate)
+		m_iResult = false;
 
 	const bool bAccountPing = Vars::Aimbot::Projectile::AccountPing.Value;
 	const bool bPlayerTarget = tTarget.m_pEntity->IsPlayer();
 	const Vec3 vTargetOrigin = bAccountPing && bPlayerTarget ? GetLastNetworkedOrigin(tTarget.m_pEntity) : tTarget.m_pEntity->m_vecOrigin();
 
-	m_tMoveStorage = {};
 	if (!F::MoveSim.Initialize(tTarget.m_pEntity, m_tMoveStorage, true, true, false, bAccountPing && bPlayerTarget ? &vTargetOrigin : nullptr)
 		&& tTarget.m_iTargetType == TargetEnum::Player)
 		return false;
@@ -3137,6 +3224,10 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 
 	Vec3 vVelocity = F::ProjSim.GetLaunchVelocity(m_tProjInfo);
 	m_tInfo.m_flVelocity = vVelocity.Length();
+	if (!(m_tInfo.m_flVelocity > 0.f) || !std::isfinite(m_tInfo.m_flVelocity))
+		return false;
+	m_tInfo.m_flDrag = GetDrag(m_tInfo.m_flVelocity, &m_tProjInfo, CalculateFlagsEnum::AccountDrag);
+	m_tInfo.m_flLobDrag = GetDrag(m_tInfo.m_flVelocity, &m_tProjInfo, CalculateFlagsEnum::AccountDrag | CalculateFlagsEnum::LobAngle);
 	m_tInfo.m_vAngFix = Math::VectorAngles(vVelocity);
 
 	m_tInfo.m_vHull = m_tProjInfo.m_vHull.Min(3);
@@ -3166,6 +3257,14 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 	m_tInfo.m_flBoundsTime = tTarget.m_pEntity->GetSize().Length() / m_tInfo.m_flVelocity;
 	m_tInfo.m_flRadiusTime = m_tInfo.m_flBoundsTime + m_tInfo.m_flRadius / m_tInfo.m_flVelocity;
 	m_tInfo.m_iArmTime = ArmTicks(pLocal, pWeapon);
+	m_tInfo.m_bStickyRadiusRamp = pWeapon->GetWeaponID() == TF_WEAPON_PIPEBOMBLAUNCHER
+		&& m_tProjInfo.m_uType != FNV1A::Hash32Const("models/weapons/w_models/w_stickybomb2.mdl");
+	m_tInfo.m_bAirOnly = pWeapon->GetWeaponID() == TF_WEAPON_FLAREGUN && AirSplash(pWeapon, m_tInfo);
+	if (m_tInfo.m_bAirOnly)
+	{
+		m_tInfo.m_flRadius = SDK::AttribHookValue(TF_FLARE_DET_RADIUS, "mult_explosion_radius", pWeapon) * Vars::Aimbot::Projectile::SplashRadius.Value / 100;
+		m_tInfo.m_flRadiusTime = m_tInfo.m_flBoundsTime + m_tInfo.m_flRadius / m_tInfo.m_flVelocity;
+	}
 	switch (pWeapon->GetWeaponID())
 	{
 	case TF_WEAPON_ROCKETLAUNCHER:
@@ -3230,7 +3329,7 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 			if (m_tMoveStorage.m_tAir.m_iModel != MoveModelEnum::None)
 				flMaxXY = std::min(flMaxXY + m_tMoveStorage.m_tPhysics.m_flAirCap * float(iRemTicks), m_tMoveStorage.m_tPhysics.m_flMaxVelocity);
 			const float flMaxZDown = std::max(0.f, -m_tMoveStorage.m_MoveData.m_vecVelocity.z) * flRem + 0.5f * m_tMoveStorage.m_tPhysics.m_flGravity * flRem * flRem;
-			const float flMaxZUp = std::max(0.f, m_tMoveStorage.m_MoveData.m_vecVelocity.z + 289.f) * flRem;
+			const float flMaxZUp = std::max(0.f, m_tMoveStorage.m_MoveData.m_vecVelocity.z + m_tMoveStorage.m_tPhysics.m_flJumpVelocity) * flRem;
 			const Vec3 vDelta = tTarget.m_vPos - m_tInfo.m_vLocalEye;
 			const float flMinDist2D = std::max(0.f, vDelta.Length2D() - flMaxXY * flRem - flReachMargin);
 			const float flMinDeltaZ = vDelta.z - flMaxZDown - flReachMargin;
@@ -3252,15 +3351,9 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 		bool bAnyReachable = false;
 		int iMinNextTick = iMaxTime + 1;
 		const bool bArmBlocked = m_tInfo.m_iArmTime && m_tInfo.m_iArmTime > (i - m_tInfo.m_iLaunchDelay) && !m_tMoveStorage.m_MoveData.m_vecVelocity.IsZero();
-		if (bArmBlocked)
-		{
-			if (m_tMoveStorage.m_bFailed && m_tInfo.m_iArmTime + m_tInfo.m_iLaunchDelay <= iMaxTime)
-			{
-				bAnyReachable = true;
-				iMinNextTick = std::min(iMinNextTick, m_tInfo.m_iArmTime + m_tInfo.m_iLaunchDelay);
-			}
-		}
-		else
+		if (bArmBlocked || (mDirects.empty() && m_tInfo.m_iArmTime > i - m_tInfo.m_iLaunchDelay))
+			continue;
+		if (!mDirects.empty())
 		{
 			for (auto it = mDirects.begin(); it != mDirects.end();)
 			{
@@ -3336,7 +3429,13 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 		bool bHasSplashSol = false;
 		uint8_t iLastSplashFlags = 0;
 		Solution_t tLastSplashSol = {};
-		for (auto it = vSplashes.begin(); it != vSplashes.end();)
+		const bool bBeforeArm = m_tInfo.m_iArmTime > i - m_tInfo.m_iLaunchDelay;
+		if (bBeforeArm && !vSplashes.empty() && m_tMoveStorage.m_bFailed)
+		{
+			iMinNextTick = std::min(iMinNextTick, m_tInfo.m_iArmTime + m_tInfo.m_iLaunchDelay);
+			bAnyReachable = iMinNextTick <= iMaxTime;
+		}
+		for (auto it = vSplashes.begin(); !bBeforeArm && it != vSplashes.end();)
 		{
 			uint8_t iFlags = CalculateFlagsEnum::AccountDrag;
 			if (*it == PointFlagsEnum::Lob && !m_tInfo.m_bIgnoreTiming)
@@ -3362,14 +3461,12 @@ int CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBas
 			}
 
 			const float flTimeTo = tSolution.m_flTime - TICKS_TO_TIME(i - m_tInfo.m_iLaunchDelay);
-			if (flTimeTo > m_tInfo.m_flRadiusTime || m_tInfo.m_iArmTime && m_tInfo.m_iArmTime > (i - m_tInfo.m_iLaunchDelay))
+			if (flTimeTo > m_tInfo.m_flRadiusTime)
 			{
 				if (m_tMoveStorage.m_bFailed && tSolution.m_flTime - TICKS_TO_TIME(iMaxTime - m_tInfo.m_iLaunchDelay) <= m_tInfo.m_flRadiusTime && (!m_tInfo.m_iArmTime || m_tInfo.m_iArmTime <= iMaxTime - m_tInfo.m_iLaunchDelay))
 				{
 					bAnyReachable = true;
 					int iSplashTick = int(floorf((tSolution.m_flTime - m_tInfo.m_flRadiusTime) / TICK_INTERVAL)) + m_tInfo.m_iLaunchDelay;
-					if (m_tInfo.m_iArmTime > (i - m_tInfo.m_iLaunchDelay))
-						iSplashTick = std::max(iSplashTick, m_tInfo.m_iArmTime + m_tInfo.m_iLaunchDelay);
 					iMinNextTick = std::min(iMinNextTick, std::max(i + 1, iSplashTick));
 				}
 				++it;
@@ -4759,7 +4856,6 @@ bool CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBa
 	const bool bPlayerTarget = tTarget.m_pEntity->IsPlayer();
 	const Vec3 vTargetOrigin = bAccountPing && bPlayerTarget ? GetLastNetworkedOrigin(tTarget.m_pEntity) : tTarget.m_pEntity->m_vecOrigin();
 
-	m_tMoveStorage = {};
 	if (!F::MoveSim.Initialize(tTarget.m_pEntity, m_tMoveStorage, true, true, false, bAccountPing && bPlayerTarget ? &vTargetOrigin : nullptr)
 		&& tTarget.m_iTargetType == TargetEnum::Player)
 		return false;
@@ -4809,6 +4905,10 @@ bool CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBa
 	tTarget.m_vPos = vTargetOrigin;
 
 	m_tInfo.m_flVelocity = m_tProjInfo.m_flVelocity;
+	if (!(m_tInfo.m_flVelocity > 0.f) || !std::isfinite(m_tInfo.m_flVelocity))
+		return false;
+	m_tInfo.m_flDrag = GetDrag(m_tInfo.m_flVelocity, &m_tProjInfo, CalculateFlagsEnum::AccountDrag);
+	m_tInfo.m_flLobDrag = GetDrag(m_tInfo.m_flVelocity, &m_tProjInfo, CalculateFlagsEnum::AccountDrag | CalculateFlagsEnum::LobAngle);
 
 	m_tInfo.m_flGravity = m_tProjInfo.m_flGravity;
 	m_tInfo.m_flLifetime = m_tProjInfo.m_flLifetime;
@@ -4862,7 +4962,7 @@ bool CAimbotProjectile::CanHit(Target_t& tTarget, CTFPlayer* pLocal, CTFWeaponBa
 			if (m_tMoveStorage.m_tAir.m_iModel != MoveModelEnum::None)
 				flMaxXY = std::min(flMaxXY + m_tMoveStorage.m_tPhysics.m_flAirCap * float(iRemTicks), m_tMoveStorage.m_tPhysics.m_flMaxVelocity);
 			const float flMaxZDown = std::max(0.f, -m_tMoveStorage.m_MoveData.m_vecVelocity.z) * flRem + 0.5f * m_tMoveStorage.m_tPhysics.m_flGravity * flRem * flRem;
-			const float flMaxZUp = std::max(0.f, m_tMoveStorage.m_MoveData.m_vecVelocity.z + 289.f) * flRem;
+			const float flMaxZUp = std::max(0.f, m_tMoveStorage.m_MoveData.m_vecVelocity.z + m_tMoveStorage.m_tPhysics.m_flJumpVelocity) * flRem;
 			const Vec3 vDelta = tTarget.m_vPos - m_tInfo.m_vLocalEye;
 			const float flMinDist2D = std::max(0.f, vDelta.Length2D() - flMaxXY * flRem - flReachMargin);
 			const float flMinDeltaZ = vDelta.z - flMaxZDown - flReachMargin;

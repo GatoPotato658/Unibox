@@ -15,6 +15,14 @@ Enum(ProjSim,
 #define DEFAULT_GRAVITY 800.f
 #define GRENADE_CHECK_INTERVAL 0.195f
 
+struct GrenadeSpread_t
+{
+	float m_flUpRand = 0.f;
+	float m_flRightRand = 0.f;
+	int m_iAngYawRand = 0;
+	bool m_bValid = false;
+};
+
 struct ProjectileInfo
 {
 	CTFPlayer* m_pOwner = nullptr;
@@ -34,6 +42,16 @@ struct ProjectileInfo
 	uint8_t m_iFlags = 0;
 
 	Vec3 m_vVelocityAdd = {};
+	GrenadeSpread_t m_tGrenadeSpread = {};
+	bool m_bCustom = false;
+	bool m_bGrenadeSpinKnown = false;
+	bool m_bGrenadeNoSpin = false;
+
+	inline void CaptureGrenadeSpin()
+	{
+		m_bGrenadeNoSpin = m_pWeapon && SDK::AttribHookValue(0, "grenade_no_spin", m_pWeapon);
+		m_bGrenadeSpinKnown = true;
+	}
 
 	inline void Reset()
 	{
@@ -49,6 +67,9 @@ struct ProjectileInfo
 		m_vPath.clear();
 		m_iFlags = 0;
 		m_vVelocityAdd = {};
+		m_tGrenadeSpread = {};
+		m_bCustom = false;
+		m_bGrenadeSpinKnown = m_bGrenadeNoSpin = false;
 	}
 
 	inline void Set(CTFPlayer* pOwner, CTFWeaponBase* pWeapon, uint32_t uType, const Vec3& vPos, const Vec3& vAng, const Vec3& vHull, float flVelocity, float flGravity, float flLifetime = 60.f, uint8_t iFlags = 0, const Vec3& vVelocityAdd = {})
@@ -65,6 +86,9 @@ struct ProjectileInfo
 		m_vPath.clear();
 		m_iFlags = iFlags;
 		m_vVelocityAdd = vVelocityAdd;
+		m_tGrenadeSpread = {};
+		m_bCustom = uType == FNV1A::Hash32Const("custom");
+		m_bGrenadeSpinKnown = m_bGrenadeNoSpin = false;
 	}
 };
 
@@ -117,17 +141,20 @@ private:
 	struct SpreadCache_t
 	{
 		int m_iTick = -1;
+		int m_iTickBase = -1;
 		int m_iCmdNum = 0;
 		int m_iWeaponID = 0;
 		CTFPlayer* m_pPlayer = nullptr;
 		CTFWeaponBase* m_pWeapon = nullptr;
 		Vec3 m_vAngAdd = {};
-		float m_flUpRand = 0.f;
-		float m_flRightRand = 0.f;
-		int m_iAngYawRand = 0;
-		bool m_bHasGrenadeRand = false;
+		GrenadeSpread_t m_tGrenadeSpread = {};
 	};
 	SpreadCache_t m_tSpreadCache = {};
+
+	static float GetFlareGravity(float flSpeed)
+	{
+		return 0.3f * SDK::GetGravity() * (flSpeed / 2000.f);
+	}
 
 	IPhysicsObject* m_pLastObj = nullptr;
 	float m_flLastGravity = -1e9f;
@@ -248,11 +275,10 @@ public:
 		case ETFClassID::CTFProjectile_HealingBolt:
 		case ETFClassID::CTFProjectile_Flare:
 			if (!pProjectile->As<CTFBaseRocket>()->m_iDeflected())
-				return {
-					pProjectile->As<CTFBaseRocket>()->m_vInitialVelocity().x,
-					pProjectile->As<CTFBaseRocket>()->m_vInitialVelocity().y,
-					pProjectile->GetAbsVelocity().z
-				};
+			{
+				const Vec3& vInitial = pProjectile->As<CTFBaseRocket>()->m_vInitialVelocity();
+				return { vInitial.x, vInitial.y, pProjectile->GetAbsVelocity().z };
+			}
 			break;
 		}
 		return pProjectile->GetAbsVelocity();
@@ -261,7 +287,6 @@ public:
 	{
 		float flReturn = 0.f;
 
-		float flGravity = SDK::GetGravity();
 		switch (pProjectile->GetClassID())
 		{
 		case ETFClassID::CBaseGrenade:
@@ -290,18 +315,16 @@ public:
 			flReturn = DEFAULT_GRAVITY;
 			break;
 		case ETFClassID::CTFProjectile_HealingBolt:
-			flReturn = 0.2f * flGravity;
+			flReturn = 0.2f * SDK::GetGravity();
 			break;
 		case ETFClassID::CTFProjectile_Flare:
-			if (pWeapon)
-				flReturn = SDK::AttribHookValue(0.3f, "mult_projectile_speed", pWeapon) * flGravity;
-			else
-				flReturn = 0.3f * (pProjectile->As<CTFBaseRocket>()->m_vInitialVelocity().Length() / 2000.f) * flGravity;
+			flReturn = GetFlareGravity(pWeapon ? SDK::AttribHookValue(2000.f, "mult_projectile_speed", pWeapon)
+				: pProjectile->As<CTFBaseRocket>()->m_vInitialVelocity().Length());
 			break;
 		case ETFClassID::CTFProjectile_Arrow:
 			flReturn = pProjectile->As<CTFProjectile_Arrow>()->CanHeadshot()
-				? Math::RemapVal(pProjectile->As<CTFProjectile_Arrow>()->m_vInitialVelocity().Length(), 1800.f, 2600.f, 0.5f, 0.1f) * flGravity
-				: 0.2f * flGravity;
+				? Math::RemapVal(pProjectile->As<CTFProjectile_Arrow>()->m_vInitialVelocity().Length(), 1800.f, 2600.f, 0.5f, 0.1f) * SDK::GetGravity()
+				: 0.2f * SDK::GetGravity();
 			break;
 		}
 		return flReturn;

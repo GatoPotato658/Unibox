@@ -4,6 +4,7 @@
 #include "../NeuralPrediction/NeuralPrediction.h"
 #endif
 #include <functional>
+#include <optional>
 #include <utility>
 
 Enum(Move, Ground, Air, Swim)
@@ -47,6 +48,7 @@ struct MoveFit_t
 	MoveController_t m_tAir = {};
 	bool m_bGroundCurrent = false;
 	bool m_bAirCurrent = false;
+	std::optional<Vec3> m_vEndVelocity;
 	int m_iHopTicks = -1;
 	int m_iGroundTicks = 0;
 	int m_iMaxHops = 0;
@@ -55,6 +57,7 @@ struct MoveFit_t
 struct MovePhysics_t
 {
 	float m_flGravity = 800.f;
+	float m_flJumpVelocity = 289.f;
 	float m_flFriction = 4.f;
 	float m_flStopSpeed = 100.f;
 	float m_flAccelerate = 10.f;
@@ -130,6 +133,7 @@ struct MoveStorage
 	bool m_bInitFailed = false;
 	bool m_bCached = false;
 	int m_iCacheSlot = -1;
+	uint64_t m_uCacheId = 0;
 	int m_iCacheStep = 0;
 };
 
@@ -168,6 +172,7 @@ private:
 
 	struct MoveCacheEntry_t
 	{
+		int m_iHandle = -1;
 		int m_iEntIndex = 0;
 		float m_flSimTime = 0.f;
 		Vec3 m_vStartOrigin = {};
@@ -183,8 +188,20 @@ private:
 		std::vector<MoveCacheStep_t> m_vSteps = {};
 	};
 
+	struct PlayerHistory_t
+	{
+		CTFPlayer* m_pPlayer = nullptr;
+		int m_iHandle = -1;
+		bool m_bLocal = false;
+		float m_flSimTime = 0.f;
+		std::deque<MoveData> m_vRecords;
+		std::deque<float> m_vSimTimes;
+		MoveFit_t m_tFit = {};
+	};
+
+	PlayerHistory_t& GetHistory(CTFPlayer* pPlayer, bool bLocal, float flSimTime);
 	void StoreRecord(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, MoveData tRecord);
-	const MoveFit_t& GetFit(CTFPlayer* pPlayer, bool bStrafe);
+	const MoveFit_t& GetFit(CTFPlayer* pPlayer, const MovePhysics_t& tPhysics);
 
 	void SetupPhysics(MoveStorage& tMoveStorage);
 	void SetupMoveData(MoveStorage& tMoveStorage, const Vec3* pvOrigin);
@@ -193,10 +210,9 @@ private:
 	static MoveCacheStep_t MakeCacheStep(const MoveStorage& tMoveStorage);
 	static void ApplyCacheStep(MoveStorage& tMoveStorage, const MoveCacheStep_t& tStep, bool bPath);
 
-	std::unordered_map<int, std::deque<MoveData>> m_mRecords = {};
-	std::unordered_map<int, std::deque<float>> m_mSimTimes = {};
-	std::unordered_map<int, MoveFit_t> m_mFits = {};
-	int m_iCacheTick = -1;
+	std::unordered_map<int, PlayerHistory_t> m_mHistory = {};
+	int m_iLastStoreTick = -1;
+	uint64_t m_uNextCacheId = 0;
 	std::vector<MoveCacheEntry_t> m_vCache = {};
 
 public:

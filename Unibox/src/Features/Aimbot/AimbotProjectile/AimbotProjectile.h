@@ -41,6 +41,8 @@ struct Info_t
 	float m_flOffsetTime = 0.f;
 	int m_iSplashRestrict = 0;
 	int m_iArmTime = 0;
+	bool m_bStickyRadiusRamp = false;
+	bool m_bAirOnly = false;
 	float m_flNormalOffset = 0.f;
 	bool m_bIgnoreTiming = false;
 
@@ -49,8 +51,40 @@ struct Info_t
 	float m_flSpawnDist = 0.f;
 	float m_flSpawnHeight = 0.f;
 	float m_flDrag = 0.f;
+	float m_flLobDrag = 0.f;
 	int m_iLaunchDelay = 0;
 	int m_iPreRoll = 0;
+};
+
+struct ProjectileFlightTable_t
+{
+	struct Sample_t
+	{
+		float m_flReach = 0.f;
+		float m_flDrop = 0.f;
+	};
+	static constexpr int MaxTicks = 192;
+	static constexpr int Rows = 7;
+	static constexpr float PitchStep = 25.f;
+	Sample_t m_aSamples[Rows][MaxTicks + 1] = {};
+	struct Key_t
+	{
+		uint32_t m_uType = 0;
+		float m_flSpeed = 0.f;
+		float m_flPitchFix = 0.f;
+		float m_flGravity = 0.f;
+		float m_flInterval = 0.f;
+		float m_flUpRand = 0.f;
+		float m_flRightRand = 0.f;
+		int m_iAngYawRand = 0;
+		bool m_bSpreadValid = false;
+		bool m_bNoSpin = false;
+		bool operator==(const Key_t&) const = default;
+	} m_tKey = {};
+	bool m_bValid = false;
+
+	bool Prepare(const ProjectileInfo& tShot, const Info_t& tInfo);
+	bool Solve(float flDist, float flHeight, bool bLob, float& flPitch, float& flTime) const;
 };
 
 #pragma pack(1)
@@ -76,12 +110,9 @@ struct Point_t
 	Vec3 m_vPoint = {};
 	Solution_t m_tSolution = {};
 	uint8_t m_iType = PointTypeEnum::Direct;
-	float m_flFirstTime = 0.f;
-	int m_iFirstTimeTicks = 0;
+	int m_iFlightTicks = 0;
+	bool m_bStationaryTested = false;
 	std::vector<Vec3> m_vPath = {};
-	Vec3 m_vVelocity = {};
-	int m_iIndex = -1;
-	bool m_bPathSet = false;
 	uint8_t m_iFlightState = FlightCacheStateEnum::Untested;
 	int m_iCachedSimTime = -1;
 	int m_iHitTick = -1;
@@ -97,6 +128,12 @@ struct SplashCandidate_t
 {
 	int m_iIndex = -1;
 	float m_flDistSqr = 0.f;
+};
+
+struct SplashRanking_t
+{
+	std::vector<SplashCandidate_t> m_vPoints;
+	bool m_bHasSeams = false;
 };
 
 struct Offset_t
@@ -191,9 +228,9 @@ private:
 	Splashes_t GetSplashes();
 	void SetupSplashPoints(Vec3& vOrigin, std::vector<Setup_t>& vSplashPoints, uint8_t iFlags = CalculateFlagsEnum::None);
 	std::vector<Point_t> SolveSplashPoints(Vec3 vOrigin, std::vector<Setup_t>& vSplashPoints, uint8_t iFlags = CalculateFlagsEnum::Accuracy);
-	void GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>& vSplashPoints, int iSimTime, uint8_t iFlags, bool bFirst, float flLowestDistance, std::vector<SplashCandidate_t>& vOut);
+	void GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>& vSplashPoints, int iSimTime, uint8_t iFlags, bool bFirst, float flLowestDistance, std::vector<SplashCandidate_t>& vOut, SplashRanking_t* pRanked = nullptr);
 
-	void CalculateAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iSimTime, Solution_t& tOut, uint8_t iFlags = CalculateFlagsEnum::Accuracy, int iTolerance = -1, float* pFirstTime = nullptr);
+	void CalculateAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iSimTime, Solution_t& tOut, uint8_t iFlags = CalculateFlagsEnum::Accuracy, int iTolerance = -1);
 	const FireSetup_t& GetFireSetup(uint8_t iFlags);
 	bool TestAngle(const Vec3& vPoint, const Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSecondTest = false);
 	bool TestAngle(const Vec3& vPoint, const Vec3& vAngles, int iSimTime, uint8_t iType, uint8_t iFlags, bool bSecondTest, Point_t* pCache);
@@ -219,6 +256,7 @@ private:
 	Info_t m_tInfo = {};
 	MoveStorage m_tMoveStorage = {};
 	ProjectileInfo m_tProjInfo = {};
+	ProjectileFlightTable_t m_tFlightTable = {};
 	std::vector<Setup_t> m_vSplashPoints = {};
 	FireSetup_t m_aFireSetup[2] = {};
 	bool m_aFireSetupPrimed[2] = {};
