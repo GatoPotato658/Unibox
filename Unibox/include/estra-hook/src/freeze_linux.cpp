@@ -34,7 +34,100 @@ namespace estra::detail
     static volatile usize g_release_count{ };
     static volatile u32   g_release_flag{ };
     static bool           g_handler_installed;
-    static u32            g_freeze_depth;
+    static volatile u32   g_freeze_depth;
+    static void        ( *g_batch_fn )( void );
+
+    constexpr usize max_workers = 8;
+
+    struct batch_worker
+    {
+        volatile i32 ctid;
+        void        *stack;
+    };
+    static batch_worker g_workers[max_workers];
+
+    void freeze_set_batch( void ( *fn )( void ) )
+    {
+        g_batch_fn = fn;
+    }
+
+    void freeze_clear_batch( )
+    {
+        g_batch_fn = nullptr;
+    }
+
+    static usize cpu_count( )
+    {
+        u8 mask[128]{ };
+        const long r = sys_call( nr_sched_getaffinity, 0, sizeof( mask ), reinterpret_cast<long>( mask ) );
+        usize n = 0;
+        if ( r > 0 )
+            for ( long i = 0; i < r; ++i )
+                for ( u8 b = mask[i]; b; b >>= 1 )
+                    n += b & 1;
+        return n ? n : 4;
+    }
+
+    static void spawn_batch_workers( )
+    {
+        constexpr usize stack_size = 128 * 1024;
+        constexpr u64 cflags = clone_vm | clone_fs | clone_files | clone_sighand |
+                               clone_thread | clone_sysvsem | clone_parent_settid |
+                               clone_child_cleartid;
+
+        usize want = cpu_count( ) / 2;
+        if ( want > max_workers ) want = max_workers;
+        if ( want < 2 ) want = 2;
+
+        usize spawned = 0;
+        for ( usize i = 0; i < want; ++i )
+        {
+            void *st = reinterpret_cast<void *>( sys_call( nr_mmap, 0, stack_size,
+                                                           prot_r | prot_w,
+                                                           map_private | map_anonymous, -1, 0 ) );
+            if ( reinterpret_cast<long>( st ) < 0 ) break;
+
+            g_workers[spawned].stack = st;
+            g_workers[spawned].ctid = -1;
+            u8 *top = static_cast<u8 *>( st ) + stack_size;
+#if ESTRA_ARCH_X64
+            const long pid = sys_call( nr_clone, static_cast<long>( cflags ),
+                                       reinterpret_cast<long>( top ),
+                                       reinterpret_cast<long>( &g_workers[spawned].ctid ),
+                                       reinterpret_cast<long>( &g_workers[spawned].ctid ), 0 );
+#else
+            const long pid = sys_call( nr_clone, static_cast<long>( cflags ),
+                                       reinterpret_cast<long>( top ),
+                                       reinterpret_cast<long>( &g_workers[spawned].ctid ), 0,
+                                       reinterpret_cast<long>( &g_workers[spawned].ctid ) );
+#endif
+            if ( pid == 0 )
+            {
+                g_batch_fn( );
+                sys_call( nr_exit, 0 );
+                for ( ;; ) { }
+            }
+            if ( pid < 0 )
+            {
+                sys_call( nr_munmap, reinterpret_cast<long>( st ), stack_size );
+                break;
+            }
+            ++spawned;
+        }
+
+        for ( usize i = 0; i < spawned; ++i )
+        {
+            for ( ;; )
+            {
+                const i32 v = __atomic_load_n( &g_workers[i].ctid, __ATOMIC_ACQUIRE );
+                if ( v == 0 ) break;
+                sys_call( nr_futex, reinterpret_cast<long>( &g_workers[i].ctid ),
+                          futex_wait | futex_private, v, 0, 0, 0 );
+            }
+            sys_call( nr_munmap, reinterpret_cast<long>( g_workers[i].stack ), stack_size );
+            g_workers[i].stack = nullptr;
+        }
+    }
 
     static long self_tid( )
     {
@@ -74,7 +167,7 @@ namespace estra::detail
     {
         install_handler( );
 
-        if ( g_freeze_depth++ != 0 )
+        if ( __atomic_fetch_add( &g_freeze_depth, 1, __ATOMIC_ACQ_REL ) != 0 )
         {
             m_ok = true;
             return;
@@ -123,12 +216,15 @@ namespace estra::detail
         for ( long s = 0; s < spin && __atomic_load_n( &g_parked_count, __ATOMIC_ACQUIRE ) < wanted; ++s )
             ;
 
+        if ( g_batch_fn )
+            spawn_batch_workers( );
+
         m_ok = true;
     }
 
     freeze_guard::~freeze_guard( )
     {
-        if ( --g_freeze_depth != 0 ) return;
+        if ( __atomic_sub_fetch( &g_freeze_depth, 1, __ATOMIC_ACQ_REL ) != 0 ) return;
 
         const usize n = __atomic_load_n( &g_parked_count, __ATOMIC_ACQUIRE );
         __atomic_store_n( &g_release_flag, 1, __ATOMIC_RELEASE );
@@ -178,8 +274,6 @@ namespace estra::detail
         return true;
     }
 
-    void freeze_set_batch( void ( * )( void ) ) { }
-    void freeze_clear_batch( ) { }
 }
 
 #endif

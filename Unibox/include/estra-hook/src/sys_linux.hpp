@@ -113,9 +113,12 @@ namespace estra::detail
     inline constexpr long nr_rt_sigreturn{ 15 };
     inline constexpr long nr_sched_yield{ 24 };
     inline constexpr long nr_getpid{ 39 };
+    inline constexpr long nr_clone{ 56 };
+    inline constexpr long nr_exit{ 60 };
     inline constexpr long nr_tgkill{ 234 };
     inline constexpr long nr_gettid{ 186 };
     inline constexpr long nr_futex{ 202 };
+    inline constexpr long nr_sched_getaffinity{ 204 };
     inline constexpr long nr_getdents64{ 217 };
     inline constexpr long nr_openat{ 257 };
     inline constexpr long nr_readlinkat{ 267 };
@@ -129,13 +132,28 @@ namespace estra::detail
     inline constexpr long nr_rt_sigreturn{ 173 };
     inline constexpr long nr_sched_yield{ 158 };
     inline constexpr long nr_getpid{ 20 };
+    inline constexpr long nr_clone{ 120 };
+    inline constexpr long nr_exit{ 1 };
     inline constexpr long nr_tgkill{ 270 };
     inline constexpr long nr_gettid{ 224 };
     inline constexpr long nr_futex{ 240 };
+    inline constexpr long nr_sched_getaffinity{ 242 };
     inline constexpr long nr_getdents64{ 220 };
     inline constexpr long nr_openat{ 295 };
     inline constexpr long nr_readlinkat{ 305 };
 #endif
+
+    inline constexpr u64 clone_vm{ 0x00000100 };
+    inline constexpr u64 clone_fs{ 0x00000200 };
+    inline constexpr u64 clone_files{ 0x00000400 };
+    inline constexpr u64 clone_sighand{ 0x00000800 };
+    inline constexpr u64 clone_thread{ 0x00010000 };
+    inline constexpr u64 clone_sysvsem{ 0x00040000 };
+    inline constexpr u64 clone_parent_settid{ 0x00100000 };
+    inline constexpr u64 clone_child_cleartid{ 0x00200000 };
+
+    inline constexpr long futex_wait{ 0 };
+    inline constexpr long futex_private{ 128 };
 
     inline long sys_call( long n, long a1 = 0, long a2 = 0, long a3 = 0, long a4 = 0, long a5 = 0, long a6 = 0 )
     {

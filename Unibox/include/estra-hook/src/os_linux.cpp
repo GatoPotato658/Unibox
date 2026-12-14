@@ -53,7 +53,10 @@ namespace estra::detail
             if ( vm_query( address, r ) ) *old_access = r.access;
             else *old_access = va_rwx;
         }
-        return sys_call( nr_mprotect, reinterpret_cast<long>( address ), size, to_posix( access ) ) == 0;
+        const usize page = os_page_size( );
+        const uptr lo = reinterpret_cast<uptr>( address ) & ~( page - 1 );
+        const uptr hi = ( reinterpret_cast<uptr>( address ) + size + page - 1 ) & ~( page - 1 );
+        return sys_call( nr_mprotect, static_cast<long>( lo ), hi - lo, to_posix( access ) ) == 0;
     }
 
     usize maps_read( char *buf, usize cap )
