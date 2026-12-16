@@ -52,6 +52,8 @@ namespace estra::detail
                 return found_self && matched == g_thread_count;
             if (status != ERROR_SUCCESS || entry.ProcessId != pid)
                 return false;
+            if (entry.Flags & PSS_THREAD_FLAGS_TERMINATED)
+                continue;
             if (entry.ThreadId == self)
             {
                 if (found_self)
@@ -126,7 +128,7 @@ namespace estra::detail
                 CloseHandle(current);
                 return false;
             }
-            if (tid == self)
+            if (tid == self || WaitForSingleObject(current, 0) == WAIT_OBJECT_0)
             {
                 previous = current;
                 continue;
