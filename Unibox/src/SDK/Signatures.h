@@ -19,7 +19,7 @@ MAKE_SIGNATURE(CEntitySphereQuery, "client.dll", "40 53 48 83 EC ? 48 8B D9 C7 4
 MAKE_SIGNATURE(ActivityList_IndexForName, "client.dll", "48 83 EC 28 48 8B D1 48 8D 0D ? ? ? ? E8 ? ? ? ? 85 C0 78 19 8B C8 48 8B 05 ? ? ? ? 48 8D 04 C8 48 85 C0", 0x0);
 MAKE_SIGNATURE(BoneSetup_AccumulatePose, "client.dll", "44 89 4C 24 ? 55 53 57 41 54 41 57 48 8D AC 24 ? ? ? ? B8 ? ? ? ? E8", 0x0);
 MAKE_SIGNATURE(BoneSetup_CalcAutoplaySequences, "client.dll", "40 56 57 41 54 41 55 48 83 EC ? 48 8B B4 24 ? ? ? ? 4D 8B E0 4C 89", 0x0);
-MAKE_SIGNATURE(BoneSetup_CalcBoneAdj, "client.dll", "4C 8B DC 4D 89 43 ? 55 57 41 55 41 56 41 57 49 8D 6B ? 48 81 EC ? ? ? ? 48 8B 01 33 FF", 0x0);
+MAKE_SIGNATURE(BoneSetup_CalcBoneAdj, "client.dll", "4C 8B DC 4D 89 43 ? 55 57 41 54 41 56 41 57 49 8D 6B ? 48 81 EC ? ? ? ? 48 8B 01 33 FF", 0x0);
 MAKE_SIGNATURE(BoneSetup_InitPose, "client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 57 48 83 EC ? 4C 8B 19 45 33 D2 41 8B F1 49 8B F8", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_AnimOverlayOffset, "client.dll", "41 B9 2C 00 00 00 48 8D 15 ?? ?? ?? ?? 41 B8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 0F 10 00 0F 10 48 10 0F 29 44 24 40", 0x0);
 MAKE_SIGNATURE(CBaseAnimating_AccumulatedBoneMaskOffset, "client.dll", "8B 05 ? ? ? ? 41 09 B6 ? ? ? ? 89 03", 0x0);
@@ -58,7 +58,7 @@ MAKE_SIGNATURE(CTFPlayerInventory_GetFirstItemOfItemDef_Offsets, "client.dll", "
 MAKE_SIGNATURE(CTFPlayerInventory_GetMaxItemCount, "client.dll", "40 53 48 83 EC ? 48 8B 89 ? ? ? ? BB", 0x0);
 MAKE_SIGNATURE(CTFPlayerInventory_GetSOCDataForItem, "client.dll", "48 89 5C 24 08 57 48 81 EC A0 00 00 00 48 83 B9 98 00 00 00 00 48 8B FA 48 8B D9 75 13 33 C0 48 8B 9C 24 B0 00 00 00", 0x0);
 MAKE_SIGNATURE(CTFPlayerInventory_VerifyChangedLoadoutsAreValid, "client.dll", "41 56 48 83 EC ? 48 8B 05 ? ? ? ? 48 8D 54 24", 0x0);
-MAKE_SIGNATURE(CTFPlayerSharedUtils_GetEconItemViewByLoadoutSlot, "client.dll", "48 89 6C 24 ? 56 41 54 41 55 41 56 41 57 48 83 EC 30", 0x0);
+MAKE_SIGNATURE(CTFPlayerSharedUtils_GetEconItemViewByLoadoutSlot, "client.dll", "48 89 6C 24 ? 56 41 54 41 55 41 56 41 57 48 83 EC ? 44 8B A9 ? ? ? ? 48 8D B1 ? ? ? ? 48 89 5C 24 ? 4D 8B F8", 0x0);
 MAKE_SIGNATURE(CTFPlayerShared_CalculateChargeCap, "client.dll", "48 83 EC ? 4C 8B 81 ? ? ? ? 48 8D 15", 0x0);
 MAKE_SIGNATURE(CTFPlayerShared_InCond, "client.dll", "48 89 5C 24 ? 57 48 83 EC ? 8B DA 48 8B F9 83 FA ? 7D", 0x0);
 MAKE_SIGNATURE(CTFPlayerShared_IsCritBoosted, "client.dll", "48 89 5C 24 ? 57 48 83 EC ? 48 8B D9 0F 29 7C 24", 0x0);
@@ -145,7 +145,7 @@ MAKE_SIGNATURE(CAvatarImagePanel_SetPlayer, "client.dll", "48 89 5C 24 ? 48 89 7
 MAKE_SIGNATURE(CAvatarImage_ApplyImage, "client.dll", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 50 48 8B 41 40 41 BD FF FF 00 00 0F B7 1D ? ? ? ? 41 8B E9 48 89 44 24 40 4D 8B E0 F2 0F 10 44 24 40 8B F2 F2 0F 11 44 24 40 4C 8B F1 89 54 24 48 66 41 3B DD 0F 84 ? ? ? ? 48 8B 15 ? ? ? ? 66 90 0F B7 C3 48 83 C2 08 48 8D 0C 40 48 8D 3C CD ? ? ? ? 48 03 D7 48 8D 4C 24 40 FF 15 ? ? ? ? 84 C0", 0x0);
 MAKE_SIGNATURE(CAvatarImage_ApplyImage_SteamIDOffset, "client.dll", "41 57 48 83 EC 50 48 8B 41 ? 41 BD FF FF 00 00 0F B7 1D", 0x0);
 MAKE_SIGNATURE(CAvatarImage_SetAvatarSteamID, "client.dll", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC ? 66 C7 41", 0x0);
-MAKE_SIGNATURE(CBaseHudChatLine_InsertAndColorizeText, "client.dll", "44 89 44 24 ? 55 53 56 57", 0x0);
+MAKE_SIGNATURE(CBaseHudChatLine_InsertAndColorizeText, "client.dll", "44 89 44 24 ? 55 53 56 57 41 55 41 56 41 57 48 8B EC 48 83 EC ? 48 8B F1 45 33 F6 48 8B 89 ? ? ? ?", 0x0);
 MAKE_SIGNATURE(CDamageAccountPanel_DisplayDamageFeedback_WorldSpaceCenter_Call, "client.dll", "F3 0F 10 0B F3 0F 10 53 ? F3 0F 10 43 ? F3 0F 10 18", 0x0);
 MAKE_SIGNATURE(CHudBaseDeathNotice_GetIcon, "client.dll", "40 53 48 81 EC ? ? ? ? 48 8B DA", 0x0);
 MAKE_SIGNATURE(CHudCrosshair_GetDrawPosition, "client.dll", "48 8B C4 55 53 56 41 54 41 55", 0x0);
@@ -236,8 +236,8 @@ MAKE_SIGNATURE(IProgressionDesc_GetLevelByNumber, "client.dll", "83 EA ? 4C 8B C
 MAKE_SIGNATURE(IsFreeTrialAccount, "client.dll", "48 83 EC 28 E8 ?? ?? ?? ?? 48 85 C0 74 ?? E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 83 B8 98 ?? ?? ?? ?? 74 ?? E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? BA 07 00 00 00 48 8B 88 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 83 78 28 01 75 ?? 48 8B 40 08 48 8B 00 48 85 C0 74 ?? 0F B6 40 24 48 83 C4 28 C3 32 C0 48 83 C4 28 C3 CC", 0x0);
 MAKE_SIGNATURE(MainViewOrigin, "client.dll", "48 8D 05 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8D 05 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8D 05 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8D 05 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8D 05 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 83 EC ? 0F 29 34 24", 0x0);
 MAKE_SIGNATURE(NotificationQueue_Add, "client.dll", "48 89 5C 24 ? 57 48 83 EC ? 48 8B F9 48 8B 0D ? ? ? ? 48 8B 01 FF 90 ? ? ? ? 84 C0 75", 0x0);
-MAKE_SIGNATURE(Protobuf_RepeatedStrings_NewElement, "client.dll", "48 83 EC 28 B9 20 00 00 00 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 C7 40 18 ?? ?? ?? ?? 48 C7 40 10 ?? ?? ?? ?? C6 00 00 48 83 C4 28 C3", 0x0);
-MAKE_SIGNATURE(Protobuf_RepeatedStrings_Reserve, "client.dll", "89 54 24 10 53 48 83 EC 20 8B 41 10 48 8B D9 3B C2 7D ?? 03 C0", 0x0);
+MAKE_SIGNATURE(Protobuf_RepeatedStrings_NewElement, "client.dll", "48 83 EC 28 B9 20 00 00 00 E8 ? ? ? ? 48 85 C0 74 ? 0F 57 C0 0F 11 00 48 C7 40 10 00 00 00 00 48 C7 40 18 0F 00 00 00 C6 00 00 48 83 C4 28 C3 48 83 C4 28 C3", 0x0);
+MAKE_SIGNATURE(Protobuf_RepeatedStrings_Reserve, "client.dll", "40 53 48 83 EC 20 44 8B 41 10 48 8B D9 44 3B C2 7D ? 45 03 C0 48 89 7C 24 ? 48 8B 39 44 3B C2 B8 04 00 00 00", 0x0);
 MAKE_SIGNATURE(Protobuf_String_Assign, "client.dll", "48 89 5C 24 10 48 89 6C 24 18 56 57 41 57 48 83 EC 20 48 8B 69 18 49 8B F0", 0x0);
 MAKE_SIGNATURE(RandomSeed, "client.dll", "0F B6 1D ? ? ? ? 89 9D", 0x0);
 MAKE_SIGNATURE(RecvProxy_SimulationTime, "client.dll", "48 89 5C 24 ? 57 48 83 EC ? 8B 59 ? 48 8B FA 48 8B 42 ? 48 8D 4A ? FF 50 ? 4C 8B 0D ? ? ? ? 99 41 F7 79 ? 41 8B 49 ? 44 8B C1 44 2B C2 41 8B C0 99 41 F7 79 ? 8D 41 ? 44 2B C2 44 03 C3 44 3B C0 7D ? 41 2B C0 41 81 C0 ? ? ? ? FF C8 25 ? ? ? ? 44 03 C0 8D 41 ? 44 3B C0 7E ? 41 8B C8 2B C8 B8 ? ? ? ? FF C9 81 E1 ? ? ? ? 2B C1 44 03 C0 48 8B 5C 24 ? 66 41 0F 6E C0 0F 5B C0 F3 41 0F 59 41 ? F3 0F 11 87 ? ? ? ? 48 83 C4 ? 5F C3 CC CC CC CC CC 48 89 5C 24", 0x0);
@@ -352,7 +352,7 @@ MAKE_SIGNATURE(CTFPlayer_IsPlayerClass, "client.dll", "48 81 C1 ? ? ? ? 75 ? 32 
 MAKE_SIGNATURE(CAttributeList_SetRuntimeAttributeValue, "client.dll", "48 89 5C 24 10 55 56 57 48 8B EC 48 83 EC 50 44", 0x0);
 MAKE_SIGNATURE(CAttributeManager_AttribHookInt, "client.dll", "4C 8B DC 49 89 5B ? 49 89 6B ? 49 89 73 ? 57 41 54 41 55 41 56 41 57 48 83 EC ? 48 8B 3D ? ? ? ? 4C 8D 35", 0x0);
 MAKE_SIGNATURE(CEconEntity_InitializeAttributes, "client.dll", "48 89 5C 24 08 57 48 83 EC 40 48 8B D9 48 81 C1 38 0C 00 00 48 8B D3 48 8B 01 FF 50 20 83 BB 94 0C 00 00 01 74 1E 48 8D", 0x0);
-MAKE_SIGNATURE(CEconItemSchema_GetAttributeDefinition, "client.dll", "85 D2 78 ? 3B 91 E8 02 00 00 7D ? 48 8B 81 D8 02 00 00 8B D2 48 8B 04 D0 C3 33 C0 C3", 0x0);
+MAKE_SIGNATURE(CEconItemSchema_GetAttributeDefinition, "client.dll", "85 D2 78 ? 3B 91 18 03 00 00 7D ? 48 8B 81 08 03 00 00 8B D2 48 8B 04 D0 C3 33 C0 C3", 0x0);
 MAKE_SIGNATURE(CEconItemView_Assign, "client.dll", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 0F B7 42 48 48 8B DA 66 89 41 48 48 8B F9 8B 42 4C 89 41 4C 8B 42 50 89 41 50 8B 6A", 0x0);
 MAKE_SIGNATURE(CEconItemView_Constructor, "client.dll", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 20 48 8D 05 ? ? ? ? 66 C7 41 10 FF FF 48 89 01 48 8B F9 48 8D 05", 0x0);
 MAKE_SIGNATURE(CEconItemView_DynamicAttrsOffsets, "client.dll", "48 8D 8F ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 50 50 48 8B 8F ?? ?? ?? ?? 48 85 C9 74 15 48 8B 01 BA 01 00", 0x0);
@@ -430,7 +430,7 @@ MAKE_SIGNATURE(g_bAllowSecureServers, "engine.dll", "40 88 35 ? ? ? ? 40 84 FF",
 
 MAKE_SIGNATURE(CStaticPropMgr_DrawStaticProps, "engine.dll", "4C 8B DC 49 89 5B ? 49 89 6B ? 49 89 73 ? 57 41 54 41 55 41 56 41 57 48 83 EC ? 4C 8B 3D", 0x0);
 MAKE_SIGNATURE(CModelRender_SelectLod, "engine.dll", "48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 05 ? ? ? ? 49 8B F0 48 8B EA 8B 78 58 83 FF FF", 0x0);
-MAKE_SIGNATURE(CBaseFlex_SetupWeights, "client.dll", "48 89 5C 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 30 48 8D 59 F8 4D 8B F1 80 BB ? ? ? ? 00 45 8B F8 4C 8B E2", 0x0);
+MAKE_SIGNATURE(CBaseFlex_SetupWeights, "client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 48 89 7C 24 ? 41 56 48 83 EC ? 48 8D 59 F8 49 8B F1 80 BB ? ? ? ? 00 41 8B E8 4C 8B F2", 0x0);
 
 MAKE_SIGNATURE(S_StartSound, "engine.dll", "40 57 48 81 EC ? ? ? ? 48 83 79 ? ? 48 8B F9 75 ? 33 C0", 0x0);
 
