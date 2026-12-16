@@ -4,270 +4,333 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <processsnapshot.h>
 
 namespace estra::detail
 {
     struct frozen_thread
     {
-        HANDLE  handle;
-        DWORD   id;
+        HANDLE handle;
+        DWORD id;
         CONTEXT ctx;
-        bool    suspended;
+        bool suspended;
     };
 
     constexpr usize max_threads = 1024;
-    constexpr usize max_workers = 8;
     static frozen_thread g_threads[max_threads];
     static usize g_thread_count;
-    static u32   g_freeze_depth;
+    static volatile long g_freeze_owner;
+    static u32 g_freeze_depth;
 
-    using nt_get_next_thread_fn = long( __stdcall * )( void *, void *, unsigned long, unsigned long, unsigned long, void ** );
+    constexpr unsigned long thread_access =
+        THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION;
+    constexpr unsigned long enumeration_access = MAXIMUM_ALLOWED;
+    constexpr long no_more_threads = static_cast<long>(0x8000001Au);
+    using nt_get_next_thread_fn = long(__stdcall *)(HANDLE, HANDLE, unsigned long, unsigned long,
+                                                    unsigned long, HANDLE *);
 
-    static nt_get_next_thread_fn resolve_next_thread( )
+    static nt_get_next_thread_fn resolve_next_thread()
     {
-        const HMODULE nt = GetModuleHandleA( "ntdll.dll" );
-        if ( !nt ) return nullptr;
-        return reinterpret_cast<nt_get_next_thread_fn>( GetProcAddress( nt, "NtGetNextThread" ) );
+        HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+        if (!ntdll)
+            return nullptr;
+        return reinterpret_cast<nt_get_next_thread_fn>(GetProcAddress(ntdll, "NtGetNextThread"));
     }
 
-    constexpr unsigned long thread_access = THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION;
-
-    static usize enumerate_threads( HANDLE *out, usize cap )
+    static bool matches_threads(HPSS snapshot, HPSSWALK marker)
     {
-        const DWORD self = GetCurrentThreadId( );
-        usize count = 0;
-
-        if ( const auto next_thread = resolve_next_thread( ) )
+        const DWORD pid = GetCurrentProcessId();
+        const DWORD self = GetCurrentThreadId();
+        bool found[max_threads]{};
+        bool found_self = false;
+        usize matched = 0;
+        PSS_THREAD_ENTRY entry;
+        for (;;)
         {
-            HANDLE cur = nullptr;
-            bool   cur_owned_by_out = false;
-            for ( ;; )
+            const DWORD status = PssWalkSnapshot(snapshot, PSS_WALK_THREADS, marker, &entry, sizeof(entry));
+            if (status == ERROR_NO_MORE_ITEMS)
+                return found_self && matched == g_thread_count;
+            if (status != ERROR_SUCCESS || entry.ProcessId != pid)
+                return false;
+            if (entry.ThreadId == self)
             {
-                HANDLE nxt = nullptr;
-                const long st = next_thread( GetCurrentProcess( ), cur, thread_access, 0, 0, &nxt );
-                if ( cur && !cur_owned_by_out )
-                    CloseHandle( cur );
-                cur = nullptr;
-                cur_owned_by_out = false;
-
-                if ( st < 0 || !nxt ) break;
-                if ( count >= cap ) { CloseHandle( nxt ); break; }
-
-                cur = nxt;
-                const DWORD tid = GetThreadId( nxt );
-                if ( tid == self ) continue;
-                out[count++] = nxt;
-                cur_owned_by_out = true;
-            }
-            return count;
-        }
-
-        const DWORD pid = GetCurrentProcessId( );
-        HANDLE snap = CreateToolhelp32Snapshot( TH32CS_SNAPTHREAD, 0 );
-        if ( snap == INVALID_HANDLE_VALUE ) return 0;
-
-        THREADENTRY32 te;
-        te.dwSize = sizeof( te );
-        for ( BOOL more = Thread32First( snap, &te ); more; more = Thread32Next( snap, &te ) )
-        {
-            if ( te.th32OwnerProcessID != pid || te.th32ThreadID == self ) continue;
-            if ( count >= cap ) break;
-            HANDLE h = OpenThread( thread_access, FALSE, te.th32ThreadID );
-            if ( !h ) continue;
-            out[count++] = h;
-        }
-        CloseHandle( snap );
-        return count;
-    }
-
-    struct swarm_work
-    {
-        HANDLE        *handles;
-        volatile long  next;
-        volatile long  done;
-        long           count;
-        volatile long  entered;
-        volatile long  spawned;
-        void        ( *batch_fn )( void );
-    };
-
-    static swarm_work g_work;
-    static HANDLE     g_handles[max_threads];
-    static void    ( *g_batch_fn )( void );
-
-    void freeze_set_batch( void ( *fn )( void ) )
-    {
-        g_batch_fn = fn;
-    }
-
-    void freeze_clear_batch( )
-    {
-        g_batch_fn = nullptr;
-    }
-
-    static DWORD WINAPI suspend_worker( void * )
-    {
-        InterlockedIncrement( &g_work.entered );
-        while ( g_work.entered < g_work.spawned )
-            SwitchToThread( );
-
-        for ( ;; )
-        {
-            const long i = InterlockedIncrement( &g_work.next ) - 1;
-            if ( i >= g_work.count ) break;
-
-            HANDLE h = g_work.handles[i];
-            frozen_thread &ft = g_threads[i];
-            ft.handle = nullptr;
-            ft.suspended = false;
-            ft.id = GetThreadId( h );
-
-            if ( SuspendThread( h ) == static_cast<DWORD>( -1 ) )
-            {
-                CloseHandle( h );
-            }
-            else
-            {
-                ft.ctx.ContextFlags = CONTEXT_CONTROL;
-                if ( !GetThreadContext( h, &ft.ctx ) )
-                {
-                    ResumeThread( h );
-                    CloseHandle( h );
-                }
-                else
-                {
-                    ft.handle = h;
-                    ft.suspended = true;
-                }
-            }
-            InterlockedIncrement( &g_work.done );
-        }
-
-        while ( g_work.done < g_work.count )
-            SwitchToThread( );
-
-        if ( g_work.batch_fn )
-            g_work.batch_fn( );
-        return 0;
-    }
-
-    static void resume_all( )
-    {
-        for ( usize i = 0; i < g_thread_count; ++i )
-        {
-            frozen_thread &ft = g_threads[i];
-            if ( !ft.handle ) continue;
-            if ( ft.suspended ) ResumeThread( ft.handle );
-            CloseHandle( ft.handle );
-            ft.handle = nullptr;
-        }
-    }
-
-    static void swarm( DWORD ( WINAPI *fn )( void * ), long count )
-    {
-        g_work.next = 0;
-        g_work.done = 0;
-        g_work.count = count;
-        g_work.entered = 0;
-        g_work.batch_fn = g_batch_fn;
-
-        if ( count <= 4 )
-        {
-            g_work.spawned = 1;
-            fn( nullptr );
-            return;
-        }
-
-        SYSTEM_INFO si;
-        GetSystemInfo( &si );
-        usize nw = static_cast<usize>( si.dwNumberOfProcessors ) / 2;
-        if ( nw > max_workers ) nw = max_workers;
-        if ( nw < 2 ) nw = 2;
-        if ( static_cast<long>( nw ) > count / 4 ) nw = count / 4 + 1;
-
-        g_work.spawned = static_cast<long>( nw );
-
-        HANDLE workers[max_workers];
-        usize spawned = 0;
-        for ( usize i = 0; i < nw; ++i )
-        {
-            HANDLE h = CreateThread( nullptr, 0, fn, nullptr, 0, nullptr );
-            if ( !h )
-            {
-                InterlockedDecrement( &g_work.spawned );
+                if (found_self)
+                    return false;
+                found_self = true;
                 continue;
             }
-            workers[spawned++] = h;
+
+            if (matched == g_thread_count)
+                return false;
+            usize index = matched;
+            if (g_threads[index].id != entry.ThreadId)
+            {
+                index = 0;
+                while (index < g_thread_count && g_threads[index].id != entry.ThreadId)
+                    ++index;
+            }
+            if (index == g_thread_count || found[index])
+                return false;
+            found[index] = true;
+            ++matched;
         }
-        if ( spawned == 0 )
-        {
-            g_work.spawned = 1;
-            fn( nullptr );
-            return;
-        }
-        WaitForMultipleObjects( static_cast<DWORD>( spawned ), workers, TRUE, INFINITE );
-        for ( usize i = 0; i < spawned; ++i )
-            CloseHandle( workers[i] );
     }
 
-    freeze_guard::freeze_guard( )
+    static bool verify_threads()
     {
-        if ( InterlockedIncrement( reinterpret_cast<volatile long *>( &g_freeze_depth ) ) == 1 )
+        HPSS snapshot;
+        if (PssCaptureSnapshot(GetCurrentProcess(), PSS_CAPTURE_THREADS, 0, &snapshot) != ERROR_SUCCESS)
+            return false;
+
+        HPSSWALK marker;
+        bool verified = false;
+        if (PssWalkMarkerCreate(nullptr, &marker) == ERROR_SUCCESS)
         {
-            g_work.handles = g_handles;
-            g_thread_count = enumerate_threads( g_handles, max_threads );
-
-            swarm( suspend_worker, static_cast<long>( g_thread_count ) );
-
-            usize live = 0;
-            for ( usize i = 0; i < g_thread_count; ++i )
-            {
-                if ( g_threads[i].handle )
-                {
-                    if ( live != i ) g_threads[live] = g_threads[i];
-                    ++live;
-                }
-            }
-            g_thread_count = live;
+            verified = matches_threads(snapshot, marker);
+            PssWalkMarkerFree(marker);
         }
+        PssFreeSnapshot(GetCurrentProcess(), snapshot);
+        return verified;
+    }
+
+    static bool enumerate_threads_native(nt_get_next_thread_fn next)
+    {
+        const DWORD self = GetCurrentThreadId();
+        const DWORD pid = GetCurrentProcessId();
+        HANDLE previous = nullptr;
+
+        for (;;)
+        {
+            HANDLE current = nullptr;
+            const long status = next(GetCurrentProcess(), previous, enumeration_access, 0, 0, &current);
+            if (previous)
+                CloseHandle(previous);
+            previous = nullptr;
+
+            if (status == no_more_threads)
+            {
+                if (current)
+                    CloseHandle(current);
+                return !current;
+            }
+            if (status != 0 || !current)
+            {
+                if (current)
+                    CloseHandle(current);
+                return false;
+            }
+
+            const DWORD tid = GetThreadId(current);
+            if (!tid || GetProcessIdOfThread(current) != pid)
+            {
+                CloseHandle(current);
+                return false;
+            }
+            if (tid == self)
+            {
+                previous = current;
+                continue;
+            }
+            if (g_thread_count == max_threads)
+            {
+                CloseHandle(current);
+                return false;
+            }
+
+            HANDLE h = OpenThread(thread_access, FALSE, tid);
+            if (!h)
+            {
+                CloseHandle(current);
+                return false;
+            }
+            if (GetThreadId(h) != tid || GetProcessIdOfThread(h) != pid)
+            {
+                CloseHandle(h);
+                CloseHandle(current);
+                return false;
+            }
+            frozen_thread &ft = g_threads[g_thread_count++];
+            ft.handle = h;
+            ft.id = tid;
+            ft.suspended = false;
+            previous = current;
+        }
+    }
+
+    static bool enumerate_threads()
+    {
+        if (auto next = resolve_next_thread())
+            return enumerate_threads_native(next);
+
+        const DWORD self = GetCurrentThreadId();
+        const DWORD pid = GetCurrentProcessId();
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE)
+            return false;
+
+        THREADENTRY32 te;
+        te.dwSize = sizeof(te);
+        bool ok = false;
+        for (BOOL more = Thread32First(snap, &te);; more = Thread32Next(snap, &te))
+        {
+            if (!more)
+            {
+                ok = GetLastError() == ERROR_NO_MORE_FILES;
+                break;
+            }
+            if (te.th32OwnerProcessID != pid || te.th32ThreadID == self)
+                continue;
+            if (g_thread_count == max_threads)
+                break;
+            HANDLE h = OpenThread(thread_access, FALSE, te.th32ThreadID);
+            if (!h)
+                break;
+            if (GetProcessIdOfThread(h) != pid)
+            {
+                CloseHandle(h);
+                break;
+            }
+            frozen_thread &ft = g_threads[g_thread_count++];
+            ft.handle = h;
+            ft.id = te.th32ThreadID;
+            ft.suspended = false;
+        }
+        CloseHandle(snap);
+        return ok;
+    }
+
+    static bool suspend_all()
+    {
+        for (usize i = 0; i < g_thread_count; ++i)
+        {
+            frozen_thread &ft = g_threads[i];
+            if (SuspendThread(ft.handle) == static_cast<DWORD>(-1))
+                return false;
+            ft.suspended = true;
+            ft.ctx.ContextFlags = CONTEXT_CONTROL;
+            if (!GetThreadContext(ft.handle, &ft.ctx))
+                return false;
+        }
+        return true;
+    }
+
+    static void resume_all()
+    {
+        for (usize i = 0; i < g_thread_count; ++i)
+        {
+            frozen_thread &ft = g_threads[i];
+            if (!ft.handle)
+                continue;
+            if (ft.suspended)
+                ResumeThread(ft.handle);
+            CloseHandle(ft.handle);
+            ft.handle = nullptr;
+        }
+        g_thread_count = 0;
+    }
+
+    freeze_guard::freeze_guard()
+    {
+        const long self = static_cast<long>(GetCurrentThreadId());
+        const long owner = InterlockedCompareExchange(&g_freeze_owner, self, 0);
+        if (owner)
+        {
+            if (owner == self && g_freeze_depth)
+            {
+                ++g_freeze_depth;
+                m_ok = true;
+            }
+            return;
+        }
+
+        if (!enumerate_threads() || !verify_threads() || !suspend_all())
+        {
+            resume_all();
+            InterlockedExchange(&g_freeze_owner, 0);
+            return;
+        }
+
+        g_freeze_depth = 1;
         m_ok = true;
     }
 
-    freeze_guard::~freeze_guard( )
+    freeze_guard::~freeze_guard()
     {
-        if ( InterlockedDecrement( reinterpret_cast<volatile long *>( &g_freeze_depth ) ) == 0 )
+        if (m_ok && --g_freeze_depth == 0)
         {
-            resume_all( );
-            g_thread_count = 0;
+            resume_all();
+            InterlockedExchange(&g_freeze_owner, 0);
         }
     }
 
-    bool freeze_guard::fixup_ip( const u8 *from_region, usize size, const ip_fixup *entries, usize count )
+    bool freeze_guard::fixup_ip(const u8 *from_region, usize size, const ip_fixup *entries, usize count)
     {
-        const uptr lo = reinterpret_cast<uptr>( from_region );
+        if (!m_ok)
+            return false;
+        const uptr lo = reinterpret_cast<uptr>(from_region);
+        if (size > ~static_cast<uptr>(0) - lo || (count && !entries))
+            return false;
         const uptr hi = lo + size;
+        usize indices[max_threads];
+        uptr originals[max_threads];
+        uptr replacements[max_threads];
+        usize pending = 0;
 
-        for ( usize i = 0; i < g_thread_count; ++i )
+        for (usize i = 0; i < g_thread_count; ++i)
         {
 #if defined(_M_X64)
-            uptr &ip = *reinterpret_cast<uptr *>( &g_threads[i].ctx.Rip );
+            const uptr ip = static_cast<uptr>(g_threads[i].ctx.Rip);
 #else
-            uptr &ip = *reinterpret_cast<uptr *>( &g_threads[i].ctx.Eip );
+            const uptr ip = static_cast<uptr>(g_threads[i].ctx.Eip);
 #endif
-            if ( ip < lo || ip >= hi ) continue;
+            if (ip < lo || ip >= hi)
+                continue;
 
             bool mapped = false;
-            for ( usize e = 0; e < count; ++e )
+            for (usize e = 0; e < count; ++e)
             {
-                if ( entries[e].from == ip )
+                if (entries[e].from == ip)
                 {
-                    ip = entries[e].to;
-                    if ( !SetThreadContext( g_threads[i].handle, &g_threads[i].ctx ) ) return false;
+                    indices[pending] = i;
+                    originals[pending] = ip;
+                    replacements[pending] = entries[e].to;
+                    ++pending;
                     mapped = true;
                     break;
                 }
             }
-            if ( !mapped ) return false;
+            if (!mapped)
+                return false;
+        }
+
+        for (usize i = 0; i < pending; ++i)
+        {
+            frozen_thread &ft = g_threads[indices[i]];
+#if defined(_M_X64)
+            ft.ctx.Rip = static_cast<DWORD64>(replacements[i]);
+#else
+            ft.ctx.Eip = static_cast<DWORD>(replacements[i]);
+#endif
+            if (!SetThreadContext(ft.handle, &ft.ctx))
+            {
+#if defined(_M_X64)
+                ft.ctx.Rip = static_cast<DWORD64>(originals[i]);
+#else
+                ft.ctx.Eip = static_cast<DWORD>(originals[i]);
+#endif
+                for (usize j = i; j != 0;)
+                {
+                    --j;
+                    frozen_thread &previous = g_threads[indices[j]];
+#if defined(_M_X64)
+                    previous.ctx.Rip = static_cast<DWORD64>(originals[j]);
+#else
+                    previous.ctx.Eip = static_cast<DWORD>(originals[j]);
+#endif
+                    SetThreadContext(previous.handle, &previous.ctx);
+                }
+                return false;
+            }
         }
         return true;
     }
