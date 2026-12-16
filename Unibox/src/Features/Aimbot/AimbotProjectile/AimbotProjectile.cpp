@@ -1,5 +1,6 @@
 #include "AimbotProjectile.h"
 #include "SplashCandidateSelection.h"
+#include "ProjectileFlight.h"
 
 #include "../Aimbot.h"
 #include "../../Ticks/Ticks.h"
@@ -1740,69 +1741,39 @@ void CAimbotProjectile::GetSplashPoints(Vec3 vOrigin, const std::vector<Point_t>
 				continue;
 			const Vec3 vPoint = tPoint.m_bSeam ? tPoint.m_vPoint + tPoint.m_vSeamNormal * s_flSplashNearPush : tPoint.m_vPoint;
 			const float flDistSqr = vPoint.DistToSqr(vOrigin);
-			if (flDistSqr > flLowestDistance)
+			if (!std::isfinite(flDistSqr) || flDistSqr > flLowestDistance)
 				continue;
 			vPool.push_back({ i, flDistSqr });
 			bHasSeams |= tPoint.m_bSeam;
 		}
 		if (pRanked)
+		{
 			pRanked->m_bHasSeams = bHasSeams;
-		if (pRanked || (bSort && bHasSeams))
 			std::sort(vPool.begin(), vPool.end(), fCmp);
-	}
-	if (pRanked || (bSort && bHasSeams))
-	{
-		int iRemaining[2] = { iLimit, bHasSeams ? iLimit : 0 };
-		size_t iKeep = 0;
-		for (const auto& tCandidate : vPool)
-		{
-			const auto& tPoint = vSplashPoints[tCandidate.m_iIndex];
-			int& iBudget = iRemaining[tPoint.m_bSeam];
-			if (!iBudget || tCandidate.m_flDistSqr > flLowestDistance || (pRanked && !fReachable(tPoint)))
-				continue;
-			--iBudget;
-			if (!pRanked)
-				vOut[iKeep++] = tCandidate;
-			else if (!tPoint.m_bStationaryTested)
-				vOut.push_back(tCandidate);
-			if (!iRemaining[0] && !iRemaining[1])
-				break;
 		}
-		if (!pRanked)
-			vOut.resize(iKeep);
 	}
-	else if (!bHasSeams)
-	{
-		const size_t iKeep = std::min(vOut.size(), size_t(iLimit));
-		if (bSort)
-			std::partial_sort(vOut.begin(), vOut.begin() + iKeep, vOut.end(), fCmp);
-		vOut.resize(iKeep);
-	}
-	else
-	{
-		LimitUnsortedSplashCandidates(vOut, iLimit, iLimit, [&](const SplashCandidate_t& tCandidate)
-		{
-			return vSplashPoints[tCandidate.m_iIndex].m_bSeam;
-		}, fCmp);
-	}
-	if (vOut.empty())
+	if (vPool.empty())
 		return;
 
 	const Vec3 vDelta = m_tInfo.m_pTarget->m_pEntity->GetAbsOrigin() - vOrigin;
-	size_t iWrite = 0;
-	for (size_t i = 0; i < vOut.size(); i++)
+	auto fIsSeam = [&](const SplashCandidate_t& tCandidate)
 	{
-		const auto& tCand = vOut[i];
-		const auto& tPoint = vSplashPoints[size_t(tCand.m_iIndex)];
-		Vec3 vShifted = tPoint.m_vPoint + vDelta + (tPoint.m_bSeam ? tPoint.m_vSeamNormal * s_flSplashFarPush : Vec3());
+		return vSplashPoints[tCandidate.m_iIndex].m_bSeam;
+	};
+	auto fEligible = [&](const SplashCandidate_t& tCandidate)
+	{
+		const auto& tPoint = vSplashPoints[tCandidate.m_iIndex];
+		if (pRanked && (tPoint.m_bStationaryTested || tCandidate.m_flDistSqr > flLowestDistance || !fReachable(tPoint)))
+			return false;
+
+		const Vec3 vShifted = tPoint.m_vPoint + vDelta + (tPoint.m_bSeam ? tPoint.m_vSeamNormal * s_flSplashFarPush : Vec3());
 		Vec3 vPos = {};
 		m_tInfo.m_pTarget->m_pEntity->m_Collision()->CalcNearestPoint(vShifted, &vPos);
 		const float flRadiusSqrCheck = tPoint.m_iType == PointTypeEnum::Geometry ? flRadiusSqr
 			: bIgnoreTiming ? SplashRadiusSqr(m_tInfo, PointTypeEnum::Air, tPoint.m_iFlightTicks) : flRadiusAirSqr;
-		if (vShifted.DistToSqr(vPos) <= flRadiusSqrCheck)
-			vOut[iWrite++] = tCand;
-	}
-	vOut.resize(iWrite);
+		return vShifted.DistToSqr(vPos) <= flRadiusSqrCheck;
+	};
+	SelectSplashCandidates(vOut, pRanked ? &vPool : nullptr, iLimit, bSort, bHasSeams, fIsSeam, fCmp, fEligible);
 }
 
 static inline float SafeAABBLine(const Vec3& vMins, const Vec3& vMaxs, const Vec3& vStart, const Vec3& vDir)
@@ -1945,53 +1916,7 @@ static inline float GetDrag(float flVelocity, ProjectileInfo* pInfo, int iFlags)
 
 bool SolveLaunch(const Vec3& vDelta, float flSpeed, const Vec3& vAdd, float flGravity, bool bLob, Vec3& vOut, float& flTime, float flDrag)
 {
-	auto fReach = [&](float t) -> float
-		{
-			return flDrag > 0.f ? logf(1.f + flDrag * flSpeed * t) / flDrag : flSpeed * t;
-		};
-	auto fError = [&](float t) -> float
-		{
-			Vec3 vReach = vDelta - vAdd * t + Vec3(0.f, 0.f, flGravity * t * t / 2.f);
-			return vReach.LengthSqr() - powf(fReach(t), 2);
-		};
-
-	constexpr float flStep = 0.01f, flMax = 6.f;
-	float flLow = 0.f, flFlat = -1.f, flLob = -1.f;
-	float flLast = fError(flLow);
-	for (float t = flStep; t <= flMax; t += flStep)
-	{
-		float flNow = fError(t);
-		if (flLast >= 0.f != flNow >= 0.f)
-		{
-			float flA = t - flStep, flB = t;
-			for (int i = 0; i < 24; i++)
-			{
-				float flMid = (flA + flB) / 2.f;
-				if (fError(flMid) >= 0.f == flLast >= 0.f)
-					flA = flMid;
-				else
-					flB = flMid;
-			}
-			float flRoot = (flA + flB) / 2.f;
-			if (flNow >= 0.f)
-				flLob = flRoot;
-			else if (flFlat < 0.f)
-			{
-				flFlat = flRoot;
-				if (!bLob)
-					break;
-			}
-		}
-		flLast = flNow;
-	}
-
-	float flRoot = bLob ? flLob : flFlat;
-	if (flRoot <= 0.f)
-		return false;
-
-	vOut = (vDelta - vAdd * flRoot + Vec3(0.f, 0.f, flGravity * flRoot * flRoot / 2.f)).Normalized();
-	flTime = flRoot;
-	return true;
+	return ProjectileFlight::Launch(vDelta, flSpeed, vAdd, flGravity, bLob, vOut, flTime, flDrag);
 }
 
 static inline bool GetSpecialAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int iFlags, Info_t& tInfo, float& flPitch, float& flYaw, float& flTime)
@@ -2120,58 +2045,21 @@ static inline bool GetAngle(const Vec3& vLocalPos, const Vec3& vTargetPos, int i
 
 	flYaw = Math::Rad2Deg(atan2f(vDelta.y, vDelta.x));
 
-	if (!flGrav)
+	if (!ProjectileFlight::Angle(flDist, vDelta.z, flVelocity, flGrav, bLob, flPitch, flTime))
+		return false;
+
+	if (flGrav && flDist >= 1e-4f && flDrag > 0.f && !(pFlightTable && pFlightTable->Solve(flDist, vDelta.z, bLob, flPitch, flTime)))
 	{
-		flPitch = atan2f(vDelta.z, flDist);
-		flTime = vDelta.Length() / flVelocity;
-	}
-	else if (flDist < 1e-4f)
-	{
-		const float flDisc = flVelocity * flVelocity - 2.f * flGrav * vDelta.z;
-		if (flDisc < 0.f)
+		const float flTime0 = flTime;
+		const float flX = std::clamp(flDrag * flTime0, 0.f, 4.f);
+		const float flScale = flX <= 0.65f ? (1.f - flX) : (0.35f * expf(-(flX - 0.65f) / 0.35f));
+		const float flEffectiveSpeed = flVelocity * flScale;
+		if (!ProjectileFlight::Angle(flDist, vDelta.z, flEffectiveSpeed, flGrav, bLob, flPitch, flTime))
 			return false;
 
-		if (vDelta.z > 0.f || bLob)
-		{
-			flPitch = Math::PI * 0.5f;
-			flTime = (flVelocity + (bLob ? sqrtf(flDisc) : -sqrtf(flDisc))) / flGrav;
-		}
-		else
-		{
-			flPitch = -Math::PI * 0.5f;
-			flTime = (-flVelocity + sqrtf(flDisc)) / flGrav;
-		}
-	}
-	else
-	{
-		const float flV2 = flVelocity * flVelocity;
-		const float flRoot = flV2 * flV2 - flGrav * (flGrav * flDist * flDist + 2.f * vDelta.z * flV2);
-		if (flRoot < 0.f)
-			return false;
-
-		const float flSqrt = sqrtf(flRoot);
-		flPitch = atanf((flV2 + (bLob ? flSqrt : -flSqrt)) / (flGrav * flDist));
-		const float flCos = cosf(flPitch);
-		flTime = fabsf(flCos) > 1e-5f ? flDist / (flVelocity * flCos) : 0.f;
-
-		if (flDrag > 0.f && !(pFlightTable && pFlightTable->Solve(flDist, vDelta.z, bLob, flPitch, flTime)))
-		{
-			const float flTime0 = flTime;
-			const float flX = std::clamp(flDrag * flTime0, 0.f, 4.f);
-			const float flScale = flX <= 0.65f ? (1.f - flX) : (0.35f * expf(-(flX - 0.65f) / 0.35f));
-			float flV = flVelocity * flScale;
-			const float flVeff2 = flV * flV;
-			const float flDragRoot = flVeff2 * flVeff2 - flGrav * (flGrav * flDist * flDist + 2.f * vDelta.z * flVeff2);
-			if (flDragRoot < 0.f)
-				return false;
-
-			const float flDragSqrt = sqrtf(flDragRoot);
-			flPitch = atanf((flVeff2 + (bLob ? flDragSqrt : -flDragSqrt)) / (flGrav * flDist));
-			flV /= (1.f + 0.5f * (1.f - expf(-flX)));
-			flV *= std::clamp(1.f + vDelta.z / flV * TICK_INTERVAL * flTime0, 0.25f, 4.f);
-			const float flCos = cosf(flPitch);
-			flTime = fabsf(flCos) > 1e-5f ? flDist / (flV * flCos) : 0.f;
-		}
+		float flV = flEffectiveSpeed / (1.f + 0.5f * (1.f - expf(-flX)));
+		flV *= std::clamp(1.f + vDelta.z / flV * TICK_INTERVAL * flTime0, 0.25f, 4.f);
+		flTime *= flEffectiveSpeed / flV;
 	}
 
 	if (Vars::Aimbot::Projectile::TimeOverride.Value)

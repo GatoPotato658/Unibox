@@ -1,4 +1,5 @@
 #pragma once
+#include "MovementHistory.h"
 #include "../../../SDK/SDK.h"
 #ifdef _DEBUG
 #include "../NeuralPrediction/NeuralPrediction.h"
@@ -44,6 +45,7 @@ struct MoveController_t
 struct MoveFit_t
 {
 	float m_flSimTime = -1.f;
+	MovementHistory::FitSettings m_tSettings = {};
 	MoveController_t m_tGround = {};
 	MoveController_t m_tAir = {};
 	bool m_bGroundCurrent = false;
@@ -178,7 +180,7 @@ private:
 		Vec3 m_vStartOrigin = {};
 		bool m_bStrafe = true;
 		bool m_bPredict = true;
-		int m_iStrafeFlags = 0;
+		MovementHistory::PredictionSettings m_tSettings = {};
 		int m_iChoke = 0;
 		bool m_bStuckFailed = false;
 		bool m_bFitted = false;
@@ -195,17 +197,17 @@ private:
 		bool m_bLocal = false;
 		float m_flSimTime = 0.f;
 		std::deque<MoveData> m_vRecords;
-		std::deque<float> m_vSimTimes;
+		MovementHistory::DeltaWindow m_tDeltas = {};
 		MoveFit_t m_tFit = {};
 	};
 
 	PlayerHistory_t& GetHistory(CTFPlayer* pPlayer, bool bLocal, float flSimTime);
 	void StoreRecord(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, MoveData tRecord);
-	const MoveFit_t& GetFit(CTFPlayer* pPlayer, const MovePhysics_t& tPhysics);
+	const MoveFit_t& GetFit(CTFPlayer* pPlayer, const MovePhysics_t& tPhysics, const MovementHistory::FitSettings& tSettings);
 
 	void SetupPhysics(MoveStorage& tMoveStorage);
 	void SetupMoveData(MoveStorage& tMoveStorage, const Vec3* pvOrigin);
-	void SetupController(MoveStorage& tMoveStorage, bool bStrafe);
+	bool SetupController(MoveStorage& tMoveStorage, const MovementHistory::FitSettings& tSettings);
 	void StepTick(MoveStorage& tMoveStorage, bool bPath, RunTickCallback* pCallback);
 	static MoveCacheStep_t MakeCacheStep(const MoveStorage& tMoveStorage);
 	static void ApplyCacheStep(MoveStorage& tMoveStorage, const MoveCacheStep_t& tStep, bool bPath);

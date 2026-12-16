@@ -4,14 +4,13 @@
 #include "../../Aimbot/AimbotProjectile/ProjProfiler.h"
 #include <array>
 #include <numbers>
-#include <numeric>
+#include <limits>
 
 static constexpr float NonGroundVelocity = 250.f;
 static constexpr float DuckSpeedCrop = 0.33333333f;
 static constexpr float MovementMaxSpeed = 520.f;
 static constexpr float EyeTurnFade = 0.79f;
 static constexpr float EyeTurnMax = 12.f;
-static constexpr float EyeTurnKept = 1.0f;
 static constexpr float SweepFade = 0.97f;
 static constexpr int MaxRecords = 66;
 static constexpr int MaxRecordGap = 8;
@@ -1608,7 +1607,7 @@ CMovementSimulation::PlayerHistory_t& CMovementSimulation::GetHistory(CTFPlayer*
 		|| tHistory.m_bLocal != bLocal || (!bLocal && flSimTime < tHistory.m_flSimTime)))
 	{
 		tHistory.m_vRecords.clear();
-		tHistory.m_vSimTimes.clear();
+		tHistory.m_tDeltas = {};
 		tHistory.m_tFit = {};
 		std::erase_if(m_vCache, [=](const MoveCacheEntry_t& tEntry) { return tEntry.m_iEntIndex == iIndex; });
 #ifdef _DEBUG
@@ -1674,16 +1673,11 @@ void CMovementSimulation::Store()
 		StoreRecord(pPlayer, vRecords, tRecord);
 		if (vRecords.size() == 1)
 		{
-			tHistory.m_vSimTimes.clear();
+			tHistory.m_tDeltas = {};
 			tHistory.m_tFit = {};
 		}
-		else if (const float flDeltaTime = H::Entities.GetDeltaTime(iIndex); flDeltaTime > 0.f)
-		{
-			auto& vSimTimes = tHistory.m_vSimTimes;
-			vSimTimes.push_front(flDeltaTime);
-			if (vSimTimes.size() > Vars::Aimbot::Projectile::DeltaCount.Value)
-				vSimTimes.pop_back();
-		}
+		else
+			tHistory.m_tDeltas.Push(H::Entities.GetDeltaTime(iIndex));
 
 #ifdef _DEBUG
 		const auto& tNewest = vRecords.front();
@@ -1760,7 +1754,7 @@ void CMovementSimulation::StorePlayer(CTFPlayer* pPlayer, CMoveData& tMoveData, 
 		vRecords.pop_back();
 }
 
-const MoveFit_t& CMovementSimulation::GetFit(CTFPlayer* pPlayer, const MovePhysics_t& tPhysics)
+const MoveFit_t& CMovementSimulation::GetFit(CTFPlayer* pPlayer, const MovePhysics_t& tPhysics, const MovementHistory::FitSettings& tSettings)
 {
 	auto& tHistory = m_mHistory.at(pPlayer->entindex());
 	auto& tFit = tHistory.m_tFit;
@@ -1770,23 +1764,35 @@ const MoveFit_t& CMovementSimulation::GetFit(CTFPlayer* pPlayer, const MovePhysi
 		tFit = {};
 		return tFit;
 	}
-	if (tFit.m_flSimTime == vRecords.front().m_flSimTime)
+	if (tFit.m_flSimTime == vRecords.front().m_flSimTime && tFit.m_tSettings == tSettings)
 		return tFit;
 
 	PROJ_ZONE(MoveStrafe);
 
 	tFit = {};
 	tFit.m_flSimTime = vRecords.front().m_flSimTime;
-
-	std::vector<FitSample_t> vSamples;
-	vSamples.reserve(MaxRecords);
-	if (GatherSegment(pPlayer, vRecords, MoveEnum::Ground, Vars::Aimbot::Projectile::GroundSamples.Value, tPhysics, vSamples, tFit.m_bGroundCurrent)
-		&& (!tFit.m_bGroundCurrent || !FitLastGap(vSamples, true, tPhysics, tFit.m_tGround, tFit.m_vEndVelocity)))
-		tFit.m_tGround = FitGround(vSamples, tFit.m_bGroundCurrent, tPhysics);
-	if (GatherSegment(pPlayer, vRecords, MoveEnum::Air, Vars::Aimbot::Projectile::AirSamples.Value, tPhysics, vSamples, tFit.m_bAirCurrent)
-		&& (!tFit.m_bAirCurrent || !FitLastGap(vSamples, false, tPhysics, tFit.m_tAir, tFit.m_vEndVelocity)))
-		tFit.m_tAir = FitAir(vSamples, tFit.m_bAirCurrent, tPhysics);
+	tFit.m_tSettings = tSettings;
 	FitHop(pPlayer, vRecords, tPhysics, tFit);
+
+	const bool bFitGround = tSettings.m_bGround && vRecords.front().m_iMode == MoveEnum::Ground;
+	const bool bFitAir = tSettings.m_bAir && (vRecords.front().m_iMode == MoveEnum::Air || tFit.m_iHopTicks >= 0);
+	std::vector<FitSample_t> vSamples;
+	if (bFitGround || bFitAir)
+		vSamples.reserve(vRecords.size());
+	if (bFitGround && GatherSegment(pPlayer, vRecords, MoveEnum::Ground, tSettings.m_iGroundSamples, tPhysics, vSamples, tFit.m_bGroundCurrent))
+	{
+		if (!FitLastGap(vSamples, true, tPhysics, tFit.m_tGround, tFit.m_vEndVelocity))
+			tFit.m_tGround = FitGround(vSamples, true, tPhysics);
+		if (tFit.m_tGround.m_iModel == MoveModelEnum::View)
+			tFit.m_tGround.m_flTurn = MovementHistory::ViewTurn(vRecords, vSamples.size(), MoveEnum::Ground, MaxRecordGap, EyeTurnMax);
+	}
+	if (bFitAir && GatherSegment(pPlayer, vRecords, MoveEnum::Air, tSettings.m_iAirSamples, tPhysics, vSamples, tFit.m_bAirCurrent))
+	{
+		if (!tFit.m_bAirCurrent || !FitLastGap(vSamples, false, tPhysics, tFit.m_tAir, tFit.m_vEndVelocity))
+			tFit.m_tAir = FitAir(vSamples, tFit.m_bAirCurrent, tPhysics);
+		if (tFit.m_bAirCurrent && tFit.m_tAir.m_iModel == MoveModelEnum::View)
+			tFit.m_tAir.m_flTurn = MovementHistory::ViewTurn(vRecords, vSamples.size(), MoveEnum::Air, MaxRecordGap, EyeTurnMax);
+	}
 
 	if (Vars::Debug::Logging.Value)
 		SDK::Output("MovementSimulation", std::format("{}: ground {} ({:.2f}, {:.0f}%), air {} ({:.2f}, {:.0f}%), hop {}",
@@ -1883,8 +1889,7 @@ static int GroundEvidenceTicks(CTFPlayer* pPlayer, std::deque<MoveData>& vRecord
 	{
 		auto& tRecord = vRecords[k - 1];
 		const auto& tPrev = vRecords[k];
-		if (tRecord.m_iMode != MoveEnum::Ground || tPrev.m_iMode != MoveEnum::Ground || tRecord.m_iTicks > MaxRecordGap
-			|| tPrev.m_bDucked != tNewest.m_bDucked || fabsf(tPrev.m_flMaxSpeed - tNewest.m_flMaxSpeed) > 1.f)
+		if (!MovementHistory::SameSegment(tNewest, tRecord, tPrev, MoveEnum::Ground, MaxRecordGap))
 			break;
 		ResolveWall(pPlayer, tRecord, tPrev);
 		if (tRecord.m_bWall)
@@ -1911,8 +1916,7 @@ static bool IsGroundDecelerating(CTFPlayer* pPlayer, std::deque<MoveData>& vReco
 	for (size_t k = 1; k < vRecords.size() && k < 4; k++)
 	{
 		const auto& tPrev = vRecords[k];
-		if (vRecords[k - 1].m_iTicks > MaxRecordGap
-			|| tPrev.m_bDucked != tNewest.m_bDucked || fabsf(tPrev.m_flMaxSpeed - tNewest.m_flMaxSpeed) > 1.f)
+		if (!MovementHistory::SameSegment(tNewest, vRecords[k - 1], tPrev, MoveEnum::Ground, MaxRecordGap))
 			break;
 		ResolveWall(pPlayer, vRecords[k - 1], tPrev);
 		if (vRecords[k - 1].m_bWall)
@@ -1922,14 +1926,11 @@ static bool IsGroundDecelerating(CTFPlayer* pPlayer, std::deque<MoveData>& vReco
 		const float flPrevSpeed = std::min(tPrev.m_vVelocity.Length2D(), flCap);
 		if (flPrevSpeed - flSpeed > std::max(8.f, 4.f * float(iSpanTicks)))
 			return true;
-
-		if (tPrev.m_iMode != MoveEnum::Ground)
-			break;
 	}
 	return false;
 }
 
-void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStrafe)
+bool CMovementSimulation::SetupController(MoveStorage& tMoveStorage, const MovementHistory::FitSettings& tSettings)
 {
 	auto pPlayer = tMoveStorage.m_pPlayer;
 	auto& tMoveData = tMoveStorage.m_MoveData;
@@ -1939,7 +1940,7 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 	{
 		tMoveStorage.m_tGround = tMoveStorage.m_tAir = { MoveModelEnum::Charge };
 		if (!tMoveStorage.m_bLocal)
-			return;
+			return false;
 	}
 
 	if (tMoveStorage.m_bLocal)
@@ -1961,13 +1962,13 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 
 		if (Vars::Misc::Movement::Bunnyhop.Value && G::OriginalCmd.buttons & IN_JUMP)
 			tMoveStorage.m_bBunnyHop = true, tMoveStorage.m_iHopTicks = 0;
-		return;
+		return false;
 	}
 
-	const bool bGround = bStrafe && Vars::Aimbot::Projectile::StrafePrediction.Value & Vars::Aimbot::Projectile::StrafePredictionEnum::Ground;
-	const bool bAir = bStrafe && Vars::Aimbot::Projectile::StrafePrediction.Value & Vars::Aimbot::Projectile::StrafePredictionEnum::Air;
+	const bool bGround = tSettings.m_bGround;
+	const bool bAir = tSettings.m_bAir;
 	static const MoveFit_t tEmpty = {};
-	const auto& tFit = (bGround || bAir) ? GetFit(pPlayer, tMoveStorage.m_tPhysics) : tEmpty;
+	const auto& tFit = (bGround || bAir) ? GetFit(pPlayer, tMoveStorage.m_tPhysics, tSettings) : tEmpty;
 	if (tFit.m_vEndVelocity && tFit.m_flSimTime == tMoveStorage.m_flSimTime
 		&& (tMoveStorage.m_bOnGround ? bGround && tFit.m_bGroundCurrent : bAir && tFit.m_bAirCurrent))
 		tMoveData.m_vecVelocity.Set2D(*tFit.m_vEndVelocity);
@@ -1992,29 +1993,6 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 	if (bGround || bAir)
 		tMoveStorage.m_iHopTicks = tFit.m_iHopTicks, tMoveStorage.m_iGroundTicks = tFit.m_iGroundTicks, tMoveStorage.m_iMaxHops = tFit.m_iMaxHops;
 
-	if (tMoveStorage.m_tGround.m_iModel == MoveModelEnum::View && vRecords.size() > 1)
-	{
-		float flFallbackTurn = 0.f;
-		bool bFound = false;
-		for (size_t i = 1; i < vRecords.size(); i++)
-		{
-			const int iSpan = TIME_TO_TICKS(vRecords.front().m_flSimTime - vRecords[i].m_flSimTime);
-			if (iSpan < 2)
-				continue;
-
-			const float flTurn = Math::NormalizeAngle(vRecords.front().m_flEyeYaw - vRecords[i].m_flEyeYaw) / float(iSpan);
-			if (!bFound)
-				flFallbackTurn = flTurn, bFound = true;
-			if (iSpan >= 4)
-			{
-				flFallbackTurn = flTurn;
-				break;
-			}
-		}
-		if (bFound && fabsf(flFallbackTurn) >= 0.35f)
-			tMoveStorage.m_tGround.m_flTurn = std::clamp(flFallbackTurn, -EyeTurnMax, EyeTurnMax) * EyeTurnKept;
-	}
-
 	if (pPlayer->InCond(TF_COND_STUNNED) && (pPlayer->m_iStunFlags() & TF_STUN_CONTROLS || pPlayer->m_iStunFlags() & TF_STUN_MOVEMENT && pPlayer->m_iMovementStunAmount() == 255))
 	{
 		tMoveStorage.m_tGround = { MoveModelEnum::Stop }, tMoveStorage.m_tAir = { MoveModelEnum::None };
@@ -2022,7 +2000,7 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 		tMoveStorage.m_bNeuralGround = false;
 		tMoveStorage.m_bNeuralAir = false;
 #endif
-		return;
+		return false;
 	}
 
 #ifdef _DEBUG
@@ -2074,7 +2052,13 @@ void CMovementSimulation::SetupController(MoveStorage& tMoveStorage, bool bStraf
 			}
 		}
 	}
+	if (tMoveStorage.m_bOnGround ? tMoveStorage.m_bNeuralGround : tMoveStorage.m_bNeuralAir)
+		return false;
 #endif
+
+	return tMoveStorage.m_bOnGround
+		? bGround && tFit.m_bGroundCurrent && tFit.m_tGround.m_iModel != MoveModelEnum::None
+		: bAir && tFit.m_bAirCurrent && tFit.m_tAir.m_iModel != MoveModelEnum::None;
 }
 
 bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveStorage, bool bHitchance, bool bStrafe, bool bPredict, const Vec3* pvOrigin)
@@ -2100,7 +2084,16 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 	const int iEntIndex = pPlayer->entindex();
 	const float flSimTime = pPlayer->m_flSimulationTime();
 	const Vec3 vStartOrigin = pvOrigin ? *pvOrigin : pPlayer->m_vecOrigin();
-	const int iStrafeFlags = Vars::Aimbot::Projectile::StrafePrediction.Value;
+	const int iStrafeFlags = bStrafe ? Vars::Aimbot::Projectile::StrafePrediction.Value : 0;
+	const MovementHistory::PredictionSettings tSettings = {
+		{ (iStrafeFlags & Vars::Aimbot::Projectile::StrafePredictionEnum::Ground) != 0,
+		  (iStrafeFlags & Vars::Aimbot::Projectile::StrafePredictionEnum::Air) != 0,
+		  Vars::Aimbot::Projectile::GroundSamples.Value, Vars::Aimbot::Projectile::AirSamples.Value },
+		Vars::Aimbot::Projectile::DeltaCount.Value, Vars::Aimbot::Projectile::DeltaMode.Value,
+#ifdef _DEBUG
+		Vars::Aimbot::Projectile::NeuralPrediction.Value, Vars::Aimbot::Projectile::NeuralMaxUncertainty.Value
+#endif
+	};
 	const int iChoke = bPredict ? H::Entities.GetChoke(iEntIndex) : 0;
 	const auto& tHistory = GetHistory(pPlayer, tMoveStorage.m_bLocal, flSimTime);
 	const int iHandle = tHistory.m_iHandle;
@@ -2111,7 +2104,7 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 		{
 			const auto& tEntry = m_vCache[iSlot];
 			if (tEntry.m_iHandle != iHandle || tEntry.m_tInitState.m_pPlayer != pPlayer || tEntry.m_flSimTime != flSimTime || tEntry.m_vStartOrigin != vStartOrigin
-				|| tEntry.m_bStrafe != bStrafe || tEntry.m_bPredict != bPredict || tEntry.m_iStrafeFlags != iStrafeFlags || tEntry.m_iChoke != iChoke)
+				|| tEntry.m_bStrafe != bStrafe || tEntry.m_bPredict != bPredict || tEntry.m_tSettings != tSettings || tEntry.m_iChoke != iChoke)
 				continue;
 
 			if (tEntry.m_bStuckFailed)
@@ -2155,7 +2148,7 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 			tEntry.m_vStartOrigin = vStartOrigin;
 			tEntry.m_bStrafe = bStrafe;
 			tEntry.m_bPredict = bPredict;
-			tEntry.m_iStrafeFlags = iStrafeFlags;
+			tEntry.m_tSettings = tSettings;
 			tEntry.m_iChoke = iChoke;
 			tEntry.m_bStuckFailed = true;
 			tEntry.m_tInitState = tMoveStorage;
@@ -2166,22 +2159,8 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 		return true;
 	}
 
-	SetupController(tMoveStorage, bStrafe);
-
-	bool bFitted = false;
-	float flConfidence = 0.f;
-	if (!tMoveStorage.m_bLocal && bStrafe)
-	{
-		const auto& tController = tMoveStorage.m_bOnGround ? tMoveStorage.m_tGround : tMoveStorage.m_tAir;
-#ifdef _DEBUG
-		if (tController.m_iModel != MoveModelEnum::Neural)
-#endif
-		{
-			const auto& tFit = tHistory.m_tFit;
-			bFitted = tMoveStorage.m_bOnGround ? tFit.m_tGround.m_iModel != MoveModelEnum::None && tFit.m_bGroundCurrent : tFit.m_tAir.m_iModel != MoveModelEnum::None && tFit.m_bAirCurrent;
-		}
-		flConfidence = tController.m_flConfidence;
-	}
+	const bool bFitted = SetupController(tMoveStorage, tSettings.m_tFit);
+	const float flConfidence = (tMoveStorage.m_bOnGround ? tMoveStorage.m_tGround : tMoveStorage.m_tAir).m_flConfidence;
 
 	tMoveStorage.m_vPath.reserve(256);
 	tMoveStorage.m_vPath.push_back(tMoveStorage.m_MoveData.m_vecAbsOrigin);
@@ -2201,7 +2180,7 @@ bool CMovementSimulation::Initialize(CBaseEntity* pEntity, MoveStorage& tMoveSto
 		tEntry.m_vStartOrigin = vStartOrigin;
 		tEntry.m_bStrafe = bStrafe;
 		tEntry.m_bPredict = bPredict;
-		tEntry.m_iStrafeFlags = iStrafeFlags;
+		tEntry.m_tSettings = tSettings;
 		tEntry.m_iChoke = iChoke;
 		tEntry.m_bStuckFailed = false;
 		tEntry.m_bFitted = bFitted;
@@ -2510,16 +2489,7 @@ float CMovementSimulation::GetPredictedDelta(CBaseEntity* pEntity)
 	if (it == m_mHistory.end() || it->second.m_pPlayer != pEntity || it->second.m_iHandle != pEntity->GetRefEHandle().ToInt()
 		|| pEntity->m_flSimulationTime() < it->second.m_flSimTime)
 		return TICK_INTERVAL;
-	const auto& vSimTimes = it->second.m_vSimTimes;
-	if (!vSimTimes.empty())
-	{
-		switch (Vars::Aimbot::Projectile::DeltaMode.Value)
-		{
-		case 0: return std::reduce(vSimTimes.begin(), vSimTimes.end()) / vSimTimes.size();
-		case 1: return *std::max_element(vSimTimes.begin(), vSimTimes.end());
-		}
-	}
-	return TICK_INTERVAL;
+	return it->second.m_tDeltas.Read(Vars::Aimbot::Projectile::DeltaCount.Value, Vars::Aimbot::Projectile::DeltaMode.Value, TICK_INTERVAL);
 }
 
 std::pair<float, float> CMovementSimulation::GetUncertaintyAtTick(const MoveStorage& tMoveStorage, int iTick) const

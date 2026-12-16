@@ -50,7 +50,10 @@ bool CHooks::Initialize()
 		m_bWndProcInstalled = hWindow && pCurrent == pOurProc;
 		m_bWndProcMayBeChained = hWindow && pCurrent != pPrevious && pCurrent != pOurProc;
 		if (!WndProc::hwWindow || !WndProc::Original || !m_bWndProcInstalled)
+		{
+			U::Core.AppendFailText("Window procedure initialization failed.");
 			m_bFailed = true;
+		}
 	}
 #endif
 
@@ -62,7 +65,13 @@ bool CHooks::Initialize()
 				continue;
 
 			const bool bOK = reinterpret_cast<bool(__cdecl*)()>(pHook->m_pInitFunc)();
-			m_bFailed = m_bFailed || !bOK;
+			if (!bOK)
+			{
+				const auto error = pHook->m_Hook.last_error();
+				const char* reason = error == estra::error::ok ? "initializer returned false" : estra::error_text(error);
+				U::Core.AppendFailText(std::format("Create {}: {}", pHook->m_sName, reason).c_str());
+				m_bFailed = true;
+			}
 		}
 		m_bHooksCreated = true;
 	}
@@ -74,7 +83,12 @@ bool CHooks::Initialize()
 		for (CHook* pHook : HookRegistry())
 		{
 			if (pHook && pHook->m_Hook.valid() && !pHook->m_Hook.enabled())
+			{
+				if (!m_bFailed)
+					U::Core.AppendFailText(std::format("First enable failure {}: {}", pHook->m_sName,
+						estra::error_text(pHook->m_Hook.last_error())).c_str());
 				m_bFailed = true;
+			}
 		}
 	}
 

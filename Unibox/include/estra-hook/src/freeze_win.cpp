@@ -243,15 +243,20 @@ namespace estra::detail
             return;
         }
 
-        if (!enumerate_threads() || !verify_threads() || !suspend_all())
+        constexpr unsigned max_attempts = 4;
+        for (unsigned attempt = 0; attempt < max_attempts; ++attempt)
         {
+            if (enumerate_threads() && verify_threads() && suspend_all())
+            {
+                g_freeze_depth = 1;
+                m_ok = true;
+                return;
+            }
             resume_all();
-            InterlockedExchange(&g_freeze_owner, 0);
-            return;
+            if (attempt + 1 < max_attempts)
+                SwitchToThread();
         }
-
-        g_freeze_depth = 1;
-        m_ok = true;
+        InterlockedExchange(&g_freeze_owner, 0);
     }
 
     freeze_guard::~freeze_guard()
