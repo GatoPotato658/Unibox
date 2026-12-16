@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <cassert>
+#include <cstring>
 
 #pragma warning (disable : 4244)
 #pragma warning (disable : 4002)
@@ -641,13 +642,9 @@ inline bool bf_read::CheckForOverflow(int nBits)
 
 inline int bf_read::ReadOneBitNoCheck()
 {
-#if VALVE_LITTLE_ENDIAN
-	unsigned int value = ((unsigned long* RESTRICT)m_pData)[m_iCurBit >> 5] >> (m_iCurBit & 31);
-#else
-	unsigned char value = m_pData[m_iCurBit >> 3] >> (m_iCurBit & 7);
-#endif
-	++m_iCurBit;
-	return value & 1;
+	const auto* bytes = reinterpret_cast<const unsigned char*>(m_pData);
+	const int bit = m_iCurBit++;
+	return (bytes[bit >> 3] >> (bit & 7)) & 1;
 }
 
 inline int bf_read::ReadOneBit()
@@ -684,7 +681,7 @@ BITBUF_INLINE unsigned int bf_read::ReadUBitLong(int numbits) RESTRICT
 {
 	nullAssert(numbits > 0 && numbits <= 32);
 
-	if (GetNumBitsLeft() < numbits)
+	if (numbits <= 0 || numbits > 32 || GetNumBitsLeft() < numbits)
 	{
 		m_iCurBit = m_nDataBits;
 		SetOverflowFlag();
@@ -692,23 +689,14 @@ BITBUF_INLINE unsigned int bf_read::ReadUBitLong(int numbits) RESTRICT
 		return 0;
 	}
 
-	unsigned int iStartBit = m_iCurBit & 31u;
-	int iLastBit = m_iCurBit + numbits - 1;
-	unsigned int iWordOffset1 = m_iCurBit >> 5;
-	unsigned int iWordOffset2 = iLastBit >> 5;
+	// A 32-bit field can span five bytes; the final byte need not be DWORD-padded.
+	const int offset = m_iCurBit & 7;
+	const auto* bytes = reinterpret_cast<const unsigned char*>(m_pData) + (m_iCurBit >> 3);
+	uint64_t value = 0;
+	std::memcpy(&value, bytes, BitByte(offset + numbits));
 	m_iCurBit += numbits;
 
-#if __i386__
-	unsigned int bitmask = (2 << (numbits - 1)) - 1;
-#else
-	extern unsigned long g_ExtraMasks[33];
-	unsigned int bitmask = g_ExtraMasks[numbits];
-#endif
-
-	unsigned int dw1 = LoadLittleDWord((unsigned long* RESTRICT)m_pData, iWordOffset1) >> iStartBit;
-	unsigned int dw2 = LoadLittleDWord((unsigned long* RESTRICT)m_pData, iWordOffset2) << (32 - iStartBit);
-
-	return (dw1 | dw2) & bitmask;
+	return static_cast<unsigned int>(LittleQWord(value) >> offset) & (UINT32_MAX >> (32 - numbits));
 }
 
 BITBUF_INLINE int bf_read::CompareBits(bf_read* RESTRICT other, int numbits) RESTRICT

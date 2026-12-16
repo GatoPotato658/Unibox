@@ -14,12 +14,13 @@ MAKE_HOOK(bf_read_ReadString, S::bf_read_ReadString(), bool,
 
 	bool bReturn = CALL_ORIGINAL(rcx, pStr, maxLen, bLine, pOutNumChars);
 
-	if (dwRetAddr == dwDesired)
+	if (bReturn && dwRetAddr == dwDesired)
 	{
-		auto pMsg = reinterpret_cast<bf_read*>(rcx);
-		const int iOriginalBit = pMsg->m_iCurBit;
-		const int iTarget = pMsg->ReadByte() >> 1;
-		pMsg->Seek(iOriginalBit);
+		auto tPeek = *static_cast<const bf_read*>(rcx);
+		if (tPeek.IsOverflowed() || tPeek.GetNumBitsLeft() < 8)
+			return bReturn;
+
+		const int iTarget = tPeek.ReadByte() >> 1;
 
 		if (!iTarget)
 			return bReturn;
