@@ -146,6 +146,7 @@ MAKE_SIGNATURE(CAvatarImage_ApplyImage, "client.dll", "48 89 5C 24 08 48 89 6C 2
 MAKE_SIGNATURE(CAvatarImage_ApplyImage_SteamIDOffset, "client.dll", "41 57 48 83 EC 50 48 8B 41 ? 41 BD FF FF 00 00 0F B7 1D", 0x0);
 MAKE_SIGNATURE(CAvatarImage_SetAvatarSteamID, "client.dll", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC ? 66 C7 41", 0x0);
 MAKE_SIGNATURE(CBaseHudChatLine_InsertAndColorizeText, "client.dll", "44 89 44 24 ? 55 53 56 57 41 55 41 56 41 57 48 8B EC 48 83 EC ? 48 8B F1 45 33 F6 48 8B 89 ? ? ? ?", 0x0);
+MAKE_SIGNATURE(CCharInfoLoadoutSubPanel_SetClassIndex, "client.dll", "40 53 48 83 EC ? 89 91 ? ? ? ? 48 8B D9 41 0F B6 D0 C7 81 ? ? ? ? 00 00 00 00 E8 ? ? ? ? 48 8B CB", 0x0);
 MAKE_SIGNATURE(CDamageAccountPanel_DisplayDamageFeedback_WorldSpaceCenter_Call, "client.dll", "F3 0F 10 0B F3 0F 10 53 ? F3 0F 10 43 ? F3 0F 10 18", 0x0);
 MAKE_SIGNATURE(CHudBaseDeathNotice_GetIcon, "client.dll", "40 53 48 81 EC ? ? ? ? 48 8B DA", 0x0);
 MAKE_SIGNATURE(CHudCrosshair_GetDrawPosition, "client.dll", "48 8B C4 55 53 56 41 54 41 55", 0x0);
