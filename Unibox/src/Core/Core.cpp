@@ -26,6 +26,7 @@
 #include "../Features/ImGui/Render.h"
 #include "../Features/Visuals/Chams/D3DMaterials.h"
 #include "../Features/Visuals/Glow/Glow.h"
+#include "../Features/Visuals/Zelensky/ZelenskyMode.h"
 #endif
 #include "../SDK/Events/Events.h"
 #include "../Utils/Hooks/Hooks.h"
@@ -352,6 +353,7 @@ CCore::UnloadResult_t CCore::Unload()
 	if (!bMaterialsUnloaded)
 		F::Materials.UnloadMaterials();
 	F::D3DMaterials.Unload();
+	F::ZelenskyMode.Unload();
 	F::Glow.OnDeviceLost();
 	F::SteamProfileCache.ReleaseTextures();
 	F::Render.Unload();

@@ -20,6 +20,7 @@
 #ifndef TEXTMODE
 #include "../Features/Visuals/Radar/Radar.h"
 #include "../Features/Visuals/SkinChanger/SkinChanger.h"
+#include "../Features/Visuals/Zelensky/ZelenskyMode.h"
 #endif
 
 MAKE_HOOK(CHLClient_LevelShutdown, U::Memory.GetVirtual(I::Client, 7), void,
@@ -60,6 +61,7 @@ MAKE_HOOK(CHLClient_LevelShutdown, U::Memory.GetVirtual(I::Client, 7), void,
 #ifndef TEXTMODE
 	F::Radar.Reset();
 	F::SkinChanger.OnLevelShutdown();
+	F::ZelenskyMode.OnLevelShutdown();
 #endif
 
 	{

@@ -1068,18 +1068,10 @@ void CMenu::MenuLogs(int iTab)
 					}
 					if (FBeginMenu("View"))
 					{
-						if (FMenuItem("Offset from static view"))
-							F::Resolver.SetView(tPlayer.m_iUserID, true);
-						if (FMenuItem("Offset from view to local"))
+						if (FMenuItem("Offset from eye angle"))
 							F::Resolver.SetView(tPlayer.m_iUserID, false);
-						ImGui::EndMenu();
-					}
-					if (FBeginMenu("Minwalk"))
-					{
-						if (FMenuItem("On"))
-							F::Resolver.SetMinwalk(tPlayer.m_iUserID, true);
-						if (FMenuItem("Off"))
-							F::Resolver.SetMinwalk(tPlayer.m_iUserID, false);
+						if (FMenuItem("Offset from view to you"))
+							F::Resolver.SetView(tPlayer.m_iUserID, true);
 						ImGui::EndMenu();
 					}
 				}

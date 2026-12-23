@@ -15,16 +15,10 @@ static BOOL CALLBACK TeamFortressWindow(HWND hWindow, LPARAM lParam)
 	if (iProcess1 != iProcess2)
 		return TRUE;
 
-	char sWindowTitle[64] = {};
-	GetWindowText(hWindow, sWindowTitle, sizeof(sWindowTitle));
-	switch (FNV1A::Hash32(sWindowTitle))
-	{
-	case FNV1A::Hash32Const("Team Fortress 2 - Direct3D 9 - 64 Bit"):
-	case FNV1A::Hash32Const("Team Fortress 2 - Vulkan - 64 Bit"):
-		break;
-	default:
+	char sClassName[64] = {};
+	GetClassNameA(hWindow, sClassName, sizeof(sClassName));
+	if (FNV1A::Hash32(sClassName) != FNV1A::Hash32Const("Valve001"))
 		return TRUE;
-	}
 
 	*reinterpret_cast<HWND*>(lParam) = hWindow;
 	return FALSE;

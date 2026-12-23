@@ -629,12 +629,9 @@ NAMESPACE_BEGIN(Vars)
 		CVar(AutoResolve, "Auto resolve", false);
 		CVar(AutoResolveCheatersOnly, "Auto resolve cheaters only", false);
 		CVar(AutoResolveHeadshotOnly, "Auto resolve headshot only", false);
-		CVar(AutoResolveYawAmount, "Auto resolve yaw", 90.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 45.f);
-		CVar(AutoResolvePitchAmount, "Auto resolve pitch", 90.f, SLIDER_CLAMP, -180.f, 180.f, 90.f);
 		CVar(CycleYaw, "Cycle yaw", 0.f, SLIDER_CLAMP | SLIDER_PRECISION, -180.f, 180.f, 45.f);
 		CVar(CyclePitch, "Cycle pitch", 0.f, SLIDER_CLAMP, -180.f, 180.f, 90.f);
 		CVar(CycleView, "Cycle view", false);
-		CVar(CycleMinwalk, "Cycle minwalk", false);
 	NAMESPACE_END(Resolver)
 
 	NAMESPACE_BEGIN(ESP)
@@ -859,6 +856,15 @@ NAMESPACE_BEGIN(Vars)
 		NAMESPACE_BEGIN(Other, Other Visuals)
 			CVar(KillstreakWeapons, "Killstreak weapons", false, VISUAL);
 		NAMESPACE_END(Other);
+
+		NAMESPACE_BEGIN(Zelensky, Zelensky Mode)
+			CVar(Enabled, "Zelensky mode", false, VISUAL);
+			CVar(KazotskyKick, "Always Kazotsky kick", true, VISUAL);
+			CVar(HideCosmetics, "Hide local cosmetics", true, VISUAL);
+			CVar(AutoScale, "Auto scale per class", true, VISUAL);
+		CVar(ViewmodelArms, "Zelensky viewmodel arms", true, VISUAL);
+		CVar(Scale, "Model scale", 1.f, VISUAL | SLIDER_CLAMP | SLIDER_PRECISION, 0.5f, 2.f, 0.05f, "%.2fx");
+		NAMESPACE_END(Zelensky)
 
 		NAMESPACE_BEGIN(Trajectory)
 			CVar(Override, "Simulation override", false, NOSAVE | DEBUGVAR);

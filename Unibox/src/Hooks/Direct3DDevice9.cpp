@@ -10,6 +10,7 @@
 #include "../Features/Players/SteamProfileCache.h"
 #include "../Features/Visuals/Chams/D3DMaterials.h"
 #include "../Features/Visuals/Glow/Glow.h"
+#include "../Features/Visuals/Zelensky/ZelenskyMode.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -24,13 +25,14 @@ MAKE_HOOK(Direct3DDevice9_Present, U::Memory.GetVirtual(I::DirectXDevice, 17), H
 	if (!G::Unload)
 	{
 		if (!F::Render.IsConfigStage())
-			{ PERF_SCOPE("Render.Materials"); F::D3DMaterials.Initialize(pDevice); }
+			{ PERF_SCOPE("Render.Materials"); F::D3DMaterials.Initialize(pDevice); F::ZelenskyMode.Initialize(pDevice); }
 		F::Render.Render(pDevice);
 		SDK::TickCleanScreenshot();
 	}
 	else
 	{
 		F::D3DMaterials.Unload();
+		F::ZelenskyMode.OnDeviceLost();
 		F::Glow.OnDeviceLost();
 		F::CaptureOverlay.ReleaseDeviceObjects();
 		F::SteamProfileCache.ReleaseTextures();
@@ -54,6 +56,7 @@ MAKE_HOOK(Direct3DDevice9_Reset, U::Memory.GetVirtual(I::DirectXDevice, 16), HRE
 	PERF_SCOPE("Hook.DeviceReset");
 
 	F::D3DMaterials.Unload();
+	F::ZelenskyMode.OnDeviceLost();
 	F::Glow.OnDeviceLost(true);
 	F::CaptureOverlay.ReleaseDeviceObjects();
 	InvalidateESPIconTextures();

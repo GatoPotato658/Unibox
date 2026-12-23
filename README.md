@@ -153,6 +153,7 @@
   - Show triggers (hurt, ignite, push, regenerate, respawn room, capture area, catapult, apply impulse) with separate colors, trigger angle and surface center
   - Best path and best aim pos drawing
   - Auto zombie thirdperson
+  - **Zelensky Mode** (local player model replacement and first-person arms, with per-class bone retargeting, automatic scale and arm clearance, and an always-on Kazotsky Kick across all 9 TF2 classes; DirectX 9 only)
   - Nav engine:
     - Indicator: Shows info about `Navbot`'s current goal
     - Draw: Renders path, blacklisted nodes and local area
@@ -161,3 +162,29 @@
   - Added debug var automatic loading (`Load debug settings` in menu)
   - Changed loading process allowing for early injection (e.g. Xenos manual launch)
   - Added signature generator for crash log call trace
+
+##
+
+### <p align="center">Setting up Zelensky Mode</p>
+
+Zelensky Mode replaces your local player model (only while alive, in-game, and running DirectX 9) with a custom skinned mesh loaded from `unibox\zelensky.ubxm` (the Unibox configs folder in your TF2 install directory). All 9 TF2 class skeletons (`scout`, `soldier`, `pyro`, `demo`, `heavy`, `engineer`, `medic`, `sniper`, `spy`) are mapped automatically: rest-pose differences are corrected per class, legs are solved with IK scaled to Zelensky's leg length, arms are kept out of the torso and the model is scaled to the class's height. Class arm viewmodels (and the Spy watch arm) are replaced with Zelensky's arms, fitted to each class's hands so weapons stay in place.
+
+1. **Convert the model archive** using Blender (5.x / 4.x / 3.x) and the bundled script `Unibox/tools/convert_zelensky.py`:
+   ```powershell
+   blender --background --python Unibox\tools\convert_zelensky.py -- `
+     "C:\path\to\volodymyr-zelenskyy.zip" `
+     -o "C:\path\to\Team Fortress 2\unibox\zelensky.ubxm"
+   ```
+   Optional flags: `--height 76.0` (target height in Hammer units) and `--tex-scale 0.5` (smaller embedded textures).
+2. **Verify file placement:** make sure `zelensky.ubxm` is placed at:
+   ```text
+   <Team Fortress 2>\unibox\zelensky.ubxm
+   ```
+3. **Enable in-game:** open the Unibox menu → **Visuals** → **Zelensky Mode**:
+   - Enable **Zelensky mode** (and use **Thirdperson** to see your local player model).
+   - **Always Kazotsky kick** replaces every third-person animation with `taunt_russian`.
+   - **Zelensky viewmodel arms** replaces the first-person arms; **Auto scale per class** matches the third-person model to the class height.
+   - Optionally toggle **Hide local cosmetics** so TF2 hats/miscs don't clip through the model, and adjust **Model scale** if desired.
+   - If you replace `zelensky.ubxm` while in-game, click **Reload zelensky.ubxm**. The status line directly below the button reports load status or any error.
+
+If `zelensky.ubxm` is missing or fails to load, Unibox logs the reason and falls back to drawing the normal TF2 player model so you never become invisible.

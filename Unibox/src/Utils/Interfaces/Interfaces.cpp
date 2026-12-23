@@ -15,9 +15,10 @@ static std::vector<InterfaceInit_t*>& InterfaceRegistry()
 	return vInterfaces;
 }
 
-InterfaceInit_t::InterfaceInit_t(void** pPtr, const char* sDLL, const char* sName, int8_t nType, int8_t nOffset, int8_t nDereferenceCount, bool bNullCheck)
+InterfaceInit_t::InterfaceInit_t(void** pPtr, const char* sSymbol, const char* sDLL, const char* sName, int8_t nType, int8_t nOffset, int8_t nDereferenceCount, bool bNullCheck)
 {
 	m_pPtr = pPtr;
+	m_sSymbol = sSymbol;
 	m_sDLL = sDLL;
 	m_sName = sName;
 	m_nType = nType;
@@ -64,7 +65,7 @@ bool CInterfaces::Initialize()
 					sModuleList += sName;
 				}
 
-				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to find module:\n  {}\n  {}", sModuleList, Interface->m_sName).c_str());
+				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to find module:\n  {}\n  {}\n  {}", Interface->m_sSymbol, sModuleList, Interface->m_sName).c_str());
 				m_bFailed = true;
 				continue;
 			}
@@ -92,7 +93,7 @@ bool CInterfaces::Initialize()
 			auto dwDest = U::Memory.FindSignature(sModule, Interface->m_sName);
 			if (!dwDest)
 			{
-				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to find signature\n  {}\n  {}", sModule, Interface->m_sName).c_str());
+				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to find signature:\n  {}\n  {}\n  {}", Interface->m_sSymbol, sModule, Interface->m_sName).c_str());
 				m_bFailed = true;
 				break;
 			}
@@ -109,7 +110,7 @@ bool CInterfaces::Initialize()
 		{
 			if (Interface->m_bNullCheck)
 			{
-				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to initialize:\n  {}\n  {}", sModule, Interface->m_sName).c_str());
+				U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to initialize:\n  {}\n  {}\n  {}", Interface->m_sSymbol, sModule, Interface->m_sName).c_str());
 				m_bFailed = true;
 			}
 			continue;
@@ -129,7 +130,7 @@ bool CInterfaces::Initialize()
 
 		if (bDereferenceFailed || (Interface->m_bNullCheck && !*Interface->m_pPtr))
 		{
-			U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to initialize:\n  {}\n  {}", sModule, Interface->m_sName).c_str());
+			U::Core.AppendFailText(std::format("CInterfaces::Initialize() failed to initialize:\n  {}\n  {}\n  {}", Interface->m_sSymbol, sModule, Interface->m_sName).c_str());
 			m_bFailed = true;
 		}
 	}

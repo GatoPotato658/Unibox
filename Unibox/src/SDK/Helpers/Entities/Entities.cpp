@@ -233,8 +233,7 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 	if (vPlayers.empty())
 		return;
 
-	bool bDisableinterpolation = Vars::Visuals::Removals::Interpolation.Value;
-	if (!bDisableinterpolation && !Vars::Resolver::Enabled.Value)
+	if (!Vars::Visuals::Removals::Interpolation.Value)
 		return;
 
 	bool bPlayingDemo = I::EngineClient->IsPlayingDemo();
@@ -249,14 +248,6 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 
 		int iDeltaTicks = TIME_TO_TICKS(GetDeltaTime(pPlayer->entindex()));
 		if (iDeltaTicks <= 0)
-		{
-			F::Resolver.GetAngles(pPlayer);
-			continue;
-		}
-
-		float flYaw = 0.f, flPitch = 0.f;
-		bool bResolved = F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch);
-		if (!bDisableinterpolation && !bResolved)
 			continue;
 
 		float flOldFrameTime = I::GlobalVars->frametime;
@@ -268,26 +259,8 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 		for (int i = 0; i < iDeltaTicks; i++)
 		{
 			I::GlobalVars->curtime = flSimTime - TICKS_TO_TIME(iDeltaTicks - 1 - i);
-			if (bResolved)
-			{
-				float flOriginalYaw = pPlayer->m_angEyeAnglesY();
-				float flOriginalPitch = pPlayer->m_angEyeAnglesX();
-
-				if (i + 1 == iDeltaTicks)
-					pPlayer->m_angEyeAnglesY() = flYaw;
-				pPlayer->m_angEyeAnglesX() = flPitch;
-				{
-					PROJ_ZONE(EntityAnimationReplayTick);
-					pPlayer->UpdateClientSideAnimation();
-				}
-				pPlayer->m_angEyeAnglesY() = flOriginalYaw;
-				pPlayer->m_angEyeAnglesX() = flOriginalPitch;
-			}
-			else
-			{
-				PROJ_ZONE(EntityAnimationReplayTick);
-				pPlayer->UpdateClientSideAnimation();
-			}
+			PROJ_ZONE(EntityAnimationReplayTick);
+			pPlayer->UpdateClientSideAnimation();
 		}
 		G::UpdatingAnims = false;
 		I::GlobalVars->curtime = flOldCurTime;

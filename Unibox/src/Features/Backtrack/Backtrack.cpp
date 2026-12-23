@@ -422,7 +422,7 @@ static bool SetupFallbackHitboxBones(CBaseEntity* pEntity, TickRecord& tRecord)
 	const Vec3 vOldAbsOrigin = pPlayer->GetAbsOrigin();
 	const Vec3 vOldAbsAngles = pPlayer->GetAbsAngles();
 	pPlayer->SetAbsOrigin(pPlayer->m_vecOrigin());
-	pPlayer->SetAbsAngles(pPlayer->m_angRotation());
+	pPlayer->SetAbsAngles(F::Resolver.GetBoneAngles(pPlayer));
 
 	F::Backtrack.SetSettingUpBones(true);
 	bool bSetup = false;
@@ -515,7 +515,7 @@ void CBacktrack::MakeRecords(bool bBacktrackVisuals, bool bTeamBacktrackVisuals)
 		const Vec3 vOldAbsOrigin = pPlayer->GetAbsOrigin();
 		const Vec3 vOldAbsAngles = pPlayer->GetAbsAngles();
 		const Vec3 vOrigin = pPlayer->m_vecOrigin();
-		const Vec3 vAngles = pPlayer->m_angRotation();
+		const Vec3 vAngles = F::Resolver.GetBoneAngles(pPlayer);
 		const bool bOriginDiff = vOldAbsOrigin != vOrigin;
 		const bool bAnglesDiff = vOldAbsAngles != vAngles;
 		if (bOriginDiff)
@@ -714,26 +714,21 @@ void CBacktrack::ResolverUpdate(CBaseEntity* pEntity)
 
 	TickRecord& tFront = pTrack->Front();
 
-	float flYaw = pPlayer->m_angEyeAnglesY();
-	float flPitch = pPlayer->m_angEyeAnglesX();
-	const bool bResolved = F::Resolver.GetAngles(pPlayer, &flYaw, &flPitch, nullptr, false);
-	const float flOldYaw = pPlayer->m_angEyeAnglesY();
-	const float flOldPitch = pPlayer->m_angEyeAnglesX();
-
-	if (bResolved)
-	{
-		pPlayer->m_angEyeAnglesY() = flYaw;
-		pPlayer->m_angEyeAnglesX() = flPitch;
-		const bool bOldUpdating = G::UpdatingAnims;
-		G::UpdatingAnims = true;
-		pPlayer->UpdateClientSideAnimation();
-		G::UpdatingAnims = bOldUpdating;
-	}
+	const bool bOldUpdating = G::UpdatingAnims;
+	const float flOldCurTime = I::GlobalVars->curtime;
+	const float flOldFrameTime = I::GlobalVars->frametime;
+	I::GlobalVars->curtime = pPlayer->m_flSimulationTime();
+	I::GlobalVars->frametime = 0.f;
+	G::UpdatingAnims = true;
+	pPlayer->UpdateClientSideAnimation();
+	G::UpdatingAnims = bOldUpdating;
+	I::GlobalVars->curtime = flOldCurTime;
+	I::GlobalVars->frametime = flOldFrameTime;
 
 	const Vec3 vOldAbsOrigin = pPlayer->GetAbsOrigin();
 	const Vec3 vOldAbsAngles = pPlayer->GetAbsAngles();
 	pPlayer->SetAbsOrigin(tFront.m_vOrigin);
-	pPlayer->SetAbsAngles(pPlayer->m_angRotation());
+	pPlayer->SetAbsAngles(F::Resolver.GetBoneAngles(pPlayer));
 	pPlayer->InvalidateBoneCache();
 
 	const int iBoneMask = BONE_USED_BY_HITBOX | BONE_USED_BY_VERTEX_MASK;
@@ -756,12 +751,6 @@ void CBacktrack::ResolverUpdate(CBaseEntity* pEntity)
 	pPlayer->SetAbsOrigin(vOldAbsOrigin);
 	pPlayer->SetAbsAngles(vOldAbsAngles);
 	pPlayer->InvalidateBoneCache();
-
-	if (bResolved)
-	{
-		pPlayer->m_angEyeAnglesY() = flOldYaw;
-		pPlayer->m_angEyeAnglesX() = flOldPitch;
-	}
 
 	if (!bSetup)
 		tFront.m_bInvalid = true;

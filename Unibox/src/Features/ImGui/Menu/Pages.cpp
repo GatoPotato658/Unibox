@@ -9,6 +9,7 @@
 #include "../../Players/PlayerUtils.h"
 #include "../../Misc/AutoQueue/MvmQueue.h"
 #include "../../Misc/Radio/Radio.h"
+#include "../../Visuals/Zelensky/ZelenskyMode.h"
 #include "../../Simulation/ProjectileSimulation/ProjectileSimulation.h"
 #include "../../../Utils/Log/Log.h"
 #include "../../../Utils/Profiler/Profiler.h"
@@ -743,6 +744,22 @@ static void VisualsView()
 		}
 		PopTransparent();
 	} EndSection();
+	if (Section("Zelensky Mode"))
+	{
+		FToggle(Vars::Visuals::Zelensky::Enabled);
+		PushTransparent(!Vars::Visuals::Zelensky::Enabled.Value);
+		{
+			FToggle(Vars::Visuals::Zelensky::KazotskyKick);
+			FToggle(Vars::Visuals::Zelensky::HideCosmetics);
+			FToggle(Vars::Visuals::Zelensky::ViewmodelArms);
+			FToggle(Vars::Visuals::Zelensky::AutoScale);
+			FSlider(Vars::Visuals::Zelensky::Scale);
+		}
+		PopTransparent();
+		if (FButton("Reload zelensky.ubxm"))
+			F::ZelenskyMode.RequestReload();
+		TextDisabled("%s", F::ZelenskyMode.GetStatus().c_str());
+	} EndSection();
 
 	EndTable();
 }
@@ -1058,16 +1075,6 @@ static void HvHAngles()
 			{
 				FToggle(Vars::Resolver::AutoResolveCheatersOnly);
 				FToggle(Vars::Resolver::AutoResolveHeadshotOnly);
-				PushTransparent(Transparent || !Vars::Resolver::AutoResolveYawAmount.Value);
-				{
-					FSlider(Vars::Resolver::AutoResolveYawAmount);
-				}
-				PopTransparent();
-				PushTransparent(Transparent || !Vars::Resolver::AutoResolvePitchAmount.Value);
-				{
-					FSlider(Vars::Resolver::AutoResolvePitchAmount);
-				}
-				PopTransparent();
 			}
 			PopTransparent();
 
@@ -1075,7 +1082,6 @@ static void HvHAngles()
 			FSlider(Vars::Resolver::CycleYaw);
 			FSlider(Vars::Resolver::CyclePitch);
 			FToggle(Vars::Resolver::CycleView);
-			FToggle(Vars::Resolver::CycleMinwalk);
 		}
 		PopTransparent();
 	} EndSection();

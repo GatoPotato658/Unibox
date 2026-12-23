@@ -6,6 +6,7 @@
 #include "../Features/Visuals/Materials/Materials.h"
 #include "../Features/Visuals/CameraWindow/CameraWindow.h"
 #include "../Features/Visuals/UltraToaster/UltraToaster.h"
+#include "../Features/Visuals/Zelensky/ZelenskyMode.h"
 
 #include <cstddef>
 #include <string_view>
@@ -27,6 +28,22 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 		return CALL_ORIGINAL(rcx, pState, pInfo, pBoneToWorld);
 	}
 
+	{
+		matrix3x4 aCollapsed[MAXSTUDIOBONES];
+		switch (F::ZelenskyMode.DrawViewModel(pState, pInfo, pBoneToWorld, aCollapsed))
+		{
+		case EZelenskyViewModel::Replaced:
+			return;
+		case EZelenskyViewModel::EngineWithBones:
+		{
+			PERF_ENGINE_SCOPE("Engine.DrawModelExecute");
+			return CALL_ORIGINAL(rcx, pState, pInfo, aCollapsed);
+		}
+		default:
+			break;
+		}
+	}
+
 	if (F::Chams.m_bRendering)
 	{
 		PERF_SCOPE("Chams.RenderHandler");
@@ -37,6 +54,9 @@ MAKE_HOOK(IVModelRender_DrawModelExecute, U::Memory.GetVirtual(I::ModelRender, 1
 		PERF_SCOPE("Glow.RenderHandler");
 		return F::Glow.RenderHandler(rcx, pState, pInfo, pBoneToWorld);
 	}
+
+	if (F::ZelenskyMode.DrawLocalPlayer(pState, pInfo, pBoneToWorld))
+		return;
 
 	if (F::Chams.m_mEntities.contains(pInfo.entity_index))
 		return;
@@ -151,6 +171,9 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 		&& IsCosmeticWearable(static_cast<CEconWearable*>(rcx)))
 		return 0;
 
+	if (F::ZelenskyMode.ShouldHideLocalWearable(rcx))
+		return 0;
+
 	if (!s_bDrawingViewmodel && Vars::Visuals::UltraToaster::Enabled.Value && Vars::Visuals::UltraToaster::PlayerWeapons.Value
 		&& rcx->IsBaseCombatWeapon() && UltraToaster::IsActive())
 	{
@@ -163,6 +186,12 @@ MAKE_HOOK(CBaseAnimating_InternalDrawModel, S::CBaseAnimating_InternalDrawModel(
 	{
 		PERF_ENGINE_SCOPE("Engine.InternalDrawModel");
 		return CALL_ORIGINAL(rcx, flags);
+	}
+
+	if (F::ZelenskyMode.IsReplacingViewModelArms(rcx))
+	{
+		PERF_ENGINE_SCOPE("Engine.InternalDrawModel");
+		return CALL_ORIGINAL(rcx, 1);
 	}
 
 	int iReturn;
