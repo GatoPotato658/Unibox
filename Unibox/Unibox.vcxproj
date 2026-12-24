@@ -656,6 +656,7 @@
     <ClCompile Include="src\Hooks\CTFPlayer_AvoidPlayers.cpp" />
     <ClCompile Include="src\Hooks\CTFPlayer_BRenderAsZombie.cpp" />
     <ClCompile Include="src\Hooks\CTFPlayer_BuildTransformations.cpp" />
+    <ClCompile Include="src\Hooks\CTFPlayerAnimState_DoAnimationEvent.cpp" />
     <ClCompile Include="src\Hooks\CTFPlayer_DoAnimationEvent.cpp" />
     <ClCompile Include="src\Hooks\CTFPlayer_IsPlayerClass.cpp" />
     <ClCompile Include="src\Hooks\CTFPlayer_ShouldDraw.cpp" />

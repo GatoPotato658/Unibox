@@ -35,6 +35,8 @@ namespace BoneReconst
 			tPose.m_vAngles.x = tPose.m_vAngles.z = 0.f;
 		tPose.m_iSequence = iSequence;
 		tPose.m_flCycle = pEntity->m_flCycle();
+		if (pEntity->IsPlayer())
+			tPose.m_flCycleError = H::Entities.GetCycleError(pEntity->entindex());
 		tPose.m_flModelScale = pEntity->m_flModelScale();
 		tPose.m_flTime = flTime;
 
@@ -60,7 +62,7 @@ namespace BoneReconst
 		return tPose.m_bValid;
 	}
 
-	bool BuildBones(const Pose_t& tPose, matrix3x4* pBones, int nMaxBones, int iBoneMask)
+	static bool BuildBones(const Pose_t& tPose, float flCycle, matrix3x4* pBones, int nMaxBones, int iBoneMask)
 	{
 		if (!tPose.m_bValid || !tPose.m_pStudio || !tPose.m_pHeader || !pBones)
 			return false;
@@ -79,7 +81,7 @@ namespace BoneReconst
 		S::BoneSetup_InitPose.Call<void, CStudioHdr*, Vector*, Quaternion*, int>(
 			tPose.m_pStudio, aPos, aQuat, iBoneMask);
 		S::BoneSetup_AccumulatePose.Call<void, BoneSetupState*, Vector*, Quaternion*, int, float, float, float, void*>(
-			&tState, aPos, aQuat, tPose.m_iSequence, tPose.m_flCycle, 1.f, tPose.m_flTime, nullptr);
+			&tState, aPos, aQuat, tPose.m_iSequence, flCycle, 1.f, tPose.m_flTime, nullptr);
 
 		int aSorted[MAX_LAYERS];
 		for (int i = 0; i < MAX_LAYERS; i++)
@@ -145,6 +147,58 @@ namespace BoneReconst
 			Math::ConcatTransforms(mParent, mLocal, pBones[i]);
 		}
 
+		return true;
+	}
+
+	static void Orthogonalize(matrix3x4& mBone, float flScale)
+	{
+		Vec3 vX = { mBone[0][0], mBone[1][0], mBone[2][0] };
+		Vec3 vY = { mBone[0][1], mBone[1][1], mBone[2][1] };
+		vX.Normalize();
+		vY -= vX * vX.Dot(vY);
+		vY.Normalize();
+		const Vec3 vZ = vX.Cross(vY);
+		for (int iRow = 0; iRow < 3; iRow++)
+		{
+			mBone[iRow][0] = vX[iRow] * flScale;
+			mBone[iRow][1] = vY[iRow] * flScale;
+			mBone[iRow][2] = vZ[iRow] * flScale;
+		}
+	}
+
+	bool BuildBones(const Pose_t& tPose, matrix3x4* pBones, int nMaxBones, int iBoneMask)
+	{
+		if (tPose.m_flCycleError < CYCLE_ERROR_MIN)
+			return BuildBones(tPose, tPose.m_flCycle, pBones, nMaxBones, iBoneMask);
+
+		const int iBones = tPose.m_pHeader ? tPose.m_pHeader->numbones : 0;
+		if (iBones <= 0 || iBones > MAXSTUDIOBONES)
+			return false;
+
+		matrix3x4 aSample[MAXSTUDIOBONES];
+		for (int i = 0; i < CYCLE_SAMPLES; i++)
+		{
+			float flCycle = tPose.m_flCycle + tPose.m_flCycleError * ((2 * i + 1) / float(CYCLE_SAMPLES) - 1.f);
+			flCycle -= std::floor(flCycle);
+			if (!BuildBones(tPose, flCycle, i ? aSample : pBones, i ? MAXSTUDIOBONES : nMaxBones, iBoneMask))
+				return false;
+
+			for (int iBone = 0; i && iBone < iBones; iBone++)
+			{
+				for (int iRow = 0; iRow < 3; iRow++)
+				{
+					for (int iColumn = 0; iColumn < 4; iColumn++)
+						pBones[iBone][iRow][iColumn] += aSample[iBone][iRow][iColumn];
+				}
+			}
+		}
+
+		for (int iBone = 0; iBone < iBones; iBone++)
+		{
+			for (int iRow = 0; iRow < 3; iRow++)
+				pBones[iBone][iRow][3] /= CYCLE_SAMPLES;
+			Orthogonalize(pBones[iBone], tPose.m_flModelScale);
+		}
 		return true;
 	}
 

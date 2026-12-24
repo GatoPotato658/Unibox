@@ -47,6 +47,8 @@ private:
 	std::array<float, MAX_PLAYERS_ARRAY_SAFE> m_aSimTimes = {}, m_aDeltaTimes = {}, m_aLagTimes = {};
 	std::array<int, MAX_PLAYERS_ARRAY_SAFE> m_aChokes = {}, m_aSetTicks = {};
 	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aOldAngles = {}, m_aEyeAngles = {};
+	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aAnimEyeAngles = {}, m_aAnimOrigins = {};
+	std::array<float, MAX_PLAYERS_ARRAY_SAFE> m_aAnimTimes = {}, m_aCycleErrors = {};
 	std::array<bool, MAX_PLAYERS_ARRAY_SAFE> m_aLagCompensation = {};
 	std::array<Vec3, MAX_PLAYERS_ARRAY_SAFE> m_aAvgVelocities = {};
 	std::array<std::deque<VelFixRecord>, MAX_PLAYERS_ARRAY_SAFE> m_aOrigins = {};
@@ -89,6 +91,9 @@ public:
 
 	const std::vector<CBaseEntity*>& GetGroup(uint8_t iGroup);
 
+	float GetAnimTime(uint16_t iIndex);
+	float GetCycleError(uint16_t iIndex);
+	void SetCycleError(uint16_t iIndex, float flError);
 	float GetDeltaTime(uint16_t iIndex);
 	float GetLagTime(uint16_t iIndex);
 	int GetChoke(uint16_t iIndex);

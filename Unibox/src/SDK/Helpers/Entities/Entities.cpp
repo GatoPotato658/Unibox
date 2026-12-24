@@ -224,6 +224,12 @@ void CEntities::UpdatePartyAndLobbyInfo(int nLocalIndex)
 	m_iPartyCount = iPartyCount;
 }
 
+static constexpr int ANIM_MAX_REPLAY_TICKS = 24;
+static constexpr float ANIM_TELEPORT_DIST = 256.f;
+static constexpr float ANIM_SLOW_SPEED = 16.f;
+static constexpr float ANIM_SLOW_CYCLE_ERROR = 0.015f;
+static constexpr float ANIM_RESTART_CYCLE_ERROR = 0.02f;
+
 void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 {
 	PROJ_ZONE(EntityAnimationReplay);
@@ -246,21 +252,55 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 		if (pPlayer->entindex() == nLocalIndex && !bPlayingDemo) // local player managed in CreateMove
 			continue;
 
-		int iDeltaTicks = TIME_TO_TICKS(GetDeltaTime(pPlayer->entindex()));
-		if (iDeltaTicks <= 0)
+		const int iIndex = pPlayer->entindex();
+		if (!GetDeltaTime(iIndex))
 			continue;
 
 		float flOldFrameTime = I::GlobalVars->frametime;
 		float flOldCurTime = I::GlobalVars->curtime;
 		const float flSimTime = pPlayer->m_flSimulationTime();
+		const Vec3 vOrigin = pPlayer->m_vecOrigin();
+		const int iGapTicks = TIME_TO_TICKS(flSimTime - m_aAnimTimes[iIndex]);
+		const bool bContinuous = pPlayer->m_flAnimTime() && iGapTicks > 0 && iGapTicks <= ANIM_MAX_REPLAY_TICKS
+			&& vOrigin.DistTo(m_aAnimOrigins[iIndex]) < ANIM_TELEPORT_DIST;
+		const int iDeltaTicks = bContinuous ? iGapTicks : 1;
+		m_aAnimTimes[iIndex] = flSimTime;
+		m_aAnimOrigins[iIndex] = vOrigin;
+		float& flCycleError = m_aCycleErrors[iIndex];
+		if (!bContinuous)
+			flCycleError = 0.5f;
+		else if (const float flSpeed = pPlayer->m_vecVelocity().Length2D(); flSpeed > 0.f && flSpeed < ANIM_SLOW_SPEED)
+			flCycleError = std::min(flCycleError + ANIM_SLOW_CYCLE_ERROR * iDeltaTicks, 0.5f);
+		if (auto pAnimState = bContinuous ? nullptr : pPlayer->m_PlayerAnimState())
+			pAnimState->m_bForceAimYaw = true;
 		I::GlobalVars->frametime = I::Prediction->m_bEnginePaused ? 0.f : TICK_INTERVAL;
+
+		const float flEyePitch = pPlayer->m_angEyeAnglesX(), flEyeYaw = pPlayer->m_angEyeAnglesY();
+		const float flPitchStep = (flEyePitch - m_aAnimEyeAngles[iIndex].x) / iDeltaTicks;
+		const float flYawStep = Math::NormalizeAngle(flEyeYaw - m_aAnimEyeAngles[iIndex].y) / iDeltaTicks;
+		m_aAnimEyeAngles[iIndex] = { flEyePitch, flEyeYaw, 0.f };
 
 		G::UpdatingAnims = true;
 		for (int i = 0; i < iDeltaTicks; i++)
 		{
-			I::GlobalVars->curtime = flSimTime - TICKS_TO_TIME(iDeltaTicks - 1 - i);
+			const int iTicksLeft = iDeltaTicks - 1 - i;
+			I::GlobalVars->curtime = flSimTime - TICKS_TO_TIME(iTicksLeft);
+			if (iTicksLeft)
+			{
+				pPlayer->m_angEyeAnglesX() = flEyePitch - flPitchStep * iTicksLeft;
+				pPlayer->m_angEyeAnglesY() = flEyeYaw - flYawStep * iTicksLeft;
+			}
+			else
+			{
+				pPlayer->m_angEyeAnglesX() = flEyePitch;
+				pPlayer->m_angEyeAnglesY() = flEyeYaw;
+			}
 			PROJ_ZONE(EntityAnimationReplayTick);
+			pPlayer->FrameAdvance(0.f);
+			const float flCycle = pPlayer->m_flCycle();
 			pPlayer->UpdateClientSideAnimation();
+			if (bContinuous && flCycle && !pPlayer->m_flCycle())
+				flCycleError = ANIM_RESTART_CYCLE_ERROR;
 		}
 		G::UpdatingAnims = false;
 		I::GlobalVars->curtime = flOldCurTime;
@@ -500,6 +540,10 @@ void CEntities::Clear(bool bShutdown)
 		m_aSetTicks = {};
 		m_aOldAngles = {};
 		m_aEyeAngles = {};
+		m_aAnimTimes = {};
+		m_aAnimOrigins = {};
+		m_aCycleErrors = {};
+		m_aAnimEyeAngles = {};
 		m_aLagCompensation = {};
 		m_aAvgVelocities = {};
 		m_aOrigins = {};
@@ -810,6 +854,9 @@ void CEntities::RemovePrecipitation(bool bRelease)
 
 const std::vector<CBaseEntity*>& CEntities::GetGroup(uint8_t iGroup) { return m_aGroups[iGroup]; }
 
+float CEntities::GetAnimTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aAnimTimes[iIndex] : 0.f; }
+float CEntities::GetCycleError(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aCycleErrors[iIndex] : 0.f; }
+void CEntities::SetCycleError(uint16_t iIndex, float flError) { if (iIndex < MAX_PLAYERS_ARRAY_SAFE) m_aCycleErrors[iIndex] = flError; }
 float CEntities::GetDeltaTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aDeltaTimes[iIndex] : TICK_INTERVAL; }
 float CEntities::GetLagTime(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aLagTimes[iIndex] : TICK_INTERVAL; }
 int CEntities::GetChoke(uint16_t iIndex) { return iIndex < MAX_PLAYERS_ARRAY_SAFE ? m_aChokes[iIndex] : 0; }

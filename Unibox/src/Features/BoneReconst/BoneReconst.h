@@ -11,6 +11,8 @@
 namespace BoneReconst
 {
 	constexpr int MAX_LAYERS = 15;
+	constexpr int CYCLE_SAMPLES = 6;
+	constexpr float CYCLE_ERROR_MIN = 0.03f;
 
 	struct Layer_t
 	{
@@ -32,6 +34,7 @@ namespace BoneReconst
 		int m_iLayerCount = 0;
 		int m_iSequence = 0;
 		float m_flCycle = 0.f;
+		float m_flCycleError = 0.f;
 		float m_flModelScale = 1.f;
 		float m_flTime = 0.f;
 		bool m_bValid = false;

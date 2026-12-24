@@ -438,6 +438,8 @@ MAKE_SIGNATURE(S_StartSound, "engine.dll", "40 57 48 81 EC ? ? ? ? 48 83 79 ? ? 
 MAKE_SIGNATURE(CVGui_RunFrame, "vgui2.dll", "48 8B C4 53 48 81 EC", 0x0);
 #endif
 
+MAKE_SIGNATURE(CTFPlayerAnimState_DoAnimationEvent, "client.dll", "48 89 5C 24 ? 48 89 6C 24 ? 56 57 41 56 48 83 EC ? 48 8B 81 ? ? ? ? 45 8B F0 48 63 EA 48 8B F9 8B B0", 0x0);
+
 #ifdef TEXTMODE
 MAKE_SIGNATURE(CTFPlayer_DoAnimationEvent, "client.dll", "48 89 6C 24 ? 48 89 74 24 ? 57 48 83 EC ? 41 8B E8 8B FA", 0x0);
 
