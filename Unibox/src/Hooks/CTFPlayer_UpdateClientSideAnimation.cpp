@@ -10,7 +10,7 @@ MAKE_HOOK(CTFPlayer_UpdateClientSideAnimation, S::CTFPlayer_UpdateClientSideAnim
 	PERF_SCOPE("Hook.UpdateClientSideAnimation");
 
 	auto pPlayer = reinterpret_cast<CTFPlayer*>(rcx);
-	if ((!G::UpdatingAnims && Vars::Visuals::Removals::Interpolation.Value)
+	if ((!G::UpdatingAnims && (Vars::Visuals::Removals::Interpolation.Value || Vars::Aimbot::Hitscan::BoneReconstruction.Value))
 		|| (pPlayer->entindex() == I::EngineClient->GetLocalPlayer() && !I::EngineClient->IsPlayingDemo()))
 		return;
 

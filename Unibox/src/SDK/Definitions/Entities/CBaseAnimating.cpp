@@ -2,6 +2,7 @@
 
 #include "../../SDK.h"
 #include "../../../Features/Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../../../Features/BoneReconst/BoneReconst.h"
 
 struct AimStudioHdr
 {
@@ -27,7 +28,6 @@ struct AimPoseMap_t
 };
 
 static constexpr int STUDIOHDR_SIZE = 232;
-static constexpr int MAX_OVERLAYS = 15;
 
 static struct
 {
@@ -94,22 +94,6 @@ bool CBaseAnimating::UsesAimStudio()
 
 	auto pSourceStudio = GetModelPtr();
 	return pSourceStudio && GetAimStudio() != pSourceStudio;
-}
-
-static void QuaternionMatrix(const Quaternion& q, const Vec3& vOrigin, matrix3x4& mMatrix)
-{
-	mMatrix[0][0] = 1.f - 2.f * q.y * q.y - 2.f * q.z * q.z;
-	mMatrix[0][1] = 2.f * q.x * q.y + 2.f * q.w * q.z;
-	mMatrix[0][2] = 2.f * q.x * q.z - 2.f * q.w * q.y;
-	mMatrix[1][0] = 2.f * q.x * q.y - 2.f * q.w * q.z;
-	mMatrix[1][1] = 1.f - 2.f * q.x * q.x - 2.f * q.z * q.z;
-	mMatrix[1][2] = 2.f * q.y * q.z + 2.f * q.w * q.x;
-	mMatrix[2][0] = 2.f * q.x * q.z + 2.f * q.w * q.y;
-	mMatrix[2][1] = 2.f * q.y * q.z - 2.f * q.w * q.x;
-	mMatrix[2][2] = 1.f - 2.f * q.x * q.x - 2.f * q.y * q.y;
-	mMatrix[0][3] = vOrigin.x;
-	mMatrix[1][3] = vOrigin.y;
-	mMatrix[2][3] = vOrigin.z;
 }
 
 static int GetAimActivity(const char* pszName)
@@ -365,116 +349,56 @@ bool CBaseAnimating::SetupHitboxBones(matrix3x4* pBoneToWorldOut, int nMaxBones,
 	return bSetup;
 }
 
-bool CBaseAnimating::SetupAimBones(matrix3x4* pBoneToWorldOut, int nMaxBones, int boneMask, float currentTime)
+bool CBaseAnimating::MapAimPose(BoneReconst::Pose_t& tPose)
 {
-	if (!UsesAimStudio())
-		return boneMask == BONE_USED_BY_HITBOX
-			? SetupHitboxBones(pBoneToWorldOut, nMaxBones, currentTime)
-			: SetupBones(pBoneToWorldOut, nMaxBones, boneMask, currentTime);
-
-	CMDLCacheCriticalSection tLock(I::MDLCache);
-
-	auto pSpyStudio = GetAimStudio();
-	auto pSourceStudio = GetModelPtr();
-	auto pStudio = reinterpret_cast<AimStudioHdr*>(pSpyStudio);
-	if (!pStudio || !pStudio->m_pStudioHdr || !pSourceStudio || !pBoneToWorldOut)
-		return false;
-
-	auto pHeader = pStudio->m_pStudioHdr;
-	if (!S::CStudioHdr_SequencesAvailable.Call<bool, CStudioHdr*>(pSpyStudio) ||
-		pHeader->numbones <= 0 || pHeader->numbones > MAXSTUDIOBONES ||
-		nMaxBones < pHeader->numbones)
+	auto pSource = tPose.m_pStudio;
+	auto pTarget = GetAimStudio();
+	auto pHeader = pTarget ? reinterpret_cast<AimStudioHdr*>(pTarget)->m_pStudioHdr : nullptr;
+	if (!pSource || !pHeader || pHeader->numbones <= 0 || pHeader->numbones > MAXSTUDIOBONES ||
+		!S::CStudioHdr_SequencesAvailable.Call<bool, CStudioHdr*>(pTarget))
 		return false;
 
 	auto pPlayer = As<CTFPlayer>();
 	const auto tTables = GetAimActivityTables(pPlayer);
-	const int iSequence = MapAimSequence(pSourceStudio, pSpyStudio, m_nSequence(), tTables, true);
+	const int iSequence = MapAimSequence(pSource, pTarget, tPose.m_iSequence, tTables, true);
 	if (iSequence < 0)
 		return false;
 
-	Vector aPos[MAXSTUDIOBONES] = {};
-	Quaternion aQuat[MAXSTUDIOBONES] = {};
 	float aPoseParameters[MAXSTUDIOPOSEPARAM] = {};
-	MapAimPoseParameters(pSourceStudio, m_nSequence(), pSpyStudio, iSequence, m_flPoseParameter().data(),
+	MapAimPoseParameters(pSource, tPose.m_iSequence, pTarget, iSequence, tPose.m_aPoseParameters,
 		pPlayer->m_vecVelocity().Length2D(), aPoseParameters);
-	BoneSetupState tState = { pSpyStudio, boneMask, aPoseParameters, nullptr };
+	memcpy(tPose.m_aPoseParameters, aPoseParameters, sizeof(aPoseParameters));
 
-	S::BoneSetup_InitPose.Call<void, CStudioHdr*, Vector*, Quaternion*, int>(
-		pSpyStudio, aPos, aQuat, boneMask);
-	S::BoneSetup_AccumulatePose.Call<void, BoneSetupState*, Vector*, Quaternion*, int, float, float, float, void*>(
-		&tState, aPos, aQuat, iSequence, m_flCycle(), 1.f, currentTime, nullptr);
-
-	int aSorted[MAX_OVERLAYS];
-	for (int i = 0; i < MAX_OVERLAYS; i++)
-		aSorted[i] = -1;
-
-	auto& tOverlays = m_AnimOverlay();
-	const int iLayerCount = tOverlays.Count();
-	for (int i = 0; i < iLayerCount; i++)
+	int iLayerCount = 0;
+	for (int i = 0; i < tPose.m_iLayerCount; i++)
 	{
-		const auto& tLayer = tOverlays[i];
-		if (tLayer.m_flWeight > 0.f && tLayer.m_nSequence >= 0 &&
-			tLayer.m_nOrder >= 0 && tLayer.m_nOrder < MAX_OVERLAYS)
-			aSorted[tLayer.m_nOrder] = i;
+		auto tLayer = tPose.m_aLayers[i];
+		tLayer.m_iSequence = MapAimSequence(pSource, pTarget, tLayer.m_iSequence, tTables, false);
+		if (tLayer.m_iSequence >= 0)
+			tPose.m_aLayers[iLayerCount++] = tLayer;
 	}
+	tPose.m_iLayerCount = iLayerCount;
 
-	for (int i = 0; i < MAX_OVERLAYS; i++)
-	{
-		if (aSorted[i] < 0)
-			continue;
-
-		const auto& tLayer = tOverlays[aSorted[i]];
-		const int iLayerSequence = MapAimSequence(pSourceStudio, pSpyStudio, tLayer.m_nSequence, tTables, false);
-		if (iLayerSequence < 0)
-			continue;
-
-		S::BoneSetup_AccumulatePose.Call<void, BoneSetupState*, Vector*, Quaternion*, int, float, float, float, void*>(
-			&tState, aPos, aQuat, iLayerSequence, tLayer.m_flCycle, std::min(tLayer.m_flWeight, 1.f), currentTime, nullptr);
-	}
-
-	BoneSetupState* pState = &tState;
-	S::BoneSetup_CalcAutoplaySequences.Call<void, BoneSetupState**, Vector*, Quaternion*, float, void*>(
-		&pState, aPos, aQuat, currentTime, nullptr);
-
-	if (pHeader->numbonecontrollers > 0)
-	{
-		S::BoneSetup_CalcBoneAdj.Call<void, CStudioHdr*, Vector*, Quaternion*, const float*, int>(
-			pSpyStudio, aPos, aQuat, reinterpret_cast<const float*>(&m_flEncodedController()), boneMask);
-	}
-
-	matrix3x4 mRoot;
-	Math::AngleMatrix(m_angRotation(), mRoot);
-	mRoot[0][3] = m_vecOrigin().x;
-	mRoot[1][3] = m_vecOrigin().y;
-	mRoot[2][3] = m_vecOrigin().z;
-
-	const float flScale = m_flModelScale();
-	if (flScale < 0.99999988f || flScale > 1.0000001f)
-	{
-		for (int iRow = 0; iRow < 3; iRow++)
-		{
-			mRoot[iRow][0] *= flScale;
-			mRoot[iRow][1] *= flScale;
-			mRoot[iRow][2] *= flScale;
-		}
-	}
-
-	matrix3x4 mLocal;
-	for (int i = 0; i < pHeader->numbones; i++)
-	{
-		auto pBone = pHeader->pBone(i);
-		const matrix3x4& mParent = pBone->parent < 0 ? mRoot : pBoneToWorldOut[pBone->parent];
-		if (!(pBone->flags & boneMask))
-		{
-			memcpy(pBoneToWorldOut[i], mParent, sizeof(matrix3x4));
-			continue;
-		}
-
-		QuaternionMatrix(aQuat[i], aPos[i], mLocal);
-		Math::ConcatTransforms(mParent, mLocal, pBoneToWorldOut[i]);
-	}
-
+	tPose.m_pStudio = pTarget;
+	tPose.m_pHeader = pHeader;
+	tPose.m_iSequence = iSequence;
 	return true;
+}
+
+bool CBaseAnimating::SetupAimBones(matrix3x4* pBoneToWorldOut, int nMaxBones, int boneMask, float currentTime)
+{
+	if (BoneReconst::UsesReconstruction(this))
+	{
+		BoneReconst::Pose_t tPose = {};
+		if (BoneReconst::CapturePose(this, tPose, m_vecOrigin(), currentTime))
+			return BoneReconst::BuildBones(tPose, pBoneToWorldOut, nMaxBones, boneMask);
+		if (UsesAimStudio())
+			return false;
+	}
+
+	return boneMask == BONE_USED_BY_HITBOX
+		? SetupHitboxBones(pBoneToWorldOut, nMaxBones, currentTime)
+		: SetupBones(pBoneToWorldOut, nMaxBones, boneMask, currentTime);
 }
 
 mstudiohitboxset_t* CBaseAnimating::GetHitboxSet()

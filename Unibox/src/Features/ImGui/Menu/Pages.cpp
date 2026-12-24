@@ -225,6 +225,10 @@ static void AimbotWeapons()
 			FSlider(Vars::Aimbot::Hitscan::TapfireDistance);
 		}
 		PopTransparent();
+		FToggle(Vars::Aimbot::Hitscan::BoneReconstruction);
+		FTooltip("Rebuilds target bones from the simulated pose instead of using the engine bone cache.");
+		FToggle(Vars::Debug::SpyAimModel);
+		FTooltip("Aims at the real spy skeleton of disguised spies instead of the disguise model.");
 		FToggle(Vars::Aimbot::Hitscan::ForwardTrack);
 		FTooltip("Tries one predicted pose when no recorded pose offers a shot.");
 		FToggle(Vars::Aimbot::Hitscan::SpreadOptimization);

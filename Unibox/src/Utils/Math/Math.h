@@ -392,6 +392,22 @@ namespace Math
 		return vOut;
 	}
 
+	inline void QuaternionMatrix(const Quaternion& q, const Vec3& vOrigin, matrix3x4& mMatrix)
+	{
+		mMatrix[0][0] = 1.f - 2.f * q.y * q.y - 2.f * q.z * q.z;
+		mMatrix[0][1] = 2.f * q.x * q.y - 2.f * q.w * q.z;
+		mMatrix[0][2] = 2.f * q.x * q.z + 2.f * q.w * q.y;
+		mMatrix[1][0] = 2.f * q.x * q.y + 2.f * q.w * q.z;
+		mMatrix[1][1] = 1.f - 2.f * q.x * q.x - 2.f * q.z * q.z;
+		mMatrix[1][2] = 2.f * q.y * q.z - 2.f * q.w * q.x;
+		mMatrix[2][0] = 2.f * q.x * q.z - 2.f * q.w * q.y;
+		mMatrix[2][1] = 2.f * q.y * q.z + 2.f * q.w * q.x;
+		mMatrix[2][2] = 1.f - 2.f * q.x * q.x - 2.f * q.y * q.y;
+		mMatrix[0][3] = vOrigin.x;
+		mMatrix[1][3] = vOrigin.y;
+		mMatrix[2][3] = vOrigin.z;
+	}
+
 	inline void ConcatTransforms(const matrix3x4& mIn1, const matrix3x4& mIn2, matrix3x4& mOut)
 	{
 		if (&mIn1 == &mOut)

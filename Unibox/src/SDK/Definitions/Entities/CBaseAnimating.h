@@ -4,6 +4,11 @@
 class CStudioHdr;
 class IMDLCache;
 
+namespace BoneReconst
+{
+	struct Pose_t;
+}
+
 
 struct BoneSetupState
 {
@@ -106,6 +111,7 @@ public:
 	CStudioHdr* GetModelPtr();
 	CStudioHdr* GetAimStudio();
 	bool UsesAimStudio();
+	bool MapAimPose(BoneReconst::Pose_t& tPose);
 	static void ResetAimStudio();
 	mstudiohitboxset_t* GetHitboxSet();
 	mstudiohitboxset_t* GetAimHitboxSet();

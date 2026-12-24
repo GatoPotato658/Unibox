@@ -16,7 +16,7 @@ MAKE_HOOK(CBaseEntity_EstimateAbsVelocity, S::CBaseEntity_EstimateAbsVelocity(),
 		return;
 	}
 
-	if (!Vars::Visuals::Removals::Interpolation.Value)
+	if (!Vars::Visuals::Removals::Interpolation.Value && !G::UpdatingAnims)
 	{
 		CALL_ORIGINAL(rcx, vel);
 		vel.z = pPlayer->m_vecVelocity().z;

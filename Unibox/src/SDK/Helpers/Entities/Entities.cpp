@@ -233,7 +233,7 @@ void CEntities::UpdatePlayerAnimations(int nLocalIndex)
 	if (vPlayers.empty())
 		return;
 
-	if (!Vars::Visuals::Removals::Interpolation.Value)
+	if (!Vars::Visuals::Removals::Interpolation.Value && !Vars::Aimbot::Hitscan::BoneReconstruction.Value)
 		return;
 
 	bool bPlayingDemo = I::EngineClient->IsPlayingDemo();

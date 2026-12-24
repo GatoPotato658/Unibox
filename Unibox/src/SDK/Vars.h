@@ -383,6 +383,7 @@ NAMESPACE_BEGIN(Vars)
 			CVar(PeekAmount, "Peek amount", 1, NOSAVE | DEBUGVAR, 0, 5);
 			CVar(BoneSizeSubtract, "Bone size subtract", 1.f, NOSAVE | DEBUGVAR | SLIDER_MIN, 0.f, 4.f, 0.25f);
 			CVar(BoneSizeMinimumScale, "Bone size minimum scale", 1.f, NOSAVE | DEBUGVAR | SLIDER_CLAMP, 0.f, 1.f, 0.1f);
+			CVar(BoneReconstruction, "Bone reconstruction", true);
 		NAMESPACE_END(Hitscan)
 
 		NAMESPACE_BEGIN(Projectile)
@@ -1530,6 +1531,6 @@ NAMESPACE_BEGIN(Vars)
 #endif
 
 		CVar(DrawHitboxes, "Show hitboxes", false, NOSAVE);
-		CVar(SpyAimModel, "Spy aim model", false, NOSAVE | DEBUGVAR);
+		CVar(SpyAimModel, "Spy aim model", true);
 	NAMESPACE_END(Debug)
 NAMESPACE_END(Vars)

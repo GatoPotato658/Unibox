@@ -1,6 +1,7 @@
 #pragma once
 #include "../../SDK/SDK.h"
 #include "../ImGui/IndicatorCache.h"
+#include "../BoneReconst/BoneReconst.h"
 #include <optional>
 
 struct PacketRecord_t
@@ -83,6 +84,7 @@ struct TickRecord
 	Vec3 m_vVelocity = {};
 	float m_flModelScale = 1.f;
 	matrix3x4 m_aBones[MAXSTUDIOBONES];
+	BoneReconst::Pose_t m_tPose = {};
 	std::shared_ptr<std::array<matrix3x4, MAXSTUDIOBONES>> m_pRenderBones = {};
 
 	matrix3x4* GetRenderBones() { return m_pRenderBones ? m_pRenderBones->data() : m_aBones; }

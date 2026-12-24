@@ -10,6 +10,7 @@
 #include "../Features/Configs/Configs.h"
 #include "../Features/ImGui/Menu/Menu.h"
 #include "../Features/EnginePrediction/EnginePrediction.h"
+#include "../Features/BoneReconst/BoneReconst.h"
 #include "../Features/World/World.h"
 #ifdef _DEBUG
 #include "../Features/Simulation/NeuralPrediction/NeuralPrediction.h"
@@ -347,6 +348,7 @@ CCore::UnloadResult_t CCore::Unload()
 	SDK::ShutdownSteamScreenshotHook();
 	F::SteamProfileCache.Shutdown();
 	HookActivity::Wait();
+	BoneReconst::Shutdown();
 	F::Radio.Shutdown();
 	F::AutoTranslate.Shutdown();
 #ifndef TEXTMODE
