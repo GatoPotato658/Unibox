@@ -45,7 +45,7 @@ static float GetRouteVariation(uint64_t uSeed, uint32_t uFrom, uint32_t uTo)
 	return static_cast<float>(uHash & 0xffffu) / 65535.f;
 }
 
-Vector GetSafePointOnArea(CNavArea* pArea, const Vector& vPos)
+Vector GetSafePointOnArea(const CNavArea* pArea, const Vector& vPos)
 {
 	if (!pArea) return vPos;
 

@@ -24,9 +24,12 @@ namespace NavHull
 	inline constexpr float kHullSurfaceTolerance = PLAYER_STEP_HEIGHT * 2.f;
 	inline constexpr float kHullStandTop = PLAYER_HEIGHT - PLAYER_STEP_HEIGHT;
 	inline constexpr float kHullDuckTop = PLAYER_DUCK_HEIGHT - PLAYER_STEP_HEIGHT;
+	inline constexpr float kDropEdgeMargin = 16.f;
+	inline constexpr float kDropReach = PLAYER_WIDTH * 2.f;
 
 	bool SweepHull(ITraceFilter* pFilter, const Vector& vFrom, const Vector& vTo, float flHalfWidth, float flTop, CGameTrace& tTrace);
 	bool DropHullToFloor(ITraceFilter* pFilter, const Vector& vRaised, float flHalfWidth, float flTop, float flLowestZ, Vector& vFloor);
 	bool WalkHull(ITraceFilter* pFilter, const Vector& vFrom, const Vector& vTo, float flHalfWidth, bool bAllowCrouch,
 		bool& bCrouch, PathHullSegment_t& tSegment, CBaseEntity*& pHit);
+	bool FitDrop(ITraceFilter* pFilter, const Vector& vFrom, const Vector& vDeparture, const CNavArea& tTarget, bool bCrouch, Vector& vLanding, bool& bMoved);
 }

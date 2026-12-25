@@ -30,7 +30,7 @@ static_assert(PLAYER_STEP_HEIGHT == TFGame::STEP_HEIGHT);
 static_assert(PLAYER_JUMP_HEIGHT <= TFGame::CROUCH_JUMP_REACH + 0.5f && PLAYER_JUMP_HEIGHT >= TFGame::CROUCH_JUMP_REACH - 0.5f);
 #define TICKCOUNT_TIMESTAMP(seconds) (I::GlobalVars->tickcount + static_cast<int>((seconds) / I::GlobalVars->interval_per_tick))
 
-Vector GetSafePointOnArea(CNavArea* pArea, const Vector& vPos);
+Vector GetSafePointOnArea(const CNavArea* pArea, const Vector& vPos);
 
 class CNavFile
 {

@@ -429,6 +429,18 @@ bool CNavEngine::StoreValidatedCrumbs(const std::vector<CachedPathCrumb_t>& vCru
 		}
 	}
 
+	size_t iFailedDrop = 0;
+	if (!FitDropCrumbs(pLocal, vValidated, iFailedDrop) && bHullCheck && !m_bPendingIgnoreTraces)
+	{
+		std::lock_guard lock(m_pMap->m_mutex);
+		if (BlockHullFailure(vValidated, iFailedDrop, true, nullptr))
+		{
+			m_bHullRejected = true;
+			m_sLastFailureReason = "Drop blocked";
+			return false;
+		}
+	}
+
 	KeepCrumbsOffWalls(pLocal, vValidated, 8);
 
 	if (bHullCheck && !m_bPendingIgnoreTraces)
@@ -860,6 +872,43 @@ bool CNavEngine::BlockHullFailure(const std::deque<Crumb_t>& vCrumbs, size_t iFa
 	if (Vars::Debug::Logging.Value)
 		SDK::Output("NavEngine", std::format("Hull {} at segment {}: blocked {} -> {}", bGap ? "gap" : "block", iFailed, pFrom->m_uId, pTo->m_uId).c_str(), { 255, 200, 50 }, OUTPUT_CONSOLE | OUTPUT_DEBUG);
 	return true;
+}
+
+bool CNavEngine::FitDropCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs, size_t& iFailed)
+{
+	if (!pLocal)
+		return true;
+
+	bool bFits = true;
+	CTraceFilterNavigation tFilter(pLocal);
+	for (size_t i = 0; i + 1 < vCrumbs.size(); ++i)
+	{
+		Crumb_t& tDrop = vCrumbs[i];
+		if (!tDrop.m_bRequiresDrop || !tDrop.m_pTargetArea || !tDrop.m_pTargetArea->IsOverlapping(tDrop.m_vPos, PLAYER_WIDTH))
+			continue;
+
+		const Vector vFrom = i > 0 ? vCrumbs[i - 1].m_vPos : pLocal->GetAbsOrigin();
+		Vector vLanding{};
+		bool bMoved = false;
+		if (!NavHull::FitDrop(&tFilter, vFrom, tDrop.m_vPos, *tDrop.m_pTargetArea, tDrop.m_bRequiresCrouch, vLanding, bMoved))
+		{
+			if (bFits)
+				iFailed = i;
+			bFits = false;
+			continue;
+		}
+		if (!bMoved)
+			continue;
+
+		tDrop.m_vPos = { vLanding.x, vLanding.y, tDrop.m_vPos.z };
+		tDrop.m_vLanding = vLanding;
+		tDrop.m_bCompactDrop = true;
+		Vector vApproachDir = vLanding - vFrom;
+		if (vApproachDir.Normalize2D() > 0.01f)
+			tDrop.m_vApproachDir = vApproachDir;
+		vCrumbs[i + 1].m_vPos = GetSafePointOnArea(tDrop.m_pTargetArea, vLanding);
+	}
+	return bFits;
 }
 
 void CNavEngine::KeepCrumbsOffWalls(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs, int iBudget)
