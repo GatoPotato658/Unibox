@@ -193,20 +193,6 @@ void CDraw::Line(int x1, int y1, int x2, int y2, Color_t tColor)
 	I::MatSystemSurface->DrawLine(x1, y1, x2, y2);
 }
 
-void CDraw::FillPolygon(std::span<Vertex_t> vVertices, Color_t tColor)
-{
-	static int iId = 0;
-	if (!I::MatSystemSurface->IsTextureIDValid(iId))
-	{
-		static constexpr unsigned char aWhite[4] = { 255, 255, 255, 255 };
-		iId = I::MatSystemSurface->CreateNewTextureID(true);
-		I::MatSystemSurface->DrawSetTextureRGBAEx(iId, aWhite, 1, 1, IMAGE_FORMAT_RGBA8888);
-	}
-
-	I::MatSystemSurface->DrawSetColor(tColor);
-	I::MatSystemSurface->DrawSetTexture(iId);
-	I::MatSystemSurface->DrawTexturedPolygon(int(vVertices.size()), vVertices.data());
-}
 void CDraw::FillRect(int x, int y, int w, int h, Color_t tColor)
 {
 	I::MatSystemSurface->DrawSetColor(tColor);

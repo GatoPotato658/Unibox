@@ -19,6 +19,7 @@
 #include "../Visuals/Radar/Radar.h"
 #include "../Visuals/Visuals.h"
 #include "../Visuals/Hitmarker/Hitmarker.h"
+#include "../Visuals/OffscreenArrows/OffscreenArrows.h"
 #include "../Aimbot/Aimbot.h"
 #include "../Misc/Radio/Radio.h"
 #include "Overlay/CaptureOverlay.h"
@@ -225,6 +226,7 @@ void CRender::DrawContent(bool bDrawVisuals)
 		{ PERF_SCOPE("Radio.Draw"); F::Radio.Draw(); }
 
 		{ PERF_SCOPE("ESP.Draw"); F::ESP.Draw(pBackground); }
+		{ PERF_SCOPE("OffscreenArrows.Draw"); F::OffscreenArrows.Draw(pBackground); }
 		{ PERF_SCOPE("Aimbot.Draw"); F::Aimbot.Draw(pBackground); }
 		{ PERF_SCOPE("Visuals.DrawBestAimPos"); F::Visuals.DrawBestAimPos(pBackground); }
 		{ PERF_SCOPE("Hitmarker.Draw"); F::Hitmarker.Draw(pBackground); }

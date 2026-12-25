@@ -57,6 +57,7 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 			{ PERF_SCOPE("Aimbot.CacheDrawInfo"); F::Aimbot.CacheDrawInfo(pCacheFor); }
 			{ PERF_SCOPE("Visuals.CacheBestAimPos"); F::Visuals.CacheBestAimPos(pCacheFor); }
 			{ PERF_SCOPE("Hitmarker.CacheDrawInfo"); F::Hitmarker.CacheDrawInfo(pCacheFor); }
+			{ PERF_SCOPE("OffscreenArrows.CacheDrawInfo"); F::OffscreenArrows.CacheDrawInfo(pCacheFor); }
 		}
 
 		if (!SDK::CleanScreenshot())
@@ -72,7 +73,6 @@ MAKE_HOOK(IEngineVGui_Paint, U::Memory.GetVirtual(I::EngineVGui, 14), void,
 			{
 				{ PERF_SCOPE("AntiAim.Draw"); F::AntiAim.Draw(pLocal); }
 				{ PERF_SCOPE("Visuals.DrawPickupTimers"); F::Visuals.DrawPickupTimers(); }
-				{ PERF_SCOPE("OffscreenArrows.Draw"); F::OffscreenArrows.Draw(pLocal); }
 
 				{ PERF_SCOPE("NavRender.Overlay"); F::NavRender.DrawOverlay(pLocal); }
 

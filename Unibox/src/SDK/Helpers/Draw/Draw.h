@@ -4,7 +4,6 @@
 #include "../../Definitions/Definitions.h"
 #include "../../Vars.h"
 #include "../../../Utils/Signatures/Signatures.h"
-#include <span>
 
 
 class IMaterial;
@@ -77,7 +76,6 @@ public:
 	void StringWithBackground(const Font_t& tFont, int x, int y, Color_t tColor, Color_t tColorBg, EAlign eAlign, const wchar_t* wstr);
 
 	void Line(int x1, int y1, int x2, int y2, Color_t tColor);
-	void FillPolygon(std::span<Vertex_t> vVertices, Color_t tColor);
 
 	void FillRect(int x, int y, int w, int h, Color_t tColor);
 	void LineRect(int x, int y, int w, int h, Color_t tColor);

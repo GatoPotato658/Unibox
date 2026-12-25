@@ -107,6 +107,7 @@
     <ClCompile Include="src\Hooks\CBaseViewModel_ShouldFlipViewModel.cpp" />
     <ClCompile Include="src\Hooks\CCharInfoLoadoutSubPanel_SetClassIndex.cpp" />
     <ClCompile Include="src\Hooks\CClientModeShared_DoPostScreenSpaceEffects.cpp" />
+    <ClCompile Include="src\Hooks\CClientModeShared_GetViewModelFOV.cpp" />
     <ClCompile Include="src\Hooks\CClientModeShared_OverrideView.cpp" />
     <ClCompile Include="src\Hooks\CClientModeShared_ShouldDrawViewModel.cpp" />
     <ClCompile Include="src\Hooks\CClientState_GetClientInterpAmount.cpp" />

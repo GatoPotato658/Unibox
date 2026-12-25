@@ -1,9 +1,12 @@
 #include "OffscreenArrows.h"
 
 #include "../Groups/Groups.h"
-#include <array>
 
-void COffscreenArrows::DrawArrowTo(const Vec3& vFromPos, const Vec3& vToPos, Color_t tColor, int iOffset, float flMaxDistance)
+#ifndef TEXTMODE
+#include "../../ImGui/IndicatorPanel.h"
+#endif
+
+void COffscreenArrows::CacheArrowTo(DrawCache_t& tDrawCache, const Vec3& vFromPos, const Vec3& vToPos, Color_t tColor, int iOffset, float flMaxDistance)
 {
 	tColor.a *= Math::RemapVal(vFromPos.DistTo(vToPos), flMaxDistance, flMaxDistance * 0.9f, 0.f, 1.f);
 	if (!tColor.a)
@@ -37,15 +40,15 @@ void COffscreenArrows::DrawArrowTo(const Vec3& vFromPos, const Vec3& vToPos, Col
 	}
 	vPos += vCenter;
 
-	Vec2 v1 = { 0, flScale / 2 },
-		v2 = { 0, -flScale / 2 },
+	Vec2 v1 = { 0, -flScale / 2 },
+		v2 = { 0, flScale / 2 },
 		v3 = { -flScale * sqrt(3.f) / 2, 0 };
-	std::array<Vertex_t, 3> aVertices = {
-		Vertex_t({ vPos.x + v1.x * flCos - v1.y * flSin, vPos.y + v1.y * flCos + v1.x * flSin }),
-		Vertex_t({ vPos.x + v2.x * flCos - v2.y * flSin, vPos.y + v2.y * flCos + v2.x * flSin }),
-		Vertex_t({ vPos.x + v3.x * flCos - v3.y * flSin, vPos.y + v3.y * flCos + v3.x * flSin })
+	std::array<Vec2, 3> aVertices = {
+		Vec2(vPos.x + v1.x * flCos - v1.y * flSin, vPos.y + v1.y * flCos + v1.x * flSin),
+		Vec2(vPos.x + v2.x * flCos - v2.y * flSin, vPos.y + v2.y * flCos + v2.x * flSin),
+		Vec2(vPos.x + v3.x * flCos - v3.y * flSin, vPos.y + v3.y * flCos + v3.x * flSin)
 	};
-	H::Draw.FillPolygon(aVertices, tColor);
+	tDrawCache.m_vArrows.push_back({ aVertices, tColor });
 }
 
 void COffscreenArrows::Store()
@@ -68,12 +71,29 @@ void COffscreenArrows::Store()
 	}
 }
 
-void COffscreenArrows::Draw(CTFPlayer* pLocal)
+void COffscreenArrows::CacheDrawInfo(CTFPlayer* pLocal)
 {
-	if (m_mCache.empty())
+	DrawCache_t tDrawCache = {};
+	if (pLocal && !m_mCache.empty())
+	{
+		Vec3 vLocalPos = pLocal->GetEyePosition();
+		for (auto& [pEntity, tCache] : m_mCache)
+			CacheArrowTo(tDrawCache, vLocalPos, pEntity->GetCenter(), tCache.m_tColor, tCache.m_iOffset, tCache.m_flMaxDistance);
+	}
+	m_tDrawCache.Set(std::move(tDrawCache));
+}
+
+#ifndef TEXTMODE
+void COffscreenArrows::Draw(ImDrawList* pDrawList)
+{
+	if (!pDrawList)
 		return;
 
-	Vec3 vLocalPos = pLocal->GetEyePosition();
-	for (auto& [pEntity, tCache] : m_mCache)
-		DrawArrowTo(vLocalPos, pEntity->GetCenter(), tCache.m_tColor, tCache.m_iOffset, tCache.m_flMaxDistance);
+	const auto pCache = m_tDrawCache.Get();
+	for (const DrawArrow_t& tArrow : pCache->m_vArrows)
+	{
+		const auto& [v1, v2, v3] = tArrow.m_aVertices;
+		pDrawList->AddTriangleFilled({ v1.x, v1.y }, { v2.x, v2.y }, { v3.x, v3.y }, ColorToU32(tArrow.m_tColor));
+	}
 }
+#endif
