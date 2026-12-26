@@ -387,7 +387,7 @@ bool CNavBotRoam::Run(CTFPlayer* pLocal, CTFWeaponBase* pWeapon)
 		std::lock_guard lock(pMap->m_mutex);
 		for (auto& tArea : pMap->m_navfile.m_vAreas)
 		{
-			if (NavJobUtils::IsSpawnArea(&tArea))
+			if (NavJobUtils::IsSpawnArea(&tArea) || pMap->IsPerch(&tArea))
 				continue;
 
 			if (pMap->IsAreaBlocked(&tArea, iNowTick))

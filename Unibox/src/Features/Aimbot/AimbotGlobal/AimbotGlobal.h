@@ -1,6 +1,7 @@
 #pragma once
 #include "../../../SDK/SDK.h"
 #include "../../Backtrack/Backtrack.h"
+#include "SpareRules.h"
 
 enum BOUNDS_HITBOXES
 {
@@ -33,7 +34,15 @@ struct CrosshairRecord_t
 
 class CAimbotGlobal
 {
+private:
+	std::array<SpareRules::Activity, MAX_PLAYERS_ARRAY_SAFE> m_aActivity = {};
+
 public:
+	void ObservePlayers();
+	bool IsSpared(CTFPlayer* pPlayer, CTFPlayer* pLocal, int iSpareFlags = Vars::Aimbot::General::Spare.Value);
+	bool IsSpycrabbing(CTFPlayer* pPlayer, CTFPlayer* pLocal);
+	bool IsAfk(CTFPlayer* pPlayer, CTFPlayer* pLocal);
+
 	CrosshairRecord_t GetCrosshairRecord(CTFPlayer* pLocal, CBaseEntity* pTarget, const Vec3& vOrigin, const Vec3& vDirection, float flRange, const std::vector<TickRecord*>& vRecords);
 
 	std::vector<Target_t> ManageTargets(std::vector<Target_t>(*GetTargets)(CTFPlayer* pLocal, CTFWeaponBase* pWeapon), CTFPlayer* pLocal, CTFWeaponBase* pWeapon,
@@ -52,7 +61,7 @@ public:
 	bool ShouldAimAtAngle(Vec3 vAngles);
 	bool CalculateAimAngle(const Vec3& vCurAngle, const Vec3& vToAngle, Vec3& vOut, int iMethod, bool bClampAngles);
 
-	bool ShouldIgnore(CBaseEntity* pTarget, CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iFunctionFlags = ShouldIgnoreEnum::Dormant | ShouldIgnoreEnum::Ignored, int iTargetFlags = Vars::Aimbot::General::Target.Value, int iIgnoreFlags = Vars::Aimbot::General::Ignore.Value);
+	bool ShouldIgnore(CBaseEntity* pTarget, CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iFunctionFlags = ShouldIgnoreEnum::Dormant | ShouldIgnoreEnum::Ignored, int iTargetFlags = Vars::Aimbot::General::Target.Value, int iIgnoreFlags = Vars::Aimbot::General::Ignore.Value, int iSpareFlags = Vars::Aimbot::General::Spare.Value);
 	int GetPriority(int iIndex);
 
 	bool ShouldAim();

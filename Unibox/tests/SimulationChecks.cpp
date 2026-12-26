@@ -1,4 +1,8 @@
 #include "../src/Features/Simulation/MovementSimulation/MovementHistory.h"
+#include "../src/Features/Misc/AirMovement.h"
+#include "../src/Features/NavBot/CornerRoute.h"
+#include "../src/Features/NavBot/PathFunnel.h"
+#include "../src/Features/Aimbot/AimbotGlobal/SpareRules.h"
 #include "../src/Features/Aimbot/AimbotProjectile/ProjectileFlight.h"
 #include "../src/Features/Aimbot/AimbotProjectile/SplashCandidateSelection.h"
 
@@ -32,6 +36,155 @@ namespace
 		bool m_bDucked = false;
 		bool m_bWall = false;
 	};
+
+	float RouteLength(const PathFunnel::Point_t& vStart, const PathFunnel::Point_t& vEnd, const std::vector<PathFunnel::Point_t>& vCrossings)
+	{
+		float flLength = 0.f;
+		auto vPrevious = vStart;
+		for (const auto& vPoint : vCrossings)
+		{
+			flLength += std::hypot(vPoint.x - vPrevious.x, vPoint.y - vPrevious.y);
+			vPrevious = vPoint;
+		}
+		return flLength + std::hypot(vEnd.x - vPrevious.x, vEnd.y - vPrevious.y);
+	}
+
+	float SampledShortestRoute(const PathFunnel::Point_t& vStart, const PathFunnel::Point_t& vEnd, const std::vector<PathFunnel::Portal_t>& vPortals)
+	{
+		constexpr int iSamples = 61;
+		std::vector<PathFunnel::Point_t> vPrevious = { vStart };
+		std::vector<float> vCost = { 0.f };
+		auto Relax = [&](const PathFunnel::Point_t& vPoint)
+			{
+				float flBest = 1e9f;
+				for (size_t i = 0; i < vPrevious.size(); i++)
+					flBest = std::min(flBest, vCost[i] + std::hypot(vPoint.x - vPrevious[i].x, vPoint.y - vPrevious[i].y));
+				return flBest;
+			};
+		for (const auto& tPortal : vPortals)
+		{
+			std::vector<PathFunnel::Point_t> vPoints;
+			std::vector<float> vNext;
+			for (int i = 0; i < iSamples; i++)
+			{
+				const float t = float(i) / (iSamples - 1);
+				vPoints.push_back({ tPortal.m_vLeft.x + (tPortal.m_vRight.x - tPortal.m_vLeft.x) * t, tPortal.m_vLeft.y + (tPortal.m_vRight.y - tPortal.m_vLeft.y) * t });
+				vNext.push_back(Relax(vPoints.back()));
+			}
+			vPrevious = vPoints;
+			vCost = vNext;
+		}
+		return Relax(vEnd);
+	}
+
+	void Funnel()
+	{
+		using namespace PathFunnel;
+		Portal_t tPortal = {};
+		CHECK(FindPortal({ { 0, 0 }, { 100, 100 } }, { { 100, 20 }, { 200, 80 } }, 10.f, 2.f, tPortal));
+		CHECK(IsSame(tPortal.m_vLeft, { 100, 70 }) && IsSame(tPortal.m_vRight, { 100, 30 }));
+		CHECK(FindPortal({ { 0, 0 }, { 100, 100 } }, { { 100, 40 }, { 200, 50 } }, 26.f, 2.f, tPortal));
+		CHECK(IsSame(tPortal.m_vLeft, { 100, 45 }) && IsSame(tPortal.m_vRight, { 100, 45 }));
+		CHECK(!FindPortal({ { 0, 0 }, { 100, 100 } }, { { 150, 0 }, { 200, 100 } }, 10.f, 2.f, tPortal));
+		CHECK(!FindPortal({ { 0, 0 }, { 100, 100 } }, { { 50, 50 }, { 200, 200 } }, 10.f, 2.f, tPortal));
+		CHECK(!FindPortal({ { 0, 0 }, { 100, 100 } }, { { 100, 100 }, { 200, 200 } }, 10.f, 2.f, tPortal));
+
+		std::mt19937 tRandom(3);
+		auto Range = [&](float flLow, float flHigh) { return flLow + (flHigh - flLow) * float(tRandom() % 10001) / 10000.f; };
+		for (int iTrial = 0; iTrial < 400; iTrial++)
+		{
+			Rect_t tArea = { { 0, 0 }, { Range(60, 400), Range(60, 400) } };
+			const Point_t vStart = { Range(tArea.m_vMin.x, tArea.m_vMax.x), Range(tArea.m_vMin.y, tArea.m_vMax.y) };
+			std::vector<Portal_t> vPortals;
+			const int iCount = 1 + int(tRandom() % 7);
+			int iPrevious = 0;
+			for (int i = 0; i < iCount; i++)
+			{
+				const float flWidth = Range(60, 400), flHeight = Range(60, 400);
+				int iDirection = int(tRandom() % 3);
+				if (iDirection + iPrevious == 3)
+					iDirection = 0;
+				iPrevious = iDirection;
+				Rect_t tNext;
+				if (!iDirection)
+				{
+					const float y = Range(tArea.m_vMin.y - flHeight + 20, tArea.m_vMax.y - 20);
+					tNext = { { tArea.m_vMax.x, y }, { tArea.m_vMax.x + flWidth, y + flHeight } };
+				}
+				else
+				{
+					const float x = Range(tArea.m_vMin.x - flWidth + 20, tArea.m_vMax.x - 20);
+					const float y = iDirection == 1 ? tArea.m_vMax.y : tArea.m_vMin.y - flHeight;
+					tNext = { { x, y }, { x + flWidth, y + flHeight } };
+				}
+				CHECK(FindPortal(tArea, tNext, 10.f, 2.f, tPortal));
+				vPortals.push_back(tPortal);
+				tArea = tNext;
+			}
+			const Point_t vEnd = { Range(tArea.m_vMin.x, tArea.m_vMax.x), Range(tArea.m_vMin.y, tArea.m_vMax.y) };
+			CHECK(RouteLength(vStart, vEnd, PullTight(vStart, vEnd, vPortals)) <= SampledShortestRoute(vStart, vEnd, vPortals) + 0.1f);
+		}
+		CHECK(GetRepathRadius(100.f) < 50.f && GetRepathRadius(5000.f) == 240.f);
+	}
+
+	void Corners()
+	{
+		using namespace CornerRoute;
+		struct Point_t { float x, y, z; };
+		struct Box_t { float x0, y0, x1, y1; };
+		constexpr float flHalf = HULL_HALF_WIDTHS[1];
+		auto Reach = [&](const std::vector<Box_t>& vWalls)
+			{
+				return [&](const Point_t& vFrom, const Point_t& vTo)
+					{
+						const float flLength = PlanarDistance(vFrom, vTo);
+						for (float flMoved = 0.f;; flMoved += 0.25f)
+						{
+							const float t = flLength > 0.f ? std::min(flMoved, flLength) / flLength : 0.f;
+							const float x = vFrom.x + (vTo.x - vFrom.x) * t, y = vFrom.y + (vTo.y - vFrom.y) * t;
+							for (const auto& tWall : vWalls)
+								if (x + flHalf > tWall.x0 && x - flHalf < tWall.x1 && y + flHalf > tWall.y0 && y - flHalf < tWall.y1)
+									return std::max(flMoved - 0.25f, 0.f);
+							if (flMoved >= flLength)
+								return flLength;
+						}
+					};
+			};
+		auto Route = [&](Point_t vFrom, const Point_t& vTo, const std::vector<Box_t>& vWalls)
+			{
+				auto fReach = Reach(vWalls);
+				for (int i = 0; i < 6; i++)
+				{
+					const float flCleared = fReach(vFrom, vTo);
+					if (flCleared >= PlanarDistance(vFrom, vTo) - CLEAR_TOLERANCE)
+						return true;
+					const auto tBypass = FindBypass(vFrom, vTo, flCleared, fReach);
+					if (!tBypass.m_bFound)
+						return false;
+					vFrom = tBypass.m_vPoint;
+				}
+				return false;
+			};
+		const std::vector<Box_t> vCorner = { { 100, -500, 300, 0 } };
+		for (float y : { 18.f, 10.f, 0.f, -20.f, -40.f })
+		{
+			CHECK(Reach(vCorner)(Point_t{ 0, y, 0 }, Point_t{ 400, y, 0 }) < 100.f);
+			CHECK(Route({ 0, y, 0 }, { 400, y, 0 }, { { 100, -500, 300, 0 } }));
+			CHECK(Route({ 0, -y, 0 }, { 400, -y, 0 }, { { 100, 0, 300, 500 } }));
+		}
+		CHECK(Route({ 0, 20, 0 }, { 300, 20, 0 }, { { 100, -500, 116, 0 }, { 100, 70, 116, 500 } }));
+		CHECK(!Route({ 0, 0, 0 }, { 300, 0, 0 }, { { 100, -500, 116, 500 } }));
+
+		auto Fits = [](const Point_t& vPoint) { return vPoint.y >= flHalf; };
+		Point_t vTight = { 0, 16, 0 }, vBuried = { 0, -300, 0 };
+		CHECK(Settle(vTight, Fits) && vTight.y >= flHalf && vTight.y <= 32.f);
+		CHECK(!Settle(vBuried, Fits));
+
+		CHECK(HasPassed(Point_t{ 105, 20, 0 }, Point_t{ 100, 0, 0 }, Point_t{ 1, 0, 0 }));
+		CHECK(!HasPassed(Point_t{ 95, 0, 0 }, Point_t{ 100, 0, 0 }, Point_t{ 1, 0, 0 }));
+		const Point_t vStraight = StraightenPoint(Point_t{ 0, 0, 0 }, Point_t{ 50, 20, 0 }, Point_t{ 100, 0, 0 });
+		CHECK(std::fabs(vStraight.x - 50.f) < 0.01f && std::fabs(vStraight.y) < 0.01f);
+	}
 
 	void Movement()
 	{
@@ -264,9 +417,116 @@ namespace
 	}
 }
 
+void LocalTurn()
+{
+	const std::vector<Record> mixed = { { -178.f, 1, 0 }, { 178.f, 1, 1 }, { 174.f, 1, 0 } };
+	CHECK(MovementHistory::LocalViewTurn(mixed, 12.f) == 4.f);
+	const std::vector<Record> window = { { 8.f, 1, 1 }, { 6.f, 1, 1 }, { 4.f, 1, 1 }, { 2.f, 1, 1 }, { 0.f, 1, 1 }, { -80.f, 1, 1 } };
+	CHECK(MovementHistory::LocalViewTurn(window, 12.f) == 2.f);
+	const std::vector<Record> snap = { { 90.f, 1, 0 }, { 0.f, 1, 0 }, { -90.f, 1, 0 } };
+	CHECK(MovementHistory::LocalViewTurn(snap, 12.f) == 12.f);
+	const std::vector<Record> still = { { 10.2f, 1, 0 }, { 10.f, 1, 0 }, { 10.f, 1, 0 } };
+	CHECK(MovementHistory::LocalViewTurn(still, 12.f) == 0.f);
+	const std::vector<Record> brief = { { 20.f, 1, 0 }, { 10.f, 1, 0 } };
+	CHECK(MovementHistory::LocalViewTurn(brief, 12.f) == 0.f);
+}
+
+float SpeedAfterAirMove(float flSpeed, float flForward, float flSide, float flViewYaw, float flAirCap)
+{
+	constexpr float flRadians = 0.017453292f, flMaxSpeed = 300.f, flAccel = 45.f;
+	const float flYaw = flViewYaw * flRadians;
+	float flX = std::cos(flYaw) * flForward + std::sin(flYaw) * flSide;
+	float flY = std::sin(flYaw) * flForward - std::cos(flYaw) * flSide;
+	const float flWish = std::hypot(flX, flY);
+	if (flWish == 0.f)
+		return flSpeed;
+	flX /= flWish, flY /= flWish;
+	const float flAdd = std::fmin(std::fmin(flWish, flMaxSpeed), flAirCap) - flSpeed * flX;
+	if (flAdd <= 0.f)
+		return flSpeed;
+	const float flGain = std::fmin(flAccel, flAdd);
+	return std::hypot(flSpeed + flGain * flX, flGain * flY);
+}
+
+void Bunnyhop()
+{
+	using namespace AirMovement;
+	CHECK(KeepJump({ true, false, false, true, false }));
+	CHECK(!KeepJump({ false, false, false, true, false }));
+	CHECK(!KeepJump({ true, false, false, false, false }));
+	CHECK(KeepJump({ false, true, true, false, false }));
+	CHECK(!KeepJump({ false, true, false, false, false }));
+	CHECK(!KeepJump({ false, true, true, false, true }));
+
+	for (float flCap : { 15.f, 30.f, 90.f })
+	{
+		for (float flSpeed : { 100.f, 300.f, 900.f })
+		{
+			const Move_t tMove = Strafe(flSpeed, 0.f, 0.f, 37.f, 45.f, flCap, 0.f);
+			const float flBest = SpeedAfterAirMove(flSpeed, tMove.m_flForward, tMove.m_flSide, 37.f, flCap);
+			CHECK(flBest > flSpeed);
+			for (int iDegrees = 0; iDegrees < 360; ++iDegrees)
+			{
+				const float flAngle = iDegrees * 0.017453292f;
+				CHECK(SpeedAfterAirMove(flSpeed, 450.f * std::cos(flAngle), 450.f * std::sin(flAngle), 0.f, flCap) <= flBest + 0.01f);
+			}
+		}
+	}
+}
+
+void SparePredicates()
+{
+	using namespace SpareRules;
+	CHECK(IsSpycrab(true, true, true, -89.f));
+	CHECK(IsSpycrab(true, true, true, 271.f));
+	CHECK(!IsSpycrab(true, true, true, 89.f));
+	CHECK(!IsSpycrab(true, false, true, -89.f));
+	CHECK(!IsSpycrab(true, true, false, -89.f));
+	CHECK(IsNoob(2, 5));
+	CHECK(!IsNoob(3, 5));
+	CHECK(!IsNoob(0, 4));
+	CHECK(IsBackTurned(0.f, -100.f, 0.f));
+	CHECK(!IsBackTurned(0.f, 100.f, 0.f));
+	CHECK(IsBackTurned(90.f, 0.f, -100.f));
+}
+
+void SpareActivity()
+{
+	using namespace SpareRules;
+	Activity tStill;
+	for (int i = 0; i <= 160; i++)
+		Observe(tStill, i * 0.1f, { 0.f, 0.f, 0.f }, { 0.f, 0.f }, false, false);
+	CHECK(IsAfk(tStill, 16.f));
+	CHECK(!IsAfk(tStill, 20.f));
+	Observe(tStill, 16.1f, { 0.f, 0.f, 0.f }, { 0.f, 10.f }, false, false);
+	CHECK(!IsAfk(tStill, 16.1f));
+
+	Activity tCrouch;
+	for (int i = 0; i < 10; i++)
+		Observe(tCrouch, i * 0.25f, { 0.f, 0.f, 0.f }, { 0.f, 0.f }, i % 2 == 1, false);
+	CHECK(IsCrouchSpamming(tCrouch, 2.25f));
+	CHECK(!IsCrouchSpamming(tCrouch, 4.f));
+
+	Activity tHoovy;
+	Observe(tHoovy, 0.f, { 0.f, 0.f, 0.f }, { 0.f, 0.f }, false, true);
+	CHECK(!tHoovy.m_bHoovy);
+	Observe(tHoovy, 0.1f, { 0.f, 0.f, 0.f }, { 0.f, 0.f }, true, true);
+	CHECK(tHoovy.m_bHoovy);
+	Observe(tHoovy, 0.2f, { 0.f, 0.f, 0.f }, { 0.f, 0.f }, false, true);
+	CHECK(tHoovy.m_bHoovy);
+	Observe(tHoovy, 0.3f, { 0.f, 0.f, 0.f }, { 0.f, 0.f }, false, false);
+	CHECK(!tHoovy.m_bHoovy);
+}
+
 int main()
 {
+	Funnel();
+	SparePredicates();
+	SpareActivity();
+	Corners();
 	Movement();
+	Bunnyhop();
+	LocalTurn();
 	Splash();
 	Flight();
 	std::printf("%d checks passed: movement, 12000 splash cases, flight incl. 20000 randomized arc cases\n", checks);

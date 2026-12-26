@@ -1,4 +1,5 @@
 #include "Misc.h"
+#include "AirMovement.h"
 #include "../../Utils/Profiler/Profiler.h"
 #include "../Configs/Configs.h"
 #include "AutoItem/AutoItem.h"
@@ -12,6 +13,7 @@
 #include "../Aimbot/AutoRocketJump/AutoRocketJump.h"
 #include "../AntiCheatCompatibility/AntiCheatCompatibility.h"
 #include "../EnginePrediction/EnginePrediction.h"
+#include "../Simulation/MovementSimulation/MovementSimulation.h"
 #include "../NavBot/NavEngine.h"
 #include "../NavBot/Jobs/NavBotJobs.h"
 #include "../PacketManip/AntiAim/AntiAim.h"
@@ -22,6 +24,7 @@
 
 void CMisc::RunPre(CTFPlayer* pLocal, CUserCmd* pCmd)
 {
+	m_tAutoStrafe = {};
 	{ PERF_SCOPE("Misc.EnsureChatUtilsDoc"); EnsureChatUtilsDoc(); }
 	{ PERF_SCOPE("Misc.NoiseSpam"); NoiseSpam(pLocal); }
 	{ PERF_SCOPE("Misc.VoiceCommandSpam"); VoiceCommandSpam(pLocal); }
@@ -120,26 +123,27 @@ void CMisc::AutoJump(CTFPlayer* pLocal, CUserCmd* pCmd)
 	m_bJumpHeld = bHeld;
 
 	if (!Vars::Misc::Movement::Bunnyhop.Value)
+	{
+		m_bAirborne = false;
 		return;
+	}
 
 	if (auto pWeapon = H::Entities.GetWeapon(); pWeapon && pWeapon->GetWeaponID() == TF_WEAPON_GRAPPLINGHOOK && pWeapon->As<CTFGrapplingHook>()->m_hProjectile())
 		return;
 
 	const bool bOnGround = pLocal->m_hGroundEntity();
+	const bool bLanded = bOnGround && m_bAirborne;
+	m_bAirborne = !bOnGround;
 	const bool bValid = bOnGround && !pLocal->IsDucking();
 	const bool bLastValid = m_bJumpValid;
 	m_bJumpValid = bValid;
 
 	if (bHeld)
 	{
-		bool bKeep = bOnGround && CanGroundJump(pLocal);
-		if (!bOnGround && bPressed)
-		{
-			const bool bParachute = SDK::AttribHookValue(0, "parachute_attribute", pLocal)
-				&& (pLocal->InCond(TF_COND_PARACHUTE_ACTIVE) || pCmd->buttons & IN_DUCK);
-			bKeep = pLocal->m_iClass() == TF_CLASS_SCOUT || bParachute;
-		}
-		if (!bKeep)
+		const bool bCanAirJump = pLocal->m_iClass() == TF_CLASS_SCOUT || pLocal->InCond(TF_COND_HALLOWEEN_SPEED_BOOST)
+			|| SDK::AttribHookValue(0, "parachute_attribute", pLocal) && (pLocal->InCond(TF_COND_PARACHUTE_ACTIVE) || pCmd->buttons & IN_DUCK);
+		const bool bMissed = bLanded && SDK::RandomInt(0, 99) >= Vars::Misc::Movement::BunnyhopChance.Value;
+		if (!AirMovement::KeepJump({ bPressed, bOnGround, CanGroundJump(pLocal), bCanAirJump, bMissed }))
 			pCmd->buttons &= ~IN_JUMP;
 	}
 
@@ -686,6 +690,16 @@ void CMisc::AutoStrafe(CTFPlayer* pLocal, CUserCmd* pCmd)
 	if (!Vars::Misc::Movement::AutoStrafe.Value || pLocal->InCond(TF_COND_GRAPPLINGHOOK))
 		return;
 
+	float flWishYaw = pCmd->viewangles.y;
+	if (Vars::Misc::Movement::AutoStrafe.Value == Vars::Misc::Movement::AutoStrafeEnum::WASD)
+	{
+		if (!pCmd->forwardmove && !pCmd->sidemove)
+			return;
+		flWishYaw += Math::Rad2Deg(atan2f(-pCmd->sidemove, pCmd->forwardmove));
+	}
+	m_tAutoStrafe.m_iMode = Vars::Misc::Movement::AutoStrafe.Value;
+	m_tAutoStrafe.m_flOffset = Math::NormalizeAngle(flWishYaw - pCmd->viewangles.y);
+
 	if (pLocal->m_hGroundEntity())
 	{
 		if (!(pCmd->buttons & IN_JUMP) || !CanGroundJump(pLocal))
@@ -694,48 +708,30 @@ void CMisc::AutoStrafe(CTFPlayer* pLocal, CUserCmd* pCmd)
 	else if (pCmd->buttons & IN_JUMP && JumpReleased(pLocal))
 		return;
 
-	float flWishYaw = pCmd->viewangles.y;
-	if (Vars::Misc::Movement::AutoStrafe.Value == Vars::Misc::Movement::AutoStrafeEnum::WASD)
+	if (Vars::Misc::Movement::AutoStrafe.Value == Vars::Misc::Movement::AutoStrafeEnum::Legit)
 	{
-		if (!pCmd->forwardmove && !pCmd->sidemove)
+		if (!pCmd->mousedx)
 			return;
-		flWishYaw += Math::Rad2Deg(atan2f(-pCmd->sidemove, pCmd->forwardmove));
+		pCmd->forwardmove = 0.f;
+		pCmd->sidemove = pCmd->mousedx > 0 ? 450.f : -450.f;
+		m_tAutoStrafe.m_bStrafed = true;
+		return;
 	}
 
 	const Vec3 vVelocity = pLocal->m_vecVelocity();
-	const float flSpeed = vVelocity.Length2D();
-	if (flSpeed < 1.f)
+	if (vVelocity.Length2D() < 1.f)
 		return;
 
 	static auto sv_airaccelerate = H::ConVars.FindVar("sv_airaccelerate");
-	constexpr float flAirCap = 30.f;
 	const float flAccel = sv_airaccelerate->GetFloat() * std::min(450.f, pLocal->m_flMaxspeed()) * TICK_INTERVAL * pLocal->m_surfaceFriction();
-	if (flAccel <= 0.f)
+	const float flAirCap = CMovementSimulation::GetAirSpeedCap(pLocal);
+	if (flAccel <= 0.f || flAirCap <= 0.f)
 		return;
 
-	auto fTurnRate = [&](float flAngle)
-	{
-		const float flRad = Math::Deg2Rad(flAngle);
-		const float flAdd = std::clamp(flAirCap - flSpeed * cosf(flRad), 0.f, flAccel);
-		return Math::Rad2Deg(atan2f(flAdd * sinf(flRad), flSpeed + flAdd * cosf(flRad)));
-	};
-
-	const float flGainAngle = Math::Rad2Deg(acosf(std::clamp(std::max(flAirCap - flAccel, 0.f) / flSpeed, 0.f, 1.f)));
-	const float flTurnAngle = Math::Rad2Deg(acosf(std::clamp(-flAccel / flSpeed, -1.f, 1.f)));
-	const float flVelocityYaw = Math::Rad2Deg(atan2f(vVelocity.y, vVelocity.x));
-	const float flDelta = Math::NormalizeAngle(flWishYaw - flVelocityYaw);
-
-	float flAngle = flGainAngle;
-	if (fabsf(flDelta) > fTurnRate(flGainAngle))
-	{
-		const float flRetrack = flGainAngle + (flTurnAngle - flGainAngle) * Vars::Misc::Movement::AutoStrafeRetrack.Value / 100.f;
-		if (fTurnRate(flRetrack) <= fabsf(flDelta))
-			flAngle = flRetrack;
-	}
-
-	const float flMove = Math::Deg2Rad(Math::NormalizeAngle(flVelocityYaw + (flDelta < 0.f ? -flAngle : flAngle) - pCmd->viewangles.y));
-	pCmd->forwardmove = 450.f * cosf(flMove);
-	pCmd->sidemove = -450.f * sinf(flMove);
+	const auto tMove = AirMovement::Strafe(vVelocity.x, vVelocity.y, flWishYaw, pCmd->viewangles.y, flAccel, flAirCap, Vars::Misc::Movement::AutoStrafeRetrack.Value / 100.f);
+	pCmd->forwardmove = tMove.m_flForward;
+	pCmd->sidemove = tMove.m_flSide;
+	m_tAutoStrafe.m_bStrafed = true;
 }
 
 void CMisc::AutoFaNJump(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCmd* pCmd)

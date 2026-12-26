@@ -15,7 +15,7 @@ static bool ShouldIgnore(CBaseEntity* pEntity, CTFPlayer* pLocal, CTFWeaponBase*
 	if (Vars::Aimbot::Healing::DangerIgnore.Value & Vars::Aimbot::Healing::DangerIgnoreEnum::Ignored)
 		iFunctionFlags |= ShouldIgnoreEnum::Ignored;
 
-	return F::AimbotGlobal.ShouldIgnore(pEntity, pLocal, pWeapon, iFunctionFlags, Vars::Aimbot::General::TargetEnum::All, iIgnoreFlags);
+	return F::AimbotGlobal.ShouldIgnore(pEntity, pLocal, pWeapon, iFunctionFlags, Vars::Aimbot::General::TargetEnum::All, iIgnoreFlags, 0);
 }
 
 void CAutoHeal::AutoHeal(CUserCmd* pCmd)

@@ -164,6 +164,9 @@ ShouldTargetEnum::ShouldTargetEnum CBotUtils::ShouldTarget(CTFPlayer* pLocal, CT
 	if (pPlayer->m_iTeamNum() == pLocal->m_iTeamNum())
 		return ShouldTargetEnum::DontTarget;
 
+	if (F::AimbotGlobal.IsSpared(pPlayer, pLocal))
+		return ShouldTargetEnum::DontTarget;
+
 	if (Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Vaccinator && SDK::IsResistedByVaccinatorUber(pPlayer, pWeapon))
 		return ShouldTargetEnum::DontTarget;
 

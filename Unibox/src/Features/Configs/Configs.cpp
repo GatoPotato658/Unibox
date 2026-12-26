@@ -1,5 +1,7 @@
 #include "Configs.h"
 
+#include "Presets.h"
+
 #include "../Binds/Binds.h"
 #include "../Players/PlayerUtils.h"
 #include "../Visuals/Groups/Groups.h"
@@ -881,6 +883,7 @@ CConfigs::CConfigs()
 	std::filesystem::create_directories(m_sCorePath, tError);
 	std::filesystem::create_directories(m_sMaterialsPath, tError);
 
+	m_sCurrentConfig = ConfigPresets::Startup;
 	LoadState();
 }
 
@@ -1109,8 +1112,8 @@ bool CConfigs::LoadConfig(const std::string& sConfigName, bool bNotify)
 	{
 		if (!std::filesystem::exists(tPath))
 		{
-			if (sConfigName == "default")
-				ResetConfig("default", false);
+			if (sConfigName == "default" || ConfigPresets::IsPreset(sConfigName))
+				ResetConfig(sConfigName, false);
 			return false;
 		}
 			std::unique_lock<std::recursive_mutex> tBindsLock(F::Binds.m_mMutex);
@@ -1409,7 +1412,7 @@ void CConfigs::DeleteConfig(const std::string& sConfigName, bool bNotify)
 		if (bReloadFonts)
 			H::Fonts.Reload();
 		else if (bLoadDefault)
-			LoadConfig("default", false);
+			LoadConfig(ConfigPresets::Startup, false);
 
 		if (bNotify)
 			SDK::Output("unibox", std::format("Config {} deleted", sConfigName).c_str(), INFO_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_INFO);
@@ -1431,6 +1434,7 @@ void CConfigs::ResetConfig(const std::string& sConfigName, bool bNotify)
 			std::scoped_lock lock(F::Binds.m_mMutex);
 				const bool bNoSave = sConfigName != "default" && !Vars::Config::LoadDebugSettings.Value && !(GetAsyncKeyState(VK_SHIFT) & 0x8000);
 				ResetMainConfig(bNoSave);
+				ConfigPresets::Apply(sConfigName);
 
 				SaveConfig(sConfigName, false);
 				F::Binds.SetVars(nullptr, nullptr, false);
@@ -1444,6 +1448,33 @@ void CConfigs::ResetConfig(const std::string& sConfigName, bool bNotify)
 	{
 		SDK::Output("unibox", "Reset config failed", ERROR_COLOR, OUTPUT_CONSOLE | OUTPUT_TOAST | OUTPUT_MENU | OUTPUT_DEBUG, ICON_MD_CANCEL);
 	}
+}
+
+void CConfigs::CreatePresets()
+{
+	const std::string sCurrentConfig = m_sCurrentConfig;
+	const std::string sCurrentVisuals = m_sCurrentVisuals;
+	std::error_code tError;
+	bool bCreated = false;
+	for (const char* sPreset : ConfigPresets::Names)
+	{
+		if (std::filesystem::exists(GetConfigFilePath(m_sConfigPath, sPreset, m_sConfigExtension), tError))
+			continue;
+
+		ResetConfig(sPreset, false);
+		bCreated = true;
+	}
+	if (bCreated)
+	{
+		std::scoped_lock lock(F::Binds.m_mMutex);
+		ResetMainConfig(false);
+		F::Binds.SetVars(nullptr, nullptr, false);
+	}
+
+	const bool bMissing = sCurrentConfig != "default" && !std::filesystem::exists(GetConfigFilePath(m_sConfigPath, sCurrentConfig, m_sConfigExtension), tError);
+	m_sCurrentConfig = bMissing ? std::string(ConfigPresets::Startup) : sCurrentConfig;
+	m_sCurrentVisuals = sCurrentVisuals;
+	SaveState();
 }
 
 void CConfigs::DeleteVisual(const std::string& sConfigName, bool bNotify)

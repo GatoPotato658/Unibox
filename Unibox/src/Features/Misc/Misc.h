@@ -62,6 +62,7 @@ private:
 
 	bool m_bJumpHeld = false;
 	bool m_bJumpValid = false;
+	bool m_bAirborne = false;
 
 	bool m_bPeekPlaced = false;
 	bool m_bPeekReturning = false;
@@ -116,6 +117,14 @@ private:
 	float m_flBuybotStallClock = 0.f;
 
 public:
+	struct AutoStrafeState_t
+	{
+		int m_iMode = 0;
+		float m_flOffset = 0.f;
+		bool m_bStrafed = false;
+	};
+	AutoStrafeState_t m_tAutoStrafe = {};
+
 	bool JumpReleased(CTFPlayer* pLocal);
 	bool CanGroundJump(CTFPlayer* pLocal);
 	struct ProfileDumpResult_t

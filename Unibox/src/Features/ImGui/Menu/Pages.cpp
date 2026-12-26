@@ -98,6 +98,7 @@ static void AimbotGeneral()
 		FDropdown(Vars::Aimbot::General::AimType);
 		FDropdown(Vars::Aimbot::General::Target);
 		FDropdown(Vars::Aimbot::General::Ignore);
+		FDropdown(Vars::Aimbot::General::Spare);
 		PushTransparent(!(Vars::Aimbot::General::Ignore.Value & Vars::Aimbot::General::IgnoreEnum::Invisible));
 		{
 			FSlider(Vars::Aimbot::General::IgnoreInvisible);
@@ -1103,7 +1104,7 @@ static void MiscMain()
 	{
 		using namespace Vars::Misc::Movement;
 		FDropdown(AutoStrafe);
-		PushTransparent(AutoStrafe.Value == AutoStrafeEnum::Off);
+		PushTransparent(AutoStrafe.Value == AutoStrafeEnum::Off || AutoStrafe.Value == AutoStrafeEnum::Legit);
 		{
 			FSlider(AutoStrafeRetrack);
 		}
@@ -1120,6 +1121,11 @@ static void MiscMain()
 		FToggle(AutoCTap);
 		FToggle(AutoFaNJump);
 		FToggle(AutoRevJump);
+		PushTransparent(!Bunnyhop.Value);
+		{
+			FSlider(BunnyhopChance);
+		}
+		PopTransparent();
 
 		Subheader("Control");
 		FToggle(FastStop);

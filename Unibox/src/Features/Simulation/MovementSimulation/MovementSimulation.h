@@ -95,6 +95,8 @@ struct MoveStorage
 	int m_nMask = MASK_PLAYERSOLID;
 	int m_iTeam = -1;
 	bool m_bLocal = false;
+	int m_iStrafeMode = 0;
+	float m_flStrafeOffset = 0.f;
 	bool m_bOnGround = false;
 	bool m_bDucked = false;
 	int m_iWaterLevel = 0;
@@ -218,6 +220,7 @@ private:
 	std::vector<MoveCacheEntry_t> m_vCache = {};
 
 public:
+	static float GetAirSpeedCap(CTFPlayer* pPlayer);
 	void Store();
 	void StorePlayer(CTFPlayer* pPlayer, CMoveData& tMoveData, float flTime);
 

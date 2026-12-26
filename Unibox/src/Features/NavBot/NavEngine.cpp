@@ -1,4 +1,6 @@
 #include "NavEngine.h"
+#include "CornerRoute.h"
+#include "PathFunnel.h"
 #include "PathWorker.h"
 #include "Hazards.h"
 #include "Jobs/NavBotJobs.h"
@@ -268,6 +270,7 @@ bool CNavEngine::NavTo(const Vector& vDestination, PriorityListEnum::PriorityLis
 		return false;
 	}
 	constexpr float flReuseRadiusSq = 160.f * 160.f;
+	const float flRepathRadius = PathFunnel::GetRepathRadius(pLocal->GetAbsOrigin().DistTo(vDestination));
 	if (!m_bBypassFailedDestination
 		&& m_iFailedDestinationTick > NavRuntime::CurrentTick()
 		&& m_vFailedDestination.DistToSqr(vDestination) <= flReuseRadiusSq)
@@ -279,7 +282,7 @@ bool CNavEngine::NavTo(const Vector& vDestination, PriorityListEnum::PriorityLis
 	const bool bSamePending = m_uPendingRequestId != 0
 		&& ePriority == m_ePendingPriority
 		&& bIgnoreTraces == m_bPendingIgnoreTraces
-		&& m_vPendingDestination.DistToSqr(vDestination) <= flReuseRadiusSq;
+		&& m_vPendingDestination.DistTo(vDestination) <= flRepathRadius;
 	if (bSamePending)
 	{
 		m_bPendingRepathOnFail = bShouldRepath;
@@ -292,7 +295,7 @@ bool CNavEngine::NavTo(const Vector& vDestination, PriorityListEnum::PriorityLis
 		&& m_uPendingRequestId == 0
 		&& ePriority == m_eCurrentPriority
 		&& bIgnoreTraces == m_bIgnoreTraces
-		&& m_vLastDestination.DistToSqr(vDestination) <= flReuseRadiusSq;
+		&& m_vLastDestination.DistTo(vDestination) <= flRepathRadius;
 	if (bCanReuse)
 	{
 		m_bRepathOnFail = bShouldRepath;
@@ -441,6 +444,8 @@ bool CNavEngine::StoreValidatedCrumbs(const std::vector<CachedPathCrumb_t>& vCru
 		}
 	}
 
+	if (bHullCheck && pLocal)
+		StartFromPlayer(pLocal, vValidated);
 	KeepCrumbsOffWalls(pLocal, vValidated, 8);
 
 	if (bHullCheck && !m_bPendingIgnoreTraces)
@@ -458,6 +463,8 @@ bool CNavEngine::StoreValidatedCrumbs(const std::vector<CachedPathCrumb_t>& vCru
 				return false;
 			}
 		}
+		if (pLocal)
+			StraightenCrumbs(pLocal, vValidated);
 	}
 	else
 		m_vHullDebug.clear();
@@ -700,6 +707,147 @@ CNavArea* CNavEngine::GetLocalNavArea(const Vector& vLocalOrigin)
 	return m_pLocalArea;
 }
 
+static float PlayerReach(ITraceFilter* pFilter, const Vector& vFrom, const Vector& vTo, float flHalfWidth, bool bCrouch)
+{
+	const float flLength = CornerRoute::PlanarDistance(vFrom, vTo);
+	PathHullSegment_t tSegment{};
+	CBaseEntity* pHit = nullptr;
+	if (NavHull::WalkHull(pFilter, vFrom, vTo, flHalfWidth, false, bCrouch, tSegment, pHit))
+		return flLength;
+	return std::min(CornerRoute::PlanarDistance(vFrom, tSegment.m_vHit), std::max(flLength - 1.f, 0.f));
+}
+
+static bool PlayerFits(ITraceFilter* pFilter, const Vector& vPoint, float flHalfWidth, bool bCrouch, Vector& vFloor)
+{
+	const Vector vRaised = vPoint + Vector(0.f, 0.f, PLAYER_STEP_HEIGHT);
+	return NavHull::DropHullToFloor(pFilter, vRaised, flHalfWidth, bCrouch ? NavHull::kHullDuckTop : NavHull::kHullStandTop, vPoint.z - NavHull::kHullSurfaceTolerance, vFloor);
+}
+
+bool CNavEngine::IsWalkBlocked(CTFPlayer* pLocal, const Vector& vFrom, const Vector& vTo, bool bCrouch)
+{
+	constexpr float flProbe = 96.f;
+	const float flLength = CornerRoute::PlanarDistance(vFrom, vTo);
+	if (flLength < 1.f)
+		return false;
+
+	CTraceFilterNavigation tFilter(pLocal);
+	PathHullSegment_t tSegment{};
+	CBaseEntity* pHit = nullptr;
+	NavHull::WalkHull(&tFilter, vFrom, vFrom + (vTo - vFrom) * std::min(flProbe / flLength, 1.f), HALF_PLAYER_WIDTH, false, bCrouch, tSegment, pHit);
+	return tSegment.m_bBlocked;
+}
+
+void CNavEngine::StartFromPlayer(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs)
+{
+	constexpr float flMaxDrift = 256.f;
+	Crumb_t& tFirst = vCrumbs.front();
+	const Vector vOrigin = pLocal->GetAbsOrigin();
+	if (!pLocal->OnSolid() || tFirst.IsTransition() || std::fabs(tFirst.m_vPos.z - vOrigin.z) > PLAYER_STEP_HEIGHT * 2.f || CornerRoute::PlanarDistance(tFirst.m_vPos, vOrigin) > flMaxDrift)
+		return;
+
+	CTraceFilterNavigation tFilter(pLocal);
+	tFirst.m_vPos = vOrigin;
+	tFirst.m_vApproachDir = {};
+	tFirst.m_bWallChecked = true;
+	tFirst.m_bWidthChecked = true;
+	while (vCrumbs.size() > 2)
+	{
+		const Crumb_t& tSkipped = vCrumbs[1];
+		const Crumb_t& tNext = vCrumbs[2];
+		const float flRemaining = CornerRoute::PlanarDistance(vOrigin, tNext.m_vPos);
+		if (tSkipped.IsTransition() || tNext.IsTransition() || flRemaining >= CornerRoute::PlanarDistance(tSkipped.m_vPos, tNext.m_vPos)
+			|| PlayerReach(&tFilter, vOrigin, tNext.m_vPos, HALF_PLAYER_WIDTH, tNext.m_bRequiresCrouch) < flRemaining - CornerRoute::CLEAR_TOLERANCE)
+			break;
+		vCrumbs.erase(vCrumbs.begin() + 1);
+	}
+}
+
+void CNavEngine::StraightenCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs)
+{
+	constexpr float flMaxDistance = 1600.f;
+	CTraceFilterNavigation tFilter(pLocal);
+	auto IsClear = [&](const Vector& vFrom, const Vector& vTo, bool bCrouch)
+		{
+			return PlayerReach(&tFilter, vFrom, vTo, CornerRoute::HULL_HALF_WIDTHS[0], bCrouch) >= CornerRoute::PlanarDistance(vFrom, vTo) - CornerRoute::CLEAR_TOLERANCE;
+		};
+
+	float flTravelled = 0.f;
+	for (size_t i = 1; i + 1 < vCrumbs.size() && flTravelled <= flMaxDistance; ++i)
+	{
+		const Crumb_t& tPrevious = vCrumbs[i - 1];
+		const Crumb_t& tNext = vCrumbs[i + 1];
+		Crumb_t& tCrumb = vCrumbs[i];
+		flTravelled += CornerRoute::PlanarDistance(tPrevious.m_vPos, tCrumb.m_vPos);
+		if (tPrevious.IsTransition() || tCrumb.IsTransition() || tNext.IsTransition() || !tCrumb.m_pNavArea)
+			continue;
+
+		Vector vMoved = CornerRoute::StraightenPoint(tPrevious.m_vPos, tCrumb.m_vPos, tNext.m_vPos);
+		if (CornerRoute::PlanarDistance(vMoved, tCrumb.m_vPos) < 2.f || !tCrumb.m_pNavArea->IsOverlapping(vMoved))
+			continue;
+		vMoved.z = tCrumb.m_pNavArea->GetZ(vMoved.x, vMoved.y);
+		if (!IsClear(tPrevious.m_vPos, vMoved, tCrumb.m_bRequiresCrouch) || !IsClear(vMoved, tNext.m_vPos, tNext.m_bRequiresCrouch))
+			continue;
+		tCrumb.m_vPos = vMoved;
+		tCrumb.m_bWallChecked = true;
+	}
+}
+
+bool CNavEngine::FitSegmentToPlayer(ITraceFilter* pFilter, std::deque<Crumb_t>& vCrumbs, size_t iIndex, bool bCrouch)
+{
+	const Vector vStepUp = { 0.f, 0.f, PLAYER_STEP_HEIGHT };
+	const Vector vFrom = vCrumbs[iIndex].m_vPos;
+	const Vector vTarget = vCrumbs[iIndex + 1].m_vPos;
+	vCrumbs[iIndex + 1].m_bWidthChecked = true;
+
+	CGameTrace tTrace{};
+	if (NavHull::SweepHull(pFilter, vFrom + vStepUp, vTarget + vStepUp, CornerRoute::HULL_HALF_WIDTHS[0], bCrouch ? NavHull::kHullDuckTop : NavHull::kHullStandTop, tTrace))
+		return false;
+
+	for (const float flHalfWidth : CornerRoute::HULL_HALF_WIDTHS)
+	{
+		Vector vFloor{};
+		Vector vTo = vTarget;
+		auto Fits = [&](const Vector& vPoint) { return PlayerFits(pFilter, vPoint, flHalfWidth, bCrouch, vFloor); };
+		auto Reach = [&](const Vector& vStart, const Vector& vEnd) { return PlayerReach(pFilter, vStart, vEnd, flHalfWidth, bCrouch); };
+		if (!CornerRoute::Settle(vTo, Fits))
+			continue;
+
+		const float flCleared = Reach(vFrom, vTo);
+		CornerRoute::Bypass_t<Vector> tBypass{};
+		if (flCleared < CornerRoute::PlanarDistance(vFrom, vTo) - CornerRoute::CLEAR_TOLERANCE)
+		{
+			tBypass = CornerRoute::FindBypass(vFrom, vTo, flCleared, Reach);
+			if (!tBypass.m_bFound || !Fits(tBypass.m_vPoint))
+				continue;
+			tBypass.m_vPoint.z = vFloor.z;
+		}
+
+		if (iIndex + 2 < vCrumbs.size() && vTo != vTarget)
+		{
+			vCrumbs[iIndex + 1].m_vPos = vTo;
+			vCrumbs[iIndex + 1].m_bWallChecked = true;
+			vCrumbs[iIndex + 2].m_bWidthChecked = false;
+		}
+		if (!tBypass.m_bFound)
+			return false;
+
+		Crumb_t tCrumb = vCrumbs[iIndex + 1];
+		if (vCrumbs[iIndex].m_pNavArea && vCrumbs[iIndex].m_pNavArea->IsOverlapping(tBypass.m_vPoint))
+			tCrumb.m_pNavArea = vCrumbs[iIndex].m_pNavArea;
+		tCrumb.m_vPos = tBypass.m_vPoint;
+		tCrumb.m_vApproachDir = tBypass.m_vPoint - vFrom;
+		tCrumb.m_vApproachDir.Normalize2D();
+		tCrumb.m_bWallChecked = true;
+		Vector vOnward = vCrumbs[iIndex + 1].m_vPos - tBypass.m_vPoint;
+		if (vOnward.Normalize2D() > 0.01f)
+			vCrumbs[iIndex + 1].m_vApproachDir = vOnward;
+		vCrumbs[iIndex + 1].m_bWidthChecked = tBypass.m_bComplete;
+		vCrumbs.insert(vCrumbs.begin() + static_cast<std::ptrdiff_t>(iIndex) + 1, tCrumb);
+		return true;
+	}
+	return false;
+}
+
 bool CNavEngine::HullCheckCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs, float flMaxDistance, size_t& iFailed, bool& bGap, CBaseEntity*& pBlocker)
 {
 	m_vHullDebug.clear();
@@ -710,9 +858,17 @@ bool CNavEngine::HullCheckCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs
 		return true;
 
 	const Vector vStepUp = { 0.f, 0.f, PLAYER_STEP_HEIGHT };
-	constexpr float flComfortHalf = HALF_PLAYER_WIDTH + NAV_WALL_CLEARANCE;
+	constexpr float flRepairDistance = 1600.f;
+	int iRepairs = 16;
 	const Vector vMins = { -HALF_PLAYER_WIDTH, -HALF_PLAYER_WIDTH, 0.f };
 	CTraceFilterNavigation tFilter(pLocal);
+
+	if (Crumb_t& tFirst = vCrumbs.front(); !tFirst.m_bWidthChecked && !tFirst.IsTransition())
+	{
+		tFirst.m_bWidthChecked = true;
+		Vector vFloor{};
+		CornerRoute::Settle(tFirst.m_vPos, [&](const Vector& vPoint) { return PlayerFits(&tFilter, vPoint, CornerRoute::HULL_HALF_WIDTHS[2], tFirst.m_bRequiresCrouch, vFloor); });
+	}
 
 	m_vHullDebug.reserve(vCrumbs.size() - 1);
 	float flTravelled = 0.f;
@@ -742,47 +898,21 @@ bool CNavEngine::HullCheckCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs
 			const float flTop = bCrouch ? NavHull::kHullDuckTop : NavHull::kHullStandTop;
 			tSegment.m_vMaxs.z = flTop;
 
-			auto TryNudge = [&](const CGameTrace& tHit, float flDistance)
-				{
-					Vector vPush = tHit.plane.normal;
-					vPush.z = 0.f;
-					if (tHit.startsolid || i + 2 >= vCrumbs.size() || !b.m_pNavArea || vPush.Normalize() <= 0.1f)
-						return false;
-
-					Vector vNudged = b.m_vPos + vPush * flDistance;
-					vNudged.x = std::clamp(vNudged.x, b.m_pNavArea->m_vNwCorner.x, b.m_pNavArea->m_vSeCorner.x);
-					vNudged.y = std::clamp(vNudged.y, b.m_pNavArea->m_vNwCorner.y, b.m_pNavArea->m_vSeCorner.y);
-					vNudged.z = b.m_pNavArea->GetZ(vNudged.x, vNudged.y);
-
-					CGameTrace tNudgeTrace{};
-					if (!NavHull::SweepHull(&tFilter, tSegment.m_vStart, vNudged + vStepUp, HALF_PLAYER_WIDTH, flTop, tNudgeTrace))
-						return false;
-
-					PathHullSegment_t tNudged{};
-					bool bNudgeCrouch = bCrouch;
-					CBaseEntity* pNudgeBlocker = nullptr;
-					if (!WalkPathSegment(&tFilter, a.m_vPos, vNudged, bNudgeCrouch, tNudged, pNudgeBlocker) || bNudgeCrouch != bCrouch)
-						return false;
-
-					b.m_vPos = vNudged;
-					tSegment.m_vEnd = vNudged + vStepUp;
-					tSegment.m_vProfile = std::move(tNudged.m_vProfile);
-					tSegment.m_bAdjusted = true;
-					return true;
-				};
+			if (iRepairs > 0 && flTravelled <= flRepairDistance && !b.m_bWidthChecked && FitSegmentToPlayer(&tFilter, vCrumbs, i, bCrouch))
+			{
+				iRepairs--;
+				tSegment.m_vEnd = vCrumbs[i + 1].m_vPos + vStepUp;
+				tSegment.m_bAdjusted = true;
+				m_vHullDebug.push_back(std::move(tSegment));
+				continue;
+			}
+			tSegment.m_vEnd = b.m_vPos + vStepUp;
 
 			CGameTrace tFullTrace{};
 			if (!NavHull::SweepHull(&tFilter, tSegment.m_vStart, tSegment.m_vEnd, HALF_PLAYER_WIDTH, flTop, tFullTrace))
 			{
 				tSegment.m_vHit = tFullTrace.endpos;
-				tSegment.m_bTight = !TryNudge(tFullTrace, flComfortHalf - NAV_GEN_HALF_WIDTH + 2.f);
-			}
-
-			CGameTrace tComfortTrace{};
-			if (!tSegment.m_bTight && !NavHull::SweepHull(&tFilter, tSegment.m_vStart, tSegment.m_vEnd, flComfortHalf, flTop, tComfortTrace))
-			{
-				tSegment.m_vHit = tComfortTrace.endpos;
-				tSegment.m_bSnug = !TryNudge(tComfortTrace, flComfortHalf - HALF_PLAYER_WIDTH + 2.f);
+				tSegment.m_bTight = true;
 			}
 		}
 
@@ -925,10 +1055,10 @@ void CNavEngine::KeepCrumbsOffWalls(CTFPlayer* pLocal, std::deque<Crumb_t>& vCru
 	const Vector vProbeMaxs = { 1.f, 1.f, PLAYER_DUCK_HEIGHT - PLAYER_STEP_HEIGHT };
 	CTraceFilterNavigation tFilter(pLocal);
 
-	auto NavHullClear = [&](const Vector& vFrom, const Vector& vTo, bool bCrouch)
+	auto HullClear = [&](const Vector& vFrom, const Vector& vTo, float flHalfWidth, bool bCrouch)
 		{
 			CGameTrace tTrace{};
-			return NavHull::SweepHull(&tFilter, vFrom + vStepUp, vTo + vStepUp, NAV_GEN_HALF_WIDTH, bCrouch ? NavHull::kHullDuckTop : NavHull::kHullStandTop, tTrace);
+			return NavHull::SweepHull(&tFilter, vFrom + vStepUp, vTo + vStepUp, flHalfWidth, bCrouch ? NavHull::kHullDuckTop : NavHull::kHullStandTop, tTrace);
 		};
 
 	const size_t nEnd = std::min(vCrumbs.size() - 1, nWindow);
@@ -974,8 +1104,12 @@ void CNavEngine::KeepCrumbsOffWalls(CTFPlayer* pLocal, std::deque<Crumb_t>& vCru
 
 		const Vector vPrev = i > 0 ? vCrumbs[i - 1].m_vPos : pLocal->GetAbsOrigin();
 		const Crumb_t& tNext = vCrumbs[i + 1];
-		if (NavHullClear(vPrev, vMoved, tCrumb.m_bRequiresCrouch)
-			&& (tNext.IsTransition() || NavHullClear(vMoved, tNext.m_vPos, tNext.m_bRequiresCrouch)))
+		auto RouteClear = [&](const Vector& vPoint, float flHalfWidth)
+			{
+				return HullClear(vPrev, vPoint, flHalfWidth, tCrumb.m_bRequiresCrouch)
+					&& (tNext.IsTransition() || HullClear(vPoint, tNext.m_vPos, flHalfWidth, tNext.m_bRequiresCrouch));
+			};
+		if (RouteClear(vMoved, RouteClear(tCrumb.m_vPos, HALF_PLAYER_WIDTH) ? HALF_PLAYER_WIDTH : NAV_GEN_HALF_WIDTH))
 			tCrumb.m_vPos = vMoved;
 	}
 }
@@ -2590,6 +2724,7 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 	}
 
 	constexpr float kReachRadius = 40.f;
+	constexpr float kArrivedRadius = 14.f;
 	constexpr float kMaxShortcutLength = 512.f;
 	constexpr int kMaxShortcutsPerTick = 4;
 	int nShortcuts = 0;
@@ -2628,7 +2763,7 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 						break;
 					}
 				}
-				if (!bSafeSkip)
+				if (!bSafeSkip || !HasDirectRoute(pLocal, vLocalOrigin, m_vCrumbs[i].m_vPos))
 					continue;
 				m_tLastCrumb = m_vCrumbs[i - 1];
 				nConsumed = i;
@@ -2698,7 +2833,10 @@ void CNavEngine::FollowCrumbs(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, CUserCm
 			}
 		}
 
-		if (!bDropCrumb && !bJumpCrumb && vLocalOrigin.DistToSqr(tActive.m_vPos) < kReachRadius * kReachRadius)
+		if (!bDropCrumb && !bJumpCrumb && vLocalOrigin.DistToSqr(tActive.m_vPos) < kReachRadius * kReachRadius
+			&& (uRemaining == 1 || m_vCrumbs[nConsumed + 1].IsTransition() || vLocalOrigin.DistTo2D(tActive.m_vPos) <= kArrivedRadius
+				|| CornerRoute::HasPassed(vLocalOrigin, tActive.m_vPos, tActive.m_vApproachDir)
+				|| !IsWalkBlocked(pLocal, vLocalOrigin, m_vCrumbs[nConsumed + 1].m_vPos, pLocal->IsDucking() || m_vCrumbs[nConsumed + 1].m_bRequiresCrouch)))
 		{
 			m_tLastCrumb = tActive;
 			nConsumed++;

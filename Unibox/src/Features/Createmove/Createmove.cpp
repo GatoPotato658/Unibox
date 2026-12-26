@@ -2,6 +2,7 @@
 #include "../../Utils/Profiler/Profiler.h"
 
 #include "../Aimbot/Aimbot.h"
+#include "../Aimbot/AimbotGlobal/AimbotGlobal.h"
 #include "../Aimbot/AutoDetonate/AutoDetonate.h"
 #include "../Backtrack/Backtrack.h"
 #include "../CritHack/CritHack.h"
@@ -82,6 +83,7 @@ void CCreateMove::Run(int nSequenceNum, float flInputSampleFrametime)
 	{ PERF_SCOPE("AutoItem.Run"); F::AutoItem.Run(pLocal); }
 	{ PERF_SCOPE("Triggers.Refresh"); SDK::RefreshTriggerStorage(); }
 	{ PERF_SCOPE("Objectives.Update"); F::GameObjectiveController.Update(); }
+	{ PERF_SCOPE("AimbotGlobal.Observe"); F::AimbotGlobal.ObservePlayers(); }
 	{ PERF_SCOPE("BotUtils.Run"); F::BotUtils.Run(pLocal, pWeapon, pCmd); }
 	{ PERF_SCOPE("AutoVote.Run"); F::AutoVote.Run(pLocal); }
 	{ PERF_SCOPE("Backtrack.CreateMove"); F::Backtrack.CreateMove(pLocal, pWeapon, pCmd); }

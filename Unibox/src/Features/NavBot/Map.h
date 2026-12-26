@@ -179,6 +179,7 @@ public:
 		: m_navfile(sMapName), m_sMapName(sMapName)
 	{
 		m_eState = m_navfile.m_bOK ? NavStateEnum::Active : NavStateEnum::Unavailable;
+		FindPerches();
 	}
 
 	CMap(const char* sMapName, const uint8_t* pData, size_t uSize)
@@ -186,6 +187,7 @@ public:
 	{
 		m_navfile.LoadFromMemory(pData, uSize, sMapName);
 		m_eState = m_navfile.m_bOK ? NavStateEnum::Active : NavStateEnum::Unavailable;
+		FindPerches();
 	}
 
 	int Solve(CNavArea* pStart, CNavArea* pEnd, const SolveContext& tCtx, std::vector<CNavArea*>& vOutPath, float* pflCost);
@@ -211,6 +213,12 @@ public:
 	void ClearDynamicBlocks();
 
 	void CollectAreasAround(const Vector& vOrigin, float flRadius, std::vector<CNavArea*>& vOutAreas);
+
+	bool IsPerch(const CNavArea* pArea) const
+	{
+		const size_t uIndex = GetAreaIndex(pArea);
+		return uIndex < m_vPerches.size() && m_vPerches[uIndex];
+	}
 
 	static bool CanFallToNavArea(const Vector& vPos, const CNavArea& tArea);
 	CNavArea* FindClosestNavArea(const Vector& vPos, bool bLocalOrigin);
@@ -241,7 +249,19 @@ private:
 	};
 
 	std::vector<PathNode_t> m_vPathNodes;
+	std::vector<bool> m_vPerches;
+	void FindPerches();
 	uint32_t m_iQueryId = 0;
+
+	struct PathEdge_t
+	{
+		NavPoints_t m_tPoints = {};
+		DropdownHint_t m_tDropdown = {};
+		bool m_bLink = false;
+		bool m_bStraight = false;
+	};
+	bool IsLink(CNavArea* pFrom, CNavArea* pTo, const PathEdge_t& tEdge, float flRunSpeed) const;
+	std::vector<PathEdge_t> BuildPathEdges(const Vector& vStart, const Vector& vEnd, const std::vector<CNavArea*>& vAreas, float flRunSpeed);
 
 	struct AdjacentEntry { CNavArea* m_pArea; float m_flCost; };
 	void GetAdjacent(CNavArea* pCurrentArea, const SolveContext& tCtx, bool bSkipSpawn, std::vector<AdjacentEntry>& vOut);

@@ -359,6 +359,7 @@
     <ClInclude Include="src\Features\Visuals\CameraWindow\CameraWindow.h" />
     <ClInclude Include="src\Features\Binds\Binds.h" />
     <ClInclude Include="src\Features\Configs\Configs.h" />
+    <ClInclude Include="src\Features\Configs\Presets.h" />
     <ClInclude Include="src\Features\ImGui\Menu\Components.h" />
     <ClInclude Include="src\Features\ImGui\Menu\Menu.h" />
     <ClInclude Include="src\Features\ImGui\Menu\Pages.h" />
@@ -400,6 +401,7 @@
     <ClInclude Include="src\Features\ImGui\IndicatorCache.h" />
     <ClInclude Include="src\Features\Aimbot\Aimbot.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotGlobal\AimbotGlobal.h" />
+    <ClInclude Include="src\Features\Aimbot\AimbotGlobal\SpareRules.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotHitscan\AimbotHitscan.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotMelee\AimbotMelee.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotProjectile\AimbotProjectile.h" />
@@ -416,6 +418,7 @@
     <ClInclude Include="src\Features\CritHack\CritHack.h" />
     <ClInclude Include="src\Features\EnginePrediction\EnginePrediction.h" />
     <ClInclude Include="src\Features\EnginePrediction\Doors.h" />
+    <ClInclude Include="src\Features\Misc\AirMovement.h" />
     <ClInclude Include="src\Features\Misc\Misc.h" />
     <ClInclude Include="src\Features\Misc\Radio\Radio.h" />
     <ClInclude Include="src\Features\NetworkFix\NetworkFix.h" />
@@ -483,6 +486,8 @@
     <ClInclude Include="src\Features\NavBot\NavRender.h" />
     <ClInclude Include="src\Features\NavBot\NavBotConfig.h" />
     <ClInclude Include="src\Features\NavBot\Map.h" />
+    <ClInclude Include="src\Features\NavBot\CornerRoute.h" />
+    <ClInclude Include="src\Features\NavBot\PathFunnel.h" />
     <ClInclude Include="src\Features\NavBot\PathWorker.h" />
     <ClInclude Include="src\Features\NavBot\TFConstants.h" />
     <ClInclude Include="src\Features\NavBot\Jobs\NavBotJobs.h" />

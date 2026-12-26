@@ -1,4 +1,5 @@
 #include "NavEngine.h"
+#include "PathFunnel.h"
 #include "Hazards.h"
 #include "BotUtils.h"
 #include "Objectives.h"
@@ -328,6 +329,107 @@ uint64_t CMap::GetRouteSeed(CTFPlayer* pLocal)
 	return MixRouteHash(uSeed);
 }
 
+bool CMap::IsLink(CNavArea* pFrom, CNavArea* pTo, const PathEdge_t& tEdge, float flRunSpeed) const
+{
+	const float flRise = tEdge.m_tPoints.m_vCenterNext.z - tEdge.m_tPoints.m_vCenter.z;
+	const float flGap = (tEdge.m_tPoints.m_vCenterNext - tEdge.m_tPoints.m_vCenter).Length2D();
+	return tEdge.m_tDropdown.m_bRequiresDrop || tEdge.m_tDropdown.m_bRequiresJump || (pTo->m_iAttributeFlags & NAV_MESH_JUMP) != 0
+		|| (flRise > PLAYER_STEP_HEIGHT + 1.f && flRise <= PLAYER_JUMP_HEIGHT + 1.f)
+		|| (flGap > PLAYER_STEP_HEIGHT * 2.f && !m_setWalkableBridges.contains(AreaPair_t(pFrom, pTo)) && TFGame::CanJumpAcross(flGap, flRise, flRunSpeed));
+}
+
+std::vector<CMap::PathEdge_t> CMap::BuildPathEdges(const Vector& vStart, const Vector& vEnd, const std::vector<CNavArea*>& vAreas, float flRunSpeed)
+{
+	constexpr float flPortalMargin = HALF_PLAYER_WIDTH + 2.f;
+	constexpr float flMaxPortalGap = 2.f;
+	const size_t nCount = vAreas.size() - 1;
+	std::vector<PathEdge_t> vEdges(nCount);
+	std::vector<PathFunnel::Portal_t> vPortals(nCount);
+
+	auto ToPoint = [](const Vector& vPos) { return PathFunnel::Point_t{ vPos.x, vPos.y }; };
+	auto ToRect = [](const CNavArea* pArea)
+		{
+			return PathFunnel::Rect_t{ { pArea->m_vNwCorner.x, pArea->m_vNwCorner.y }, { pArea->m_vSeCorner.x, pArea->m_vSeCorner.y } };
+		};
+	auto IsLevel = [](const CNavArea* pFrom, const CNavArea* pTo, const PathFunnel::Point_t& vPoint)
+		{
+			return std::fabs(pFrom->GetNearestPoint(Vector2D(vPoint.x, vPoint.y)).z - pTo->GetNearestPoint(Vector2D(vPoint.x, vPoint.y)).z) <= PLAYER_STEP_HEIGHT;
+		};
+
+	for (size_t i = 0; i < nCount; ++i)
+	{
+		CNavArea* pFrom = vAreas[i];
+		CNavArea* pTo = vAreas[i + 1];
+		PathEdge_t& tEdge = vEdges[i];
+		const auto it = m_mVischeckCache.find(AreaPair_t(pFrom, pTo));
+		if (it != m_mVischeckCache.end() && it->second.m_bHasPoints)
+		{
+			tEdge.m_tPoints = it->second.m_tPoints;
+			tEdge.m_tDropdown = it->second.m_tDropdown;
+		}
+		else
+		{
+			tEdge.m_tPoints = DeterminePoints(pFrom, pTo);
+			tEdge.m_tDropdown = HandleDropdown(pFrom, pTo, tEdge.m_tPoints);
+		}
+		tEdge.m_bLink = IsLink(pFrom, pTo, tEdge, flRunSpeed);
+		tEdge.m_bStraight = !tEdge.m_bLink && PathFunnel::FindPortal(ToRect(pFrom), ToRect(pTo), flPortalMargin, flMaxPortalGap, vPortals[i])
+			&& IsLevel(pFrom, pTo, vPortals[i].m_vLeft) && IsLevel(pFrom, pTo, vPortals[i].m_vRight);
+	}
+
+	auto PullPart = [&](size_t nFirst, size_t nLast, const Vector& vFrom, const Vector& vTo)
+		{
+			if (nFirst >= nLast)
+				return;
+
+			float flOldLength = 0.f;
+			Vector vPrevious = vFrom;
+			for (size_t i = nFirst; i < nLast; ++i)
+			{
+				const Vector vExit = GetSafePointOnArea(vAreas[i], vEdges[i].m_tPoints.m_vCenter);
+				const Vector vEntry = GetSafePointOnArea(vAreas[i + 1], vEdges[i].m_tPoints.m_vCenterNext);
+				flOldLength += (vExit - vPrevious).Length2D() + (vEntry - vExit).Length2D();
+				vPrevious = vEntry;
+			}
+			flOldLength += (vTo - vPrevious).Length2D();
+
+			const auto vCrossings = PathFunnel::PullTight(ToPoint(vFrom), ToPoint(vTo), std::vector<PathFunnel::Portal_t>(vPortals.begin() + nFirst, vPortals.begin() + nLast));
+			float flLength = 0.f;
+			PathFunnel::Point_t vPosition = ToPoint(vFrom);
+			for (const auto& vCrossing : vCrossings)
+			{
+				flLength += std::hypot(vCrossing.x - vPosition.x, vCrossing.y - vPosition.y);
+				vPosition = vCrossing;
+			}
+			flLength += std::hypot(vTo.x - vPosition.x, vTo.y - vPosition.y);
+
+			for (size_t i = nFirst; i < nLast; ++i)
+			{
+				if (flLength > flOldLength)
+				{
+					vEdges[i].m_bStraight = false;
+					continue;
+				}
+				const Vector2D vCrossing(vCrossings[i - nFirst].x, vCrossings[i - nFirst].y);
+				vEdges[i].m_tPoints.m_vCenter = vAreas[i]->GetNearestPoint(vCrossing);
+				vEdges[i].m_tPoints.m_vCenterNext = vAreas[i + 1]->GetNearestPoint(vCrossing);
+			}
+		};
+
+	size_t nFirst = 0;
+	Vector vPosition = vStart;
+	for (size_t i = 0; i < nCount; ++i)
+	{
+		if (vEdges[i].m_bStraight)
+			continue;
+		PullPart(nFirst, i, vPosition, GetSafePointOnArea(vAreas[i], vEdges[i].m_tPoints.m_vCenter));
+		vPosition = vEdges[i].m_tDropdown.m_bRequiresDrop ? vEdges[i].m_tDropdown.m_vLanding : GetSafePointOnArea(vAreas[i + 1], vEdges[i].m_tPoints.m_vCenterNext);
+		nFirst = i + 1;
+	}
+	PullPart(nFirst, nCount, vPosition, vEnd);
+	return vEdges;
+}
+
 int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& vEnd, CNavArea* pEndArea,
 	const SolveContext& tCtx, std::vector<CachedPathCrumb_t>& vOutPath, float* pflCost)
 {
@@ -370,9 +472,7 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 		};
 	auto AppendAreaSegment = [&](const Vector& vFrom, const Vector& vTo, CNavArea* pArea)
 		{
-			const Vector vSegmentStart = GetSafePointOnArea(pArea, vFrom);
-			const Vector vSegmentEnd = GetSafePointOnArea(pArea, vTo);
-			const Vector vDelta = vSegmentEnd - vSegmentStart;
+			const Vector vDelta = vTo - vFrom;
 			const float flSegmentLen = vDelta.Length();
 			const bool bAreaCrouch = (pArea->m_iAttributeFlags & NAV_MESH_CROUCH) != 0;
 
@@ -390,7 +490,7 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 			{
 				CachedPathCrumb_t tCrumb{};
 				tCrumb.m_pNavArea = pArea;
-				tCrumb.m_vPos = vSegmentStart + vDelta * (static_cast<float>(iStep) / iSteps);
+				tCrumb.m_vPos = vFrom + vDelta * (static_cast<float>(iStep) / iSteps);
 				tCrumb.m_vPos.z = pArea->GetZ(tCrumb.m_vPos.x, tCrumb.m_vPos.y);
 				tCrumb.m_vApproachDir = vApproachDir;
 				tCrumb.m_bRequiresCrouch = bAreaCrouch;
@@ -403,21 +503,21 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 	tStart.m_vPos = GetSafePointOnArea(pStartArea, vStart);
 	AppendCrumb(tStart);
 	Vector vAreaEntry = tStart.m_vPos;
+	const Vector vGoal = GetSafePointOnArea(pEndArea, vEnd);
+	const std::vector<PathEdge_t> vEdges = BuildPathEdges(vAreaEntry, vGoal, vAreas, tCtx.m_flRunSpeed);
 
 	for (size_t i = 0; i + 1 < vAreas.size(); ++i)
 	{
 		CNavArea* pFrom = vAreas[i];
 		CNavArea* pTo = vAreas[i + 1];
-		const auto tKey = AreaPair_t(pFrom, pTo);
-		const auto it = m_mVischeckCache.find(tKey);
-		const bool bHasCachedPoints = it != m_mVischeckCache.end() && it->second.m_bHasPoints;
-		NavPoints_t tPoints = bHasCachedPoints ? it->second.m_tPoints : DeterminePoints(pFrom, pTo);
-		const DropdownHint_t tDropdown = bHasCachedPoints ? it->second.m_tDropdown : HandleDropdown(pFrom, pTo, tPoints);
+		const NavPoints_t& tPoints = vEdges[i].m_tPoints;
+		const DropdownHint_t& tDropdown = vEdges[i].m_tDropdown;
+		const Vector vExit = vEdges[i].m_bStraight ? tPoints.m_vCenter : GetSafePointOnArea(pFrom, tPoints.m_vCenter);
+		const Vector vEntry = vEdges[i].m_bStraight ? tPoints.m_vCenterNext : GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
 
 		if (tDropdown.m_bRequiresDrop)
 		{
-			const Vector vApproach = GetSafePointOnArea(pFrom, tPoints.m_vCenter);
-			AppendAreaSegment(vAreaEntry, vApproach, pFrom);
+			AppendAreaSegment(vAreaEntry, vExit, pFrom);
 
 			CachedPathCrumb_t tDrop{};
 			tDrop.m_pNavArea = pFrom;
@@ -427,7 +527,7 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 			tDrop.m_vApproachDir = tDropdown.m_vApproachDir;
 			if (tDrop.m_vApproachDir.Length2DSqr() <= 0.01f)
 			{
-				tDrop.m_vApproachDir = tDrop.m_vPos - vApproach;
+				tDrop.m_vApproachDir = tDrop.m_vPos - vExit;
 				if (tDrop.m_vApproachDir.Normalize2D() <= 0.01f)
 					tDrop.m_vApproachDir = {};
 			}
@@ -441,37 +541,30 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 		}
 		else
 		{
-			AppendAreaSegment(vAreaEntry, tPoints.m_vCenter, pFrom);
+			AppendAreaSegment(vAreaEntry, vExit, pFrom);
 
-			if (!vOutPath.empty())
+			if (vEdges[i].m_bLink)
 			{
 				const float flRise = tPoints.m_vCenterNext.z - tPoints.m_vCenter.z;
 				const float flGap = (tPoints.m_vCenterNext - tPoints.m_vCenter).Length2D();
-				const bool bJumpArea = (pTo->m_iAttributeFlags & NAV_MESH_JUMP) != 0;
-				const bool bJumpUp = flRise > PLAYER_STEP_HEIGHT + 1.f && flRise <= PLAYER_JUMP_HEIGHT + 1.f;
-				const Vector vLanding = GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
-				const bool bGapJump = flGap > PLAYER_STEP_HEIGHT * 2.f && !m_setWalkableBridges.contains(tKey)
+				const bool bGapJump = flGap > PLAYER_STEP_HEIGHT * 2.f && !m_setWalkableBridges.contains(AreaPair_t(pFrom, pTo))
 					&& TFGame::CanJumpAcross(flGap, flRise, tCtx.m_flRunSpeed);
-				const Vector vTakeoff = bGapJump ? tPoints.m_vCenter : GetSafePointOnArea(pFrom, tPoints.m_vCenter);
-				if (tDropdown.m_bRequiresJump || bJumpArea || bJumpUp || bGapJump)
-				{
-					CachedPathCrumb_t& tTakeoff = vOutPath.back();
-					tTakeoff.m_pNavArea = pFrom;
-					tTakeoff.m_pTargetArea = pTo;
-					tTakeoff.m_vPos = vTakeoff;
-					tTakeoff.m_vLanding = vLanding;
-					tTakeoff.m_bRequiresJump = true;
-					tTakeoff.m_flJumpHeight = std::max({ flRise, tDropdown.m_flJumpHeight, 0.f });
-					tTakeoff.m_vApproachDir = tTakeoff.m_vLanding - tTakeoff.m_vPos;
-					tTakeoff.m_vApproachDir.z = 0.f;
-					tTakeoff.m_vApproachDir.Normalize();
-				}
+				CachedPathCrumb_t& tTakeoff = vOutPath.back();
+				tTakeoff.m_pNavArea = pFrom;
+				tTakeoff.m_pTargetArea = pTo;
+				tTakeoff.m_vPos = bGapJump ? tPoints.m_vCenter : vExit;
+				tTakeoff.m_vLanding = vEntry;
+				tTakeoff.m_bRequiresJump = true;
+				tTakeoff.m_flJumpHeight = std::max({ flRise, tDropdown.m_flJumpHeight, 0.f });
+				tTakeoff.m_vApproachDir = tTakeoff.m_vLanding - tTakeoff.m_vPos;
+				tTakeoff.m_vApproachDir.z = 0.f;
+				tTakeoff.m_vApproachDir.Normalize();
 			}
 		}
 
 		CachedPathCrumb_t tAreaEntry{};
 		tAreaEntry.m_pNavArea = pTo;
-		tAreaEntry.m_vPos = tDropdown.m_bRequiresDrop ? tDropdown.m_vLanding : GetSafePointOnArea(pTo, tPoints.m_vCenterNext);
+		tAreaEntry.m_vPos = tDropdown.m_bRequiresDrop ? tDropdown.m_vLanding : vEntry;
 		tAreaEntry.m_vApproachDir = tAreaEntry.m_vPos - tPoints.m_vCenter;
 		if (tAreaEntry.m_vApproachDir.Normalize2D() <= 0.01f)
 			tAreaEntry.m_vApproachDir = {};
@@ -480,7 +573,7 @@ int CMap::SolveCrumbs(const Vector& vStart, CNavArea* pStartArea, const Vector& 
 		vAreaEntry = tAreaEntry.m_vPos;
 	}
 
-	AppendAreaSegment(vAreaEntry, vEnd, pEndArea);
+	AppendAreaSegment(vAreaEntry, vGoal, pEndArea);
 
 	return pStartArea == pEndArea ? 3 : 0;
 }
@@ -834,6 +927,77 @@ bool CMap::HasDirectConnection(CNavArea* pFrom, CNavArea* pTo) const
 	return false;
 }
 
+void CMap::FindPerches()
+{
+	constexpr float flMaxPerchSurface = 200.f * 200.f;
+
+	auto& vAreas = m_navfile.m_vAreas;
+	m_vPerches.assign(vAreas.size(), false);
+
+	std::vector<size_t> vParent(vAreas.size());
+	for (size_t i = 0; i < vParent.size(); i++)
+		vParent[i] = i;
+	auto Find = [&vParent](size_t uIndex)
+		{
+			while (vParent[uIndex] != uIndex)
+				uIndex = vParent[uIndex] = vParent[vParent[uIndex]];
+			return uIndex;
+		};
+
+	struct Climb_t
+	{
+		size_t m_uLow;
+		size_t m_uHigh;
+		bool m_bClimbable;
+	};
+	std::vector<Climb_t> vClimbs;
+	for (size_t i = 0; i < vAreas.size(); i++)
+	{
+		for (const auto& tConnection : vAreas[i].m_vConnections)
+		{
+			if (!IsAreaValid(tConnection.m_pArea) || tConnection.m_pArea == &vAreas[i])
+				continue;
+
+			const size_t uNext = GetAreaIndex(tConnection.m_pArea);
+			const NavPoints_t tPoints = DeterminePoints(&vAreas[i], tConnection.m_pArea);
+			const float flRise = tPoints.m_vCenterNext.z - tPoints.m_vCenter.z;
+			if (std::fabs(flRise) <= PLAYER_STEP_HEIGHT)
+				vParent[Find(i)] = Find(uNext);
+			else if (flRise > 0.f)
+				vClimbs.push_back({ i, uNext, flRise <= PLAYER_JUMP_HEIGHT });
+			else
+				vClimbs.push_back({ uNext, i, false });
+		}
+	}
+
+	std::vector<float> vSurface(vAreas.size(), 0.f);
+	for (size_t i = 0; i < vAreas.size(); i++)
+		vSurface[Find(i)] += (vAreas[i].m_vSeCorner.x - vAreas[i].m_vNwCorner.x) * (vAreas[i].m_vSeCorner.y - vAreas[i].m_vNwCorner.y);
+
+	std::vector<bool> vRaised(vAreas.size(), false);
+	for (const auto& tClimb : vClimbs)
+	{
+		if (Find(tClimb.m_uLow) != Find(tClimb.m_uHigh) && vSurface[Find(tClimb.m_uHigh)] < flMaxPerchSurface)
+			vRaised[Find(tClimb.m_uHigh)] = true;
+	}
+
+	for (bool bChanged = true; bChanged;)
+	{
+		bChanged = false;
+		for (const auto& tClimb : vClimbs)
+		{
+			if (tClimb.m_bClimbable && vRaised[Find(tClimb.m_uLow)] && !vRaised[Find(tClimb.m_uHigh)])
+			{
+				vRaised[Find(tClimb.m_uLow)] = false;
+				bChanged = true;
+			}
+		}
+	}
+
+	for (size_t i = 0; i < vAreas.size(); i++)
+		m_vPerches[i] = vRaised[Find(i)];
+}
+
 float CMap::EvaluateConnectionCost(CNavArea* pCurrentArea, CNavArea* pNextArea, const NavPoints_t& tPoints, const DropdownHint_t& tDropdown, int iTeam) const
 {
 	auto HorizontalDistance = [](const Vector& a, const Vector& b)
@@ -857,6 +1021,10 @@ float CMap::EvaluateConnectionCost(CNavArea* pCurrentArea, CNavArea* pNextArea, 
 		flCost += 180.f + tDropdown.m_flJumpHeight * 2.2f;
 	else if (tDropdown.m_flApproachDistance > 0.f)
 		flCost += tDropdown.m_flApproachDistance * 0.5f;
+
+	constexpr float flPerchCost = 600.f;
+	if (IsPerch(pNextArea) && flHeightDiff > PLAYER_STEP_HEIGHT)
+		flCost += flPerchCost;
 
 	Vector vIn = tPoints.m_vCenter - tPoints.m_vCurrent;  vIn.z = 0.f;
 	Vector vOut = tPoints.m_vNext - tPoints.m_vCenter;    vOut.z = 0.f;

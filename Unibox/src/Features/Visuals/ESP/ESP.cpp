@@ -10,6 +10,7 @@
 #include "../../ImGui/IndicatorPanel.h"
 #include "../../ImGui/Render.h"
 #include "../../Aimbot/AimbotProjectile/ProjProfiler.h"
+#include "../../Aimbot/AimbotGlobal/AimbotGlobal.h"
 #include <cstdarg>
 #ifndef TEXTMODE
 #include <wrl/client.h>
@@ -127,6 +128,50 @@ static inline bool GetDistanceThing(Vector vTargetPos, Vector vLocalPos, const G
 	flOut /= 255.f;
 	return true;
 }
+
+struct ConditionLabel_t
+{
+	ETFCond m_eFirst;
+	ETFCond m_eSecond;
+	const char* m_sName;
+};
+
+static constexpr ConditionLabel_t s_aBuffLabels[] = {
+	{ TF_COND_SODAPOPPER_HYPE, TF_COND_SODAPOPPER_HYPE, "Hype" },
+	{ TF_COND_SNIPERCHARGE_RAGE_BUFF, TF_COND_SNIPERCHARGE_RAGE_BUFF, "Focus" },
+	{ TF_COND_SPEED_BOOST, TF_COND_HALLOWEEN_SPEED_BOOST, "Speed" },
+	{ TF_COND_STEALTHED_USER_BUFF, TF_COND_STEALTHED_USER_BUFF, "Stealth spell" },
+};
+
+static constexpr ConditionLabel_t s_aDebuffLabels[] = {
+	{ TF_COND_GAS, TF_COND_GAS, "Gas" },
+	{ TF_COND_HEALING_DEBUFF, TF_COND_MEDIGUN_DEBUFF, "Heal debuff" },
+	{ TF_COND_PLAGUE, TF_COND_PLAGUE, "Plagued" },
+	{ TF_COND_SAPPED, TF_COND_SAPPED, "Sapped" },
+	{ TF_COND_CANNOT_SWITCH_FROM_MELEE, TF_COND_CANNOT_SWITCH_FROM_MELEE, "Melee only" },
+	{ TF_COND_MVM_BOT_STUN_RADIOWAVE, TF_COND_MVM_BOT_STUN_RADIOWAVE, "Radiowaved" },
+	{ TF_COND_REPROGRAMMED, TF_COND_REPROGRAMMED, "Reprogrammed" },
+};
+
+static constexpr ConditionLabel_t s_aFlagLabels[] = {
+	{ TF_COND_BLASTJUMPING, TF_COND_BLASTJUMPING, "Blast jump" },
+	{ TF_COND_PARACHUTE_ACTIVE, TF_COND_PARACHUTE_DEPLOYED, "Parachute" },
+	{ TF_COND_ROCKETPACK, TF_COND_ROCKETPACK, "Jetpack" },
+	{ TF_COND_GRAPPLINGHOOK, TF_COND_GRAPPLINGHOOK_LATCHED, "Grapple" },
+	{ TF_COND_KNOCKED_INTO_AIR, TF_COND_KNOCKED_INTO_AIR, "Launched" },
+	{ TF_COND_AIR_CURRENT, TF_COND_AIR_CURRENT, "Airblasted" },
+	{ TF_COND_SELECTED_TO_TELEPORT, TF_COND_SELECTED_TO_TELEPORT, "Teleporting" },
+	{ TF_COND_TELEPORTED, TF_COND_TELEPORTED, "Teleported" },
+	{ TF_COND_DISGUISING, TF_COND_DISGUISING, "Disguising" },
+	{ TF_COND_HALLOWEEN_GIANT, TF_COND_HALLOWEEN_GIANT, "Giant" },
+	{ TF_COND_HALLOWEEN_TINY, TF_COND_HALLOWEEN_TINY, "Tiny" },
+	{ TF_COND_BALLOON_HEAD, TF_COND_BALLOON_HEAD, "Big head" },
+	{ TF_COND_HALLOWEEN_BOMB_HEAD, TF_COND_HALLOWEEN_BOMB_HEAD, "Bomb head" },
+	{ TF_COND_HALLOWEEN_KART, TF_COND_HALLOWEEN_KART, "Kart" },
+	{ TF_COND_HALLOWEEN_THRILLER, TF_COND_HALLOWEEN_THRILLER, "Thriller" },
+	{ TF_COND_HALLOWEEN_GHOST_MODE, TF_COND_HALLOWEEN_GHOST_MODE, "Ghost" },
+	{ TF_COND_SWIMMING_CURSE, TF_COND_SWIMMING_CURSE, "Swimming" },
+};
 
 static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, const Group_t* pGroup, std::unordered_map<CBaseEntity*, std::shared_ptr<PlayerCache_t>>& mCache)
 {
@@ -476,6 +521,16 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, const Grou
 		else if (tConditions.m_bOverheal)
 			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "HP+", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextGood.Value), Vars::Menu::Theme::Background.Value);
 
+		if (tConditions.m_bInvulnerableWearingOff)
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Uber fading", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextMid.Value), Vars::Menu::Theme::Background.Value);
+		if (tConditions.m_eDefenseBuff == EDefenseBuffTier::High)
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), "Mmmph", GetESPColor(tColors.Buffs, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
+
+		for (const auto& tLabel : s_aBuffLabels)
+		{
+			if (pPlayer->InCond(tLabel.m_eFirst) || pPlayer->InCond(tLabel.m_eSecond))
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Buffs), tLabel.m_sName, GetESPColor(tColors.Buffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
+		}
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Debuffs)
@@ -497,6 +552,12 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, const Grou
 
 		if (tConditions.m_bBleeding)
 			tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), "Bleed", GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
+
+		for (const auto& tLabel : s_aDebuffLabels)
+		{
+			if (pPlayer->InCond(tLabel.m_eFirst) || pPlayer->InCond(tLabel.m_eSecond))
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Debuffs), tLabel.m_sName, GetESPColor(tColors.Debuffs, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
+		}
 	}
 
 	if (pGroup->m_tESP.Draw & ESPEnum::Flags)
@@ -567,6 +628,19 @@ static inline void StorePlayer(CTFPlayer* pPlayer, CTFPlayer* pLocal, const Grou
 
 		if (Vars::Visuals::Removals::Taunts.Value && tConditions.m_bTaunting)
 			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Taunt", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
+
+		for (const auto& tLabel : s_aFlagLabels)
+		{
+			if (pPlayer->InCond(tLabel.m_eFirst) || pPlayer->InCond(tLabel.m_eSecond))
+				tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), tLabel.m_sName, GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
+		}
+
+		if (H::Entities.GetModel(iIndex) == FNV1A::Hash32Const("models/bots/demo/bot_sentry_buster.mdl"))
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Sentry buster", GetESPColor(tColors.Flags, Vars::Colors::IndicatorTextBad.Value), Vars::Menu::Theme::Background.Value);
+		if (F::AimbotGlobal.IsSpycrabbing(pPlayer, pLocal))
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "Spycrab", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
+		if (F::AimbotGlobal.IsAfk(pPlayer, pLocal))
+			tCache.m_vText.emplace_back(GetTextEdge(tPos.Flags), "AFK", GetESPColor(tColors.Flags, Vars::Menu::Theme::Active.Value), Vars::Menu::Theme::Background.Value);
 
 		if (Vars::Debug::Info.Value && !bLocal)
 		{

@@ -309,8 +309,11 @@ NAMESPACE_BEGIN(Vars)
 				Players = 1 << 0, Sentry = 1 << 1, Dispenser = 1 << 2, Teleporter = 1 << 3, Stickies = 1 << 4, NPCs = 1 << 5, Bombs = 1 << 6,
 				All = Players | Sentry | Dispenser | Teleporter | Stickies | NPCs | Bombs, Building = Sentry | Dispenser | Teleporter);
 			CVarEnum(Ignore, "Ignore", 0b00000001000, DROPDOWN_MULTI, nullptr,
-				VA_LIST("Friends", "Party", "Unprioritized", "Invulnerable", "Invisible", "Unsimulated", "Dead ringer", "Vaccinator", "Disguised", "Taunting", "Team", "Sentry busters"),
-				Friends = 1 << 0, Party = 1 << 1, Unprioritized = 1 << 2, Invulnerable = 1 << 3, Invisible = 1 << 4, Unsimulated = 1 << 5, DeadRinger = 1 << 6, Vaccinator = 1 << 7, Disguised = 1 << 8, Taunting = 1 << 9, Team = 1 << 10, SentryBusters = 1 << 11);
+				VA_LIST("Friends", "Party", "Unprioritized", "Invulnerable", "Invisible", "Unsimulated", "Dead ringer", "Vaccinator", "Disguised", "Taunting", "Team", "Sentry busters", "Stunned", "Battalions", "Grounded", "Airborne", "Burning", "Bumper karts"),
+				Friends = 1 << 0, Party = 1 << 1, Unprioritized = 1 << 2, Invulnerable = 1 << 3, Invisible = 1 << 4, Unsimulated = 1 << 5, DeadRinger = 1 << 6, Vaccinator = 1 << 7, Disguised = 1 << 8, Taunting = 1 << 9, Team = 1 << 10, SentryBusters = 1 << 11, Stunned = 1 << 12, Battalions = 1 << 13, Grounded = 1 << 14, Airborne = 1 << 15, Burning = 1 << 16, Karts = 1 << 17);
+			CVarEnum(Spare, "Spare the friendly", 0, DROPDOWN_MULTI, nullptr,
+				VA_LIST("Hoovies", "Friendly taunts", "Spycrabs", "Snack break", "Melee out", "Crouch greeters", "AFK", "Backs turned", "Mercy rule", "Noobs"),
+				Hoovies = 1 << 0, FriendlyTaunts = 1 << 1, Spycrabs = 1 << 2, SnackBreak = 1 << 3, MeleeOut = 1 << 4, CrouchGreeters = 1 << 5, Afk = 1 << 6, BacksTurned = 1 << 7, Mercy = 1 << 8, Noobs = 1 << 9);
 			CVar(AimFOV, "Aim FOV", 180.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 180.f);
 			CVar(MaxTargets, "Max targets", 2, SLIDER_MIN, 1, 6);
 			CVar(IgnoreInvisible, "Ignore invisible", 50.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 10.f, "%g%%");
@@ -914,10 +917,11 @@ NAMESPACE_BEGIN(Vars)
 
 		NAMESPACE_BEGIN(Movement)
 			CVarEnum(AutoStrafe, "Auto strafe", 0, NONE, nullptr,
-				VA_LIST("Off", "Viewangles", "WASD"),
-				Off, Viewangles, WASD);
+				VA_LIST("Off", "Viewangles", "WASD", "Legit"),
+				Off, Viewangles, WASD, Legit);
 			CVar(AutoStrafeRetrack, VA_LIST("Retrack", "Auto strafe retrack"), 50.f, SLIDER_CLAMP | SLIDER_PRECISION, 0.f, 100.f, 5.f, "%g%%");
 			CVar(Bunnyhop, "Bunnyhop", false);
+			CVar(BunnyhopChance, VA_LIST("Chance", "Bunnyhop chance"), 100, SLIDER_CLAMP, 0, 100, 1, "%i%%");
 			CVar(EdgeJump, "Edge jump", false);
 			CVar(BreakJump, "Break jump", false);
 			CVar(AutoJumpbug, "Auto jumpbug", false);

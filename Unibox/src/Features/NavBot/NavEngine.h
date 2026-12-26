@@ -40,6 +40,7 @@ struct Crumb_t
 	bool m_bRequiresCrouch = false;
 	bool m_bCompactDrop = false;
 	bool m_bWallChecked = false;
+	bool m_bWidthChecked = false;
 	float m_flDropHeight = 0.f;
 	float m_flJumpHeight = 0.f;
 	float m_flApproachDistance = 0.f;
@@ -226,6 +227,10 @@ private:
 	bool BlockHullFailure(const std::deque<Crumb_t>& vCrumbs, size_t iFailed, bool bGap, CBaseEntity* pBlocker);
 	bool ConsumeHullReject();
 	bool FitDropCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs, size_t& iFailed);
+	bool IsWalkBlocked(CTFPlayer* pLocal, const Vector& vFrom, const Vector& vTo, bool bCrouch);
+	void StartFromPlayer(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs);
+	void StraightenCrumbs(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs);
+	bool FitSegmentToPlayer(ITraceFilter* pFilter, std::deque<Crumb_t>& vCrumbs, size_t iIndex, bool bCrouch);
 	void KeepCrumbsOffWalls(CTFPlayer* pLocal, std::deque<Crumb_t>& vCrumbs, int iBudget);
 	void UpdateRespawnRooms();
 	void ClearPathState();

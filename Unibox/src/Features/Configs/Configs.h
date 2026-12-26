@@ -11,6 +11,7 @@ class CConfigs
 public:
 	CConfigs();
 
+	void CreatePresets();
 	bool SaveConfig(const std::string& sConfigName, bool bNotify = true);
 	bool LoadConfig(const std::string& sConfigName, bool bNotify = true);
 	void DeleteConfig(const std::string& sConfigName, bool bNotify = true);

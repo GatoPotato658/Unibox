@@ -756,6 +756,7 @@
     <ClInclude Include="src\BytePatches\BytePatches.h" />
     <ClInclude Include="src\Features\Aimbot\Aimbot.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotGlobal\AimbotGlobal.h" />
+    <ClInclude Include="src\Features\Aimbot\AimbotGlobal\SpareRules.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotHitscan\AimbotHitscan.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotMelee\AimbotMelee.h" />
     <ClInclude Include="src\Features\Aimbot\AimbotProjectile\AimbotProjectile.h" />
@@ -774,6 +775,8 @@
     <ClInclude Include="src\Features\NavBot\BotUtils.h" />
     <ClInclude Include="src\Features\NavBot\Hazards.h" />
     <ClInclude Include="src\Features\NavBot\Map.h" />
+    <ClInclude Include="src\Features\NavBot\CornerRoute.h" />
+    <ClInclude Include="src\Features\NavBot\PathFunnel.h" />
     <ClInclude Include="src\Features\NavBot\NavArea.h" />
     <ClInclude Include="src\Features\NavBot\NavBotCore.h" />
     <ClInclude Include="src\Features\NavBot\WeaponSelect.h" />
@@ -804,6 +807,7 @@
     <ClInclude Include="src\Features\ImGui\Fonts\MaterialDesign\IconDefinitions.h" />
     <ClInclude Include="src\Features\ImGui\Fonts\MaterialDesign\MaterialIcons.h" />
     <ClInclude Include="src\Features\Misc\AutoVote\AutoVote.h" />
+    <ClInclude Include="src\Features\Misc\AirMovement.h" />
     <ClInclude Include="src\Features\Misc\Misc.h" />
     <ClInclude Include="src\Features\Misc\Radio\Radio.h" />
     <ClInclude Include="src\Features\Misc\TelemetryBlocker\TelemetryBlocker.h" />
@@ -986,6 +990,7 @@
     <ClInclude Include="src\Features\Commands\Commands.h" />
     <ClInclude Include="src\Features\Binds\Binds.h" />
     <ClInclude Include="src\Features\Configs\Configs.h" />
+    <ClInclude Include="src\Features\Configs\Presets.h" />
     <ClInclude Include="src\Features\ImGui\Render.h" />
     <ClInclude Include="src\Features\ImGui\Theme.h" />
     <ClInclude Include="src\Features\ImGui\IndicatorCache.h" />

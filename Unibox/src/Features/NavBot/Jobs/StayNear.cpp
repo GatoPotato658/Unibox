@@ -19,7 +19,6 @@ struct StalkProfile_t
 	float m_flTravelWeight = 0.14f;
 	float m_flHazardWeight = 0.10f;
 	float m_flCoverWeight = 0.55f;
-	float m_flHighGroundWeight = 0.f;
 	float m_flRepathInterval = 0.45f;
 	bool m_bPreferAhead = true;
 	bool m_bPreferSightline = true;
@@ -49,7 +48,6 @@ static StalkProfile_t GetStalkProfile(CTFPlayer* pLocal)
 	tProfile.m_flTravelWeight = tCfg.m_flTravelWeight;
 	tProfile.m_flHazardWeight = tCfg.m_flHazardWeight * tPers.m_flHazardScale;
 	tProfile.m_flCoverWeight = tCfg.m_flCoverWeight * tPers.m_flCoverScale;
-	tProfile.m_flHighGroundWeight = tCfg.m_flHighGroundWeight;
 	tProfile.m_flRepathInterval = tCfg.m_flRepathInterval;
 	tProfile.m_bPreferAhead = tCfg.m_bPreferAhead;
 	tProfile.m_bPreferSightline = tCfg.m_bPreferSightline;
@@ -261,7 +259,7 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 
 	for (CNavArea* pArea : vNearAreas)
 	{
-		if (!pArea || !IsAreaValidForStayNear(vOrigin, pArea, false))
+		if (!pArea || pNavMap->IsPerch(pArea) || !IsAreaValidForStayNear(vOrigin, pArea, false))
 			continue;
 
 		const Vector& vAreaOrigin = pArea->m_vCenter;
@@ -285,18 +283,10 @@ bool CNavBotStayNear::StayNearTarget(CTFPlayer* pLocal, CTFWeaponBase* pWeapon, 
 			flAheadPenalty = tProfile.m_bPreferAhead ? (1.f - flAheadDot) * 90.f : (1.f + flAheadDot) * 90.f;
 		}
 
-		float flHighGroundBonus = 0.f;
-		if (tProfile.m_flHighGroundWeight > 0.f)
-		{
-			const float flDeltaZ = std::clamp(vAreaOrigin.z - (vOrigin.z - PLAYER_CROUCHED_JUMP_HEIGHT), -160.f, 220.f);
-			flHighGroundBonus = -flDeltaZ * tProfile.m_flHighGroundWeight;
-		}
-
 		float flScore = flRangePenalty * tProfile.m_flRangeWeight
 			+ flAnchorPenalty
 			+ flTravelPenalty * tProfile.m_flTravelWeight
-			+ flAheadPenalty
-			+ flHighGroundBonus;
+			+ flAheadPenalty;
 		flScore += std::clamp(flHazardCost, 0.f, 6000.f) * tProfile.m_flHazardWeight;
 		if (tProfile.m_bPreferBackstab)
 			flScore += GetBackstabScore(vAreaOrigin, vPredictedOrigin, vForward);

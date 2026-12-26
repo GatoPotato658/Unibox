@@ -81,4 +81,22 @@ namespace MovementHistory
 		flTurn /= float(iTicks);
 		return std::abs(flTurn) < 0.35f ? 0.f : std::clamp(flTurn, -flMaxTurn, flMaxTurn);
 	}
+
+	template <typename TRecords>
+	float LocalViewTurn(const TRecords& vRecords, float flMaxTurn)
+	{
+		float flTurn = 0.f;
+		int iIntervals = 0;
+		for (std::size_t i = 1; i < vRecords.size() && iIntervals < 4; ++i, ++iIntervals)
+		{
+			const float flDelta = vRecords[i - 1].m_flEyeYaw - vRecords[i].m_flEyeYaw;
+			if (!std::isfinite(flDelta))
+				break;
+			flTurn += std::remainder(flDelta, 360.f);
+		}
+		if (iIntervals < 2)
+			return 0.f;
+		flTurn /= float(iIntervals);
+		return std::abs(flTurn) < 0.35f ? 0.f : std::clamp(flTurn, -flMaxTurn, flMaxTurn);
+	}
 }

@@ -362,7 +362,87 @@ bool CAimbotGlobal::CalculateAimAngle(const Vec3& vCurAngle, const Vec3& vToAngl
 	return bReturn;
 }
 
-bool CAimbotGlobal::ShouldIgnore(CBaseEntity* pEntity, CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iFunctionFlags, int iTargetFlags, int iIgnoreFlags)
+static CTFWeaponBase* GetActiveWeapon(CTFPlayer* pPlayer)
+{
+	auto pWeapon = pPlayer->m_hActiveWeapon().Get();
+	return pWeapon ? pWeapon->As<CTFWeaponBase>() : nullptr;
+}
+
+void CAimbotGlobal::ObservePlayers()
+{
+	for (auto pEntity : H::Entities.GetGroup(EntityEnum::PlayerAll))
+	{
+		auto pPlayer = pEntity->As<CTFPlayer>();
+		int iIndex = pPlayer->entindex();
+		if (iIndex <= 0 || iIndex >= int(m_aActivity.size()) || pPlayer->IsDormant() || !pPlayer->IsAlive())
+			continue;
+
+		auto pWeapon = GetActiveWeapon(pPlayer);
+		bool bSandvichOut = pPlayer->m_iClass() == TF_CLASS_HEAVY && pWeapon && pWeapon->GetWeaponID() == TF_WEAPON_LUNCHBOX;
+		Vec3 vOrigin = pPlayer->m_vecOrigin();
+		SpareRules::Observe(m_aActivity[iIndex], I::GlobalVars->curtime, { vOrigin.x, vOrigin.y, vOrigin.z }, { pPlayer->m_angEyeAnglesX(), pPlayer->m_angEyeAnglesY() }, pPlayer->IsDucking(), bSandvichOut);
+	}
+}
+
+bool CAimbotGlobal::IsSpycrabbing(CTFPlayer* pPlayer, CTFPlayer* pLocal)
+{
+	if (pPlayer == pLocal || pPlayer->IsDormant() || pPlayer->m_iClass() != TF_CLASS_SPY)
+		return false;
+
+	auto pWeapon = GetActiveWeapon(pPlayer);
+	return SpareRules::IsSpycrab(true, pWeapon && pWeapon->GetWeaponID() == TF_WEAPON_PDA_SPY, pPlayer->IsDucking(), pPlayer->m_angEyeAnglesX());
+}
+
+bool CAimbotGlobal::IsAfk(CTFPlayer* pPlayer, CTFPlayer* pLocal)
+{
+	int iIndex = pPlayer->entindex();
+	return pPlayer != pLocal && iIndex > 0 && iIndex < int(m_aActivity.size()) && SpareRules::IsAfk(m_aActivity[iIndex], I::GlobalVars->curtime);
+}
+
+bool CAimbotGlobal::IsSpared(CTFPlayer* pPlayer, CTFPlayer* pLocal, int iSpareFlags)
+{
+	int iIndex = pPlayer->entindex();
+	if (!iSpareFlags || pPlayer == pLocal || iIndex <= 0 || iIndex >= int(m_aActivity.size()))
+		return false;
+
+	const auto& tActivity = m_aActivity[iIndex];
+	if (iSpareFlags & Vars::Aimbot::General::SpareEnum::Hoovies && tActivity.m_bHoovy
+		|| iSpareFlags & Vars::Aimbot::General::SpareEnum::FriendlyTaunts && pPlayer->IsTaunting() && pPlayer->m_iTauntIndex() == 3)
+		return true;
+
+#ifndef TEXTMODE
+	if (iSpareFlags & Vars::Aimbot::General::SpareEnum::Mercy && S::CTFPlayerShared_IsPlayerDominated.Call<bool>(pLocal->m_Shared(), iIndex))
+		return true;
+#endif
+
+	if (auto pResource = H::Entities.GetResource();
+		iSpareFlags & Vars::Aimbot::General::SpareEnum::Noobs && pResource && SpareRules::IsNoob(pResource->m_iScore(iIndex), pResource->m_iDeaths(iIndex)))
+		return true;
+
+	if (pPlayer->IsDormant())
+		return false;
+
+	if (iSpareFlags & Vars::Aimbot::General::SpareEnum::Spycrabs && IsSpycrabbing(pPlayer, pLocal)
+		|| iSpareFlags & Vars::Aimbot::General::SpareEnum::Afk && IsAfk(pPlayer, pLocal)
+		|| iSpareFlags & Vars::Aimbot::General::SpareEnum::CrouchGreeters && SpareRules::IsCrouchSpamming(tActivity, I::GlobalVars->curtime))
+		return true;
+
+	if (iSpareFlags & Vars::Aimbot::General::SpareEnum::BacksTurned)
+	{
+		Vec3 vToLocal = pLocal->m_vecOrigin() - pPlayer->m_vecOrigin();
+		if (SpareRules::IsBackTurned(pPlayer->m_angEyeAnglesY(), vToLocal.x, vToLocal.y))
+			return true;
+	}
+
+	auto pWeapon = GetActiveWeapon(pPlayer);
+	if (!pWeapon)
+		return false;
+
+	return iSpareFlags & Vars::Aimbot::General::SpareEnum::SnackBreak && pWeapon->GetWeaponID() == TF_WEAPON_LUNCHBOX
+		|| iSpareFlags & Vars::Aimbot::General::SpareEnum::MeleeOut && pPlayer->m_iClass() != TF_CLASS_SPY && !pPlayer->InCond(TF_COND_SHIELD_CHARGE) && pWeapon->GetSlot() == EWeaponSlot::SLOT_MELEE;
+}
+
+bool CAimbotGlobal::ShouldIgnore(CBaseEntity* pEntity, CTFPlayer* pLocal, CTFWeaponBase* pWeapon, int iFunctionFlags, int iTargetFlags, int iIgnoreFlags, int iSpareFlags)
 {
 	if (iFunctionFlags & ShouldIgnoreEnum::Dormant ? pEntity->IsDormant() : !H::Entities.GetDormancy(pEntity->entindex()))
 		return true;
@@ -408,6 +488,15 @@ bool CAimbotGlobal::ShouldIgnore(CBaseEntity* pEntity, CTFPlayer* pLocal, CTFWea
 			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::DeadRinger && pPlayer->m_bFeignDeathReady()
 			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Taunting && pPlayer->IsTaunting()
 			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Disguised && pPlayer->InCond(TF_COND_DISGUISED))
+			return true;
+
+		if (iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Stunned && pPlayer->InCond(TF_COND_STUNNED)
+			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Battalions && pPlayer->InCond(TF_COND_DEFENSEBUFF)
+			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Grounded && pPlayer->IsOnGround()
+			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Airborne && !pPlayer->IsOnGround()
+			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Burning && (pPlayer->InCond(TF_COND_BURNING) || pPlayer->InCond(TF_COND_BURNING_PYRO))
+			|| iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Karts && pPlayer->InCond(TF_COND_HALLOWEEN_KART)
+			|| IsSpared(pPlayer, pLocal, iSpareFlags))
 			return true;
 
 		return iIgnoreFlags & Vars::Aimbot::General::IgnoreEnum::Vaccinator && SDK::IsResistedByVaccinatorUber(pPlayer, pWeapon);

@@ -260,6 +260,7 @@ void CCore::Load()
 #endif
 	const auto sVisualConfig = F::Configs.m_sCurrentVisuals;
 	{
+		F::Configs.CreatePresets();
 		SDK::CInitTimingScope tConfig("Core.Load config");
 		const bool bConfigLoaded = F::Configs.LoadConfig(F::Configs.m_sCurrentConfig, false);
 		Log::Info("config", "Loaded config '{}' ({})", F::Configs.m_sCurrentConfig, bConfigLoaded ? "ok" : "failed");

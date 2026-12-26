@@ -1,6 +1,8 @@
 #include "MovementSimulation.h"
 
 #include "../CartSim/CartSim.h"
+#include "../../Misc/Misc.h"
+#include "../../Misc/AirMovement.h"
 #include "../../Aimbot/AimbotProjectile/ProjProfiler.h"
 #include <array>
 #include <numbers>
@@ -1516,7 +1518,6 @@ void CMovementSimulation::SetupPhysics(MoveStorage& tMoveStorage)
 	static auto sv_stepsize = H::ConVars.FindVar("sv_stepsize");
 	static auto tf_parachute_maxspeed_xy = H::ConVars.FindVar("tf_parachute_maxspeed_xy");
 	static auto tf_parachute_maxspeed_z = H::ConVars.FindVar("tf_parachute_maxspeed_z");
-	static auto tf_parachute_aircontrol = H::ConVars.FindVar("tf_parachute_aircontrol");
 	static auto tf_movement_aircurrent_friction_mult = H::ConVars.FindVar("tf_movement_aircurrent_friction_mult");
 	static auto tf_movement_aircurrent_aircontrol_mult = H::ConVars.FindVar("tf_movement_aircurrent_aircontrol_mult");
 	static auto tf_movement_lost_footing_restick = H::ConVars.FindVar("tf_movement_lost_footing_restick");
@@ -1552,16 +1553,22 @@ void CMovementSimulation::SetupPhysics(MoveStorage& tMoveStorage)
 	tPhysics.m_flClampBack = fGet(tf_clamp_back_speed, 0.9f);
 	tPhysics.m_flClampBackMin = fGet(tf_clamp_back_speed_min, 100.f);
 	tPhysics.m_flChargeSpeed = fGet(tf_max_charge_speed, 750.f);
+	tPhysics.m_flAirCap = GetAirSpeedCap(pPlayer);
+}
+
+float CMovementSimulation::GetAirSpeedCap(CTFPlayer* pPlayer)
+{
+	static auto tf_parachute_aircontrol = H::ConVars.FindVar("tf_parachute_aircontrol");
 
 	float flCap = 30.f;
 	if (pPlayer->InCond(TF_COND_PARACHUTE_ACTIVE))
-		flCap *= fGet(tf_parachute_aircontrol, 1.f);
+		flCap *= tf_parachute_aircontrol ? tf_parachute_aircontrol->GetFloat() : 1.f;
 	if (pPlayer->InCond(TF_COND_ROCKETPACK))
 		flCap *= 0.5f;
 	float flModifier = SDK::AttribHookValue(1.f, "mod_air_control", pPlayer);
 	if (pPlayer->InCond(TF_COND_BLASTJUMPING))
 		flModifier = SDK::AttribHookValue(flModifier, "mod_air_control_blast_jump", pPlayer);
-	tPhysics.m_flAirCap = flCap * flModifier;
+	return flCap * flModifier;
 }
 
 void CMovementSimulation::StoreRecord(CTFPlayer* pPlayer, std::deque<MoveData>& vRecords, MoveData tRecord)
@@ -1737,17 +1744,9 @@ void CMovementSimulation::StorePlayer(CTFPlayer* pPlayer, CMoveData& tMoveData, 
 	tRecord.m_iMode = GetMoveMode(pPlayer);
 	tRecord.m_vOrigin = tMoveData.m_vecAbsOrigin;
 	tRecord.m_vVelocity = tMoveData.m_vecVelocity;
-	tRecord.m_vDirection = Math::RotatePoint({ tMoveData.m_flForwardMove, -tMoveData.m_flSideMove, tMoveData.m_flUpMove }, {}, { 0, tMoveData.m_vecViewAngles.y, 0 });
-	tRecord.m_bInputDirection = true;
 	tRecord.m_flEyeYaw = tMoveData.m_vecViewAngles.y;
 	tRecord.m_flMaxSpeed = tMoveData.m_flMaxSpeed;
 	tRecord.m_bDucked = pPlayer->IsDucking();
-
-	if (pPlayer->InCond(TF_COND_SHIELD_CHARGE))
-		tRecord.m_vDirection = YawDirection(tMoveData.m_vecViewAngles.y) * MovementMaxSpeed, tRecord.m_bInputDirection = false;
-	else if (tRecord.m_iMode == MoveEnum::Ground && (Vars::Misc::Movement::AutoStrafe.Value || Vars::Misc::Movement::Bunnyhop.Value && G::OriginalCmd.buttons & IN_JUMP)
-		|| tRecord.m_iMode == MoveEnum::Air && (Vars::Misc::Movement::AutoStrafe.Value || tRecord.m_vDirection.To2D().IsZero()))
-		tRecord.m_vDirection = tRecord.m_vVelocity.Normalized2D() * MovementMaxSpeed, tRecord.m_bInputDirection = false;
 
 	vRecords.push_front(tRecord);
 	if (vRecords.size() > MaxRecords)
@@ -1948,16 +1947,24 @@ bool CMovementSimulation::SetupController(MoveStorage& tMoveStorage, const Movem
 		if (!tMoveStorage.m_bCharging)
 			tMoveStorage.m_tGround = tMoveStorage.m_tAir = { MoveModelEnum::Input };
 
-		if (!vRecords.empty() && !vRecords.front().m_vDirection.IsZero())
+		if (G::CurrentUserCmd)
 		{
-			auto& tRecord = vRecords.front();
-			G::DummyCmd.forwardmove = tRecord.m_vDirection.x;
-			G::DummyCmd.sidemove = -tRecord.m_vDirection.y;
-			G::DummyCmd.upmove = tRecord.m_vDirection.z;
-			SDK::FixMovement(&G::DummyCmd, {}, tMoveData.m_vecViewAngles);
-			tMoveData.m_flForwardMove = G::DummyCmd.forwardmove;
-			tMoveData.m_flSideMove = G::DummyCmd.sidemove;
-			tMoveData.m_flUpMove = G::DummyCmd.upmove;
+			const auto& tAutoStrafe = F::Misc.m_tAutoStrafe;
+			const CUserCmd* pInput = tSettings.m_bAir && tAutoStrafe.m_bStrafed ? &G::OriginalCmd : G::CurrentUserCmd;
+			tMoveData.m_flForwardMove = pInput->forwardmove;
+			tMoveData.m_flSideMove = pInput->sidemove;
+			tMoveData.m_flUpMove = pInput->upmove;
+			if (tSettings.m_bAir)
+				tMoveStorage.m_iStrafeMode = tAutoStrafe.m_iMode, tMoveStorage.m_flStrafeOffset = tAutoStrafe.m_flOffset;
+		}
+
+		if (!tMoveStorage.m_bCharging)
+		{
+			const float flTurn = MovementHistory::LocalViewTurn(vRecords, EyeTurnMax);
+			if (tSettings.m_bGround)
+				tMoveStorage.m_tGround.m_flTurn = flTurn;
+			if (tSettings.m_bAir)
+				tMoveStorage.m_tAir.m_flTurn = flTurn;
 		}
 
 		if (Vars::Misc::Movement::Bunnyhop.Value && G::OriginalCmd.buttons & IN_JUMP)
@@ -2301,12 +2308,30 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 
 	const bool bWasAirborne = !tMoveStorage.m_bOnGround;
 	const float flPreMoveSpeed2D = vVelocity.Length2D();
+	const float flInputForward = tMoveData.m_flForwardMove, flInputSide = tMoveData.m_flSideMove;
+	if (tMoveStorage.m_iStrafeMode && !tMoveStorage.m_bOnGround && !bSwimming)
+	{
+		if (tMoveStorage.m_iStrafeMode == Vars::Misc::Movement::AutoStrafeEnum::Legit)
+		{
+			if (tMoveStorage.m_tAir.m_flTurn)
+				tMoveData.m_flForwardMove = 0.f, tMoveData.m_flSideMove = tMoveStorage.m_tAir.m_flTurn > 0.f ? -450.f : 450.f;
+		}
+		else if (flPreMoveSpeed2D >= 1.f)
+		{
+			const float flAccel = tPhysics.m_flAirAccelerate * std::min(450.f, tMoveData.m_flMaxSpeed) * TICK_INTERVAL * tMoveStorage.m_flSurfaceFriction;
+			const auto tMove = AirMovement::Strafe(vVelocity.x, vVelocity.y, tMoveData.m_vecViewAngles.y + tMoveStorage.m_flStrafeOffset, tMoveData.m_vecViewAngles.y,
+				flAccel, tPhysics.m_flAirCap, Vars::Misc::Movement::AutoStrafeRetrack.Value / 100.f);
+			tMoveData.m_flForwardMove = tMove.m_flForward;
+			tMoveData.m_flSideMove = tMove.m_flSide;
+		}
+	}
 	if (bSwimming)
 		WaterMove(tMoveStorage);
 	else if (tMoveStorage.m_bOnGround)
 		WalkMove(tMoveStorage);
 	else
 		AirMove(tMoveStorage);
+	tMoveData.m_flForwardMove = flInputForward, tMoveData.m_flSideMove = flInputSide;
 
 	CategorizePosition(tMoveStorage);
 	if (bWasAirborne && tMoveStorage.m_bOnGround)
@@ -2360,6 +2385,12 @@ void CMovementSimulation::StepTick(MoveStorage& tMoveStorage, bool bPath, RunTic
 				}
 			}
 		}
+		tMoveData.m_vecViewAngles.y = tMoveStorage.m_flViewYaw;
+	}
+	else
+	{
+		tMoveStorage.m_flViewYaw += (tMoveStorage.m_bOnGround ? tMoveStorage.m_tGround : tMoveStorage.m_tAir).m_flTurn;
+		tMoveStorage.m_tGround.m_flTurn *= EyeTurnFade, tMoveStorage.m_tAir.m_flTurn *= EyeTurnFade;
 		tMoveData.m_vecViewAngles.y = tMoveStorage.m_flViewYaw;
 	}
 	tMoveStorage.m_iSimTicks++;
