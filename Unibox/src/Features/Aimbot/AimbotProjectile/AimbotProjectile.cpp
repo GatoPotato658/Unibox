@@ -986,7 +986,7 @@ static bool SplashWorldSolidAt(const Vec3& vPoint, int nMask)
 	CTraceFilterWorldOnly filter;
 	CGameTrace trace = {};
 	SDK::Trace(vPoint, vPoint + Vec3(0.f, 0.f, DIST_EPSILON), nMask, &filter, &trace);
-	return trace.startsolid;
+	return trace.startsolid && !trace.allsolid;
 }
 
 static void AddBrushSeamSplashPoints(const Info_t& tInfo, const Vec3& vOrigin, std::vector<Setup_t>& vOut)
@@ -1161,26 +1161,29 @@ static void AddBrushSeamSplashPoints(const Info_t& tInfo, const Vec3& vOrigin, s
 	size_t iFacePairs = 0;
 	size_t iPlaneTests = 0;
 	size_t iClipTests = 0;
-	for (const auto& tBrushFace : vFaces)
+	bool bStopSeams = false;
+	const auto fScanOwnerFace = [&](const Face_t& tFace, int iOwnerBrush)
 	{
-		const auto tOwner = std::find_if(vBrushes.begin(), vBrushes.end(), [&](const SplashBrush_t& tBrush)
-			{
-				return tBrush.m_iIndex == tBrushFace.m_iBrush;
-			});
-		const auto& tFace = tBrushFace.m_tFace;
-		const int iVertexCount = int(tFace.m_vVertices.size());
-		if (tOwner == vBrushes.end() || iVertexCount < 3 || iVertexCount > MAX_SEAM_BRUSH_SIDES)
+		if (bStopSeams || bCandidateOverflow || bCoverageOverflow)
 			return;
-		if (!(tOwner->m_iContents & MASK_SOLID) || (tInfo.m_vLocalEye - tFace.m_vVertices[0]).Dot(tFace.m_vNormal) <= 0.f)
-			continue;
+		const int iVertexCount = int(tFace.m_vVertices.size());
+		if (iVertexCount < 3 || iVertexCount > MAX_SEAM_BRUSH_SIDES)
+			return;
+		if ((tInfo.m_vLocalEye - tFace.m_vVertices[0]).Dot(tFace.m_vNormal) <= 0.f)
+			return;
 
 		std::vector<Vec3> vPolygon, vClipped;
 		for (const auto& tWall : vBrushes)
 		{
-			if (tWall.m_iIndex == tBrushFace.m_iBrush || !(tWall.m_iContents & nRadiusMask))
+			if (bStopSeams || bCandidateOverflow || bCoverageOverflow)
+				break;
+			if (tWall.m_iIndex == iOwnerBrush || !(tWall.m_iContents & nRadiusMask))
 				continue;
 			if (++iFacePairs > MAX_SEAM_FACE_PAIRS)
-				return;
+			{
+				bStopSeams = true;
+				break;
+			}
 			const size_t uPolygonCapacity = tFace.m_vVertices.size() + tWall.m_vPlanes.size() + 1;
 			if (vPolygon.capacity() < uPolygonCapacity)
 				vPolygon.reserve(uPolygonCapacity);
@@ -1189,10 +1192,15 @@ static void AddBrushSeamSplashPoints(const Info_t& tInfo, const Vec3& vOrigin, s
 
 			for (const auto& tCrossed : tWall.m_vPlanes)
 			{
+				if (bStopSeams || bCandidateOverflow || bCoverageOverflow)
+					break;
 				if (++iPlaneTests > MAX_SEAM_PLANE_TESTS)
-					return;
+				{
+					bStopSeams = true;
+					break;
+				}
 				const float flAgainst = tCrossed.m_vNormal.Dot(tFace.m_vNormal);
-				if (flAgainst >= 0.f || flAgainst < -0.99999f)
+				if (flAgainst > -0.005f)
 					continue;
 
 				vPolygon = tFace.m_vVertices;
@@ -1205,64 +1213,91 @@ static void AddBrushSeamSplashPoints(const Info_t& tInfo, const Vec3& vOrigin, s
 					if (iCount < 3)
 						break;
 					if (++iClipTests > MAX_SEAM_CLIP_TESTS)
-						return;
+					{
+						bStopSeams = true;
+						break;
+					}
 					const float flToward = tPlane.m_vNormal.Dot(tFace.m_vNormal);
 					const float flPush = flToward > 0.f ? s_flSplashFarPush : s_flSplashNearPush;
 					iCount = ClipSplashPolygon(vPolygon, vClipped, tPlane.m_vNormal, tPlane.m_flDistance - flPush * flToward);
 					if (iCount >= 3)
 						vPolygon.swap(vClipped);
 				}
-				if (iCount < 3)
+				if (bStopSeams || iCount < 3)
 					continue;
 
-					Vec3 vArea = {};
+				Vec3 vArea = {};
 				for (int i = 0; i < iCount; i++)
 				{
 					if (i >= 1 && i + 1 < iCount)
 						vArea += (vPolygon[i] - vPolygon[0]).Cross(vPolygon[i + 1] - vPolygon[0]);
 				}
-					if (vArea.LengthSqr() < 0.00000001f)
+				if (vArea.LengthSqr() < 0.00000001f)
 					continue;
 
-				Vec3 vPoint = NearestSplashPolygon(vTargetCenter, vPolygon.data(), iCount, tFace.m_vNormal);
 				const float flAlong = tCrossed.m_vNormal.Dot(tFace.m_vNormal);
 				const Vec3 vAcross = tCrossed.m_vNormal - tFace.m_vNormal * flAlong;
 				const float flSlope = vAcross.LengthSqr();
-				if (flSlope <= 0.f)
-					continue;
-				vPoint += vAcross * ((tCrossed.m_flDistance - flAlong * s_flSplashNearPush * 0.5f - tCrossed.m_vNormal.Dot(vPoint)) / flSlope);
-				vPoint = NearestSplashPolygon(vPoint, vPolygon.data(), iCount, tFace.m_vNormal);
-					if (fCovered(vPoint + tFace.m_vNormal * DIST_EPSILON, tBrushFace.m_iBrush))
+				const auto fConsiderAnchor = [&](const Vec3& vAnchor)
+				{
+					if (bCandidateOverflow || bCoverageOverflow)
+						return;
+					Vec3 vPoint = NearestSplashPolygon(vAnchor, vPolygon.data(), iCount, tFace.m_vNormal);
+					if (flSlope > 1e-8f)
 					{
-						if (bCoverageOverflow)
-							return;
-						continue;
+						vPoint += vAcross * ((tCrossed.m_flDistance - flAlong * s_flSplashNearPush * 0.5f - tCrossed.m_vNormal.Dot(vPoint)) / flSlope);
+						vPoint = NearestSplashPolygon(vPoint, vPolygon.data(), iCount, tFace.m_vNormal);
 					}
-					if (bCoverageOverflow)
+					if (fCovered(vPoint + tFace.m_vNormal * DIST_EPSILON, iOwnerBrush))
 						return;
 
-				const Vec3 vBlast = vPoint + tFace.m_vNormal * s_flSplashNearPush;
-				const Vec3 vReach = vPoint + tFace.m_vNormal * s_flSplashFarPush;
-				if (vReach.DistToSqr(vReach.Clamp(vTargetMins, vTargetMaxs)) > flRadiusSqr)
-					continue;
-				if (SplashWorldSolidAt(vPoint + tFace.m_vNormal * DIST_EPSILON, MASK_SOLID)
-					|| !SplashWorldSolidAt(vPoint + tFace.m_vNormal * s_flSplashNearPush, nRadiusMask)
-					|| !SplashWorldSolidAt(vReach, nRadiusMask))
-					continue;
-
-				const Vec3 vAim = vPoint + tFace.m_vNormal * DIST_EPSILON;
-				CTraceFilterWorldAndPropsOnly filter;
-				CGameTrace trace = {};
-				SDK::Trace(vAim, tInfo.m_vLocalEye, MASK_SOLID, &filter, &trace);
-					fInsert(vPoint, tFace.m_vNormal, vBlast.DistToSqr(vOrigin), trace.startsolid || trace.fraction < 1.f);
-					if (bCandidateOverflow)
+					const Vec3 vBlast = vPoint + tFace.m_vNormal * s_flSplashNearPush;
+					const Vec3 vReach = vPoint + tFace.m_vNormal * s_flSplashFarPush;
+					if (vReach.DistToSqr(vReach.Clamp(vTargetMins, vTargetMaxs)) > flRadiusSqr)
 						return;
+					if (SplashWorldSolidAt(vPoint + tFace.m_vNormal * DIST_EPSILON, MASK_SOLID)
+						|| !SplashWorldSolidAt(vBlast, nRadiusMask)
+						|| !SplashWorldSolidAt(vReach, nRadiusMask))
+						return;
+
+					const Vec3 vAim = vPoint + tFace.m_vNormal * DIST_EPSILON;
+					CTraceFilterWorldAndPropsOnly filter;
+					CGameTrace trace = {};
+					SDK::Trace(vAim, tInfo.m_vLocalEye, MASK_SOLID, &filter, &trace);
+					const float flScore = std::min(vBlast.DistToSqr(vOrigin), vBlast.DistToSqr(vTargetCenter));
+					fInsert(vPoint, tFace.m_vNormal, flScore, trace.startsolid || trace.fraction < 1.f);
+				};
+				fConsiderAnchor(vTargetCenter);
+				if (vOrigin.DistToSqr(vTargetCenter) > 1.f)
+					fConsiderAnchor(vOrigin);
 			}
+		}
+	};
+	for (const auto& tBrushFace : vFaces)
+	{
+		if (bStopSeams || bCandidateOverflow || bCoverageOverflow)
+			break;
+		const auto tOwner = std::find_if(vBrushes.begin(), vBrushes.end(), [&](const SplashBrush_t& tBrush)
+			{
+				return tBrush.m_iIndex == tBrushFace.m_iBrush;
+			});
+		if (tOwner == vBrushes.end() || !(tOwner->m_iContents & MASK_SOLID))
+			continue;
+		fScanOwnerFace(tBrushFace.m_tFace, tBrushFace.m_iBrush);
+	}
+	if (!bStopSeams && !bCandidateOverflow && !bCoverageOverflow)
+	{
+		CTraceFilterWorldAndPropsOnly extraFilter = {};
+		std::vector<Face_t> vExtraFaces;
+		F::World.GetFacesInAABB(vQueryMins, vQueryMaxs, MASK_SOLID, &extraFilter, FaceTypeEnum::Prop | FaceTypeEnum::Displacement, true, vExtraFaces);
+		for (const auto& tExtraFace : vExtraFaces)
+		{
+			if (bStopSeams || bCandidateOverflow || bCoverageOverflow)
+				break;
+			fScanOwnerFace(tExtraFace, -1);
 		}
 	}
 
-	if (bCandidateOverflow || bCoverageOverflow)
-		return;
 	std::sort(vCandidates.begin(), vCandidates.end(), fCandidateLess);
 	std::vector<SplashSeamCandidate_t> vDeduped;
 	vDeduped.reserve(std::min(vCandidates.size(), MAX_SEAM_POINTS));
@@ -1297,8 +1332,8 @@ static void AddBrushSeamSplashPoints(const Info_t& tInfo, const Vec3& vOrigin, s
 				}
 		if (!bDuplicate)
 		{
-				if (vDeduped.size() >= MAX_SEAM_POINTS)
-					return;
+			if (vDeduped.size() >= MAX_SEAM_POINTS)
+				break;
 			const size_t iCandidate = vDeduped.size();
 			vDeduped.push_back(tCandidate);
 			mCells[tCell].push_back(iCandidate);
