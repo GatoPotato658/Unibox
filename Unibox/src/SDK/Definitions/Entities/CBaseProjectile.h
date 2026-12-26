@@ -66,8 +66,8 @@ class CTFProjectile_EnergyBall : public CTFBaseRocket
 {
 public:
 	NETVAR(m_bChargedShot, bool, "CTFProjectile_EnergyBall", "m_bChargedShot");
-	NETVAR(m_vColor1, Vec3, "CTFProjectile_EnergyBall", "m_bChargedShot");
-	NETVAR(m_vColor2, Vec3, "CTFProjectile_EnergyBall", "m_bChargedShot");
+	NETVAR(m_vColor1, Vec3, "CTFProjectile_EnergyBall", "m_vColor1");
+	NETVAR(m_vColor2, Vec3, "CTFProjectile_EnergyBall", "m_vColor2");
 };
 
 class CTFProjectile_Flare : public CTFBaseRocket

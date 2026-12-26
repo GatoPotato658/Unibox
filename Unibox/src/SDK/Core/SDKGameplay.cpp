@@ -417,7 +417,8 @@ void SDK::GetProjectileFireSetup(CTFPlayer* pPlayer, const Vec3& vAngIn, Vec3 vO
 			if (auto pTFWeapon = pWeapon->As<CTFWeaponBase>())
 			{
 				const int iID = pTFWeapon->GetWeaponID();
-				if (iID == TF_WEAPON_CROSSBOW || iID == TF_WEAPON_SHOTGUN_BUILDING_RESCUE)
+				if (iID == TF_WEAPON_CROSSBOW || iID == TF_WEAPON_SHOTGUN_BUILDING_RESCUE
+					|| iID == TF_WEAPON_PARTICLE_CANNON || iID == TF_WEAPON_RAYGUN || iID == TF_WEAPON_DRG_POMSON)
 					bFlipped = !bFlipped;
 			}
 		}
